@@ -15,6 +15,8 @@ public sealed class ConnectionStringTests
     [InlineData("Data Source=./x;Embedding=openai;Embedding Endpoint=nowhere", "invalid_connection_item", "Embedding Endpoint")]
     [InlineData("Data Source=./x;Embedding=openai;Embedding Endpoint=http://h/v1", "missing_connection_item", "Model")]
     [InlineData("Data Source=./x;Embedding=openai;Embedding Endpoint=http://h/v1;Model=m", "missing_connection_item", "Dimensions")]
+    [InlineData("Data Source=./x;Embedding=deterministic;Query Prefix=q", "invalid_connection_item", "Query Prefix")]
+    [InlineData("Data Source=./x;Embedding=local;Model=./m;Passage Prefix=p", "invalid_connection_item", "Passage Prefix")]
     [InlineData("Data Source=./x;Embedding=local;Model=./m", "invalid_connection_item", "Embedding")]
     [InlineData("Store=oracle", "invalid_connection_item", "Store")]
     [InlineData("Store=postgres;Embedding=deterministic", "missing_connection_item", "Host")]

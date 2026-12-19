@@ -425,6 +425,27 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Prefixes_reach_the_server_and_the_one_of_passages_belongs_to_the_instance()
+    {
+        await using var server = MockEmbeddingServer.Start();
+        await using (var docent = await Store.OpenAsync($"{Remote(server)};Query Prefix=\"Instruct: find\nQuery: \";Passage Prefix='passage: '"))
+        {
+            var notes = await Notes(docent);
+            await notes.PutAsync(new DocentRecord("a", "budget"));
+            Assert.Equal(["passage: budget"], server.LastTexts);
+
+            var found = Assert.Single((await notes.SearchAsync("budget")).Hits);
+
+            Assert.Equal(["Instruct: find\nQuery: budget"], server.LastTexts);
+            Assert.Equal("budget", found.Text);
+        }
+
+        await (await Store.OpenAsync($"{Remote(server)};Query Prefix=other;Passage Prefix='passage: '")).DisposeAsync();
+        foreach (var other in new[] { "", ";Passage Prefix=passage:" })
+            Assert.Equal("embedding_space_mismatch", (await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync(Remote(server) + other))).Rule);
+    }
+
+    [Fact]
     public async Task Limits_are_set_at_creation_and_kept_by_the_instance()
     {
         await using (var docent = await Store.OpenAsync("Embedding=deterministic;Max Text Length=10;Max Batch Size=2")) await Notes(docent);

@@ -38,6 +38,9 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
     /// <summary>How long every answer takes.</summary>
     public TimeSpan Delay { get; set; }
 
+    /// <summary>The texts of the last request.</summary>
+    public IReadOnlyList<string> LastTexts { get; private set; } = [];
+
     /// <summary>How many requests have arrived.</summary>
     public int Requests => _requests;
 
@@ -99,6 +102,7 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
         using var request = await JsonDocument.ParseAsync(context.Request.InputStream);
         var input = request.RootElement.GetProperty("input");
         string[] texts = input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray().Select(t => t.GetString()!)] : [input.GetString()!];
+        LastTexts = texts;
         if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
         object answer;
         if (Trouble is { } status)

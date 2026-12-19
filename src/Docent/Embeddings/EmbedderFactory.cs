@@ -32,7 +32,7 @@ internal static class EmbedderFactory
                     throw SpaceMismatch(location, recorded, $"{OpenAiCompatibleEmbedder.Name} {model}");
                 var dimensions = connection.DimensionsValue ?? recorded?.Dimensions
                     ?? throw connection.MissingItem("Dimensions", "A new instance with 'Embedding=openai' needs the length of the model's vectors");
-                return new OpenAiCompatibleEmbedder(endpoint, connection.EmbeddingKeyValue, model, dimensions);
+                return new OpenAiCompatibleEmbedder(endpoint, connection.EmbeddingKeyValue, model, dimensions, connection.QueryPrefixValue, connection.PassagePrefixValue);
             default:
                 var path = connection.ModelValue ?? throw connection.MissingItem("Model", "'Embedding=local' needs the path of the model file or its folder");
                 return await Loader(connection).LoadAsync(path, ct).ConfigureAwait(false);

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Docent.Core;
 using FluxIndex.Providers.OpenAI.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,20 +11,23 @@ internal sealed class OpenAiCompatibleEmbedder : IEmbedder
 {
     public const string Name = "openai-compatible";
     private readonly OpenAICompatibleEmbeddingService _service;
+    private readonly string _queryPrefix, _passagePrefix;
 
-    public OpenAiCompatibleEmbedder(string endpoint, string? key, string model, int dimensions)
+    public OpenAiCompatibleEmbedder(string endpoint, string? key, string model, int dimensions, string? queryPrefix = null, string? passagePrefix = null)
     {
-        Space = new EmbeddingSpace(Name, model, dimensions, "1");
+        // What stands in front of a passage decides its vector. What stands in front of a query is not stored anywhere, so it may change.
+        Space = new EmbeddingSpace(Name, model, dimensions, passagePrefix is null ? "1" : $"1 with passage prefix {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(passagePrefix)))[..12]}");
+        (_queryPrefix, _passagePrefix) = (queryPrefix ?? "", passagePrefix ?? "");
         _service = new OpenAICompatibleEmbeddingService(endpoint, key!, model, dimensions, NullLogger<OpenAICompatibleEmbeddingService>.Instance);
     }
 
     public EmbeddingSpace Space { get; }
 
     public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) =>
-        Guard(async () => (await _service.GenerateEmbeddingsBatchAsync(texts, ct).ConfigureAwait(false)).ToArray(), texts.Count, ct);
+        Guard(async () => (await _service.GenerateEmbeddingsBatchAsync(_passagePrefix.Length == 0 ? texts : [.. texts.Select(t => _passagePrefix + t)], ct).ConfigureAwait(false)).ToArray(), texts.Count, ct);
 
     public async Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) =>
-        (await Guard(async () => new[] { await _service.GenerateQueryEmbeddingAsync(query, ct).ConfigureAwait(false) }, 1, ct).ConfigureAwait(false))[0];
+        (await Guard(async () => new[] { await _service.GenerateQueryEmbeddingAsync(_queryPrefix + query, ct).ConfigureAwait(false) }, 1, ct).ConfigureAwait(false))[0];
 
     public ValueTask DisposeAsync()
     {

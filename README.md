@@ -131,6 +131,7 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 | `Embedding` | `local`, `openai` (any server that speaks the OpenAI embeddings protocol) or `deterministic`. |
 | `Model` | `local`: a `.onnx` or `.gguf` file, or a folder that holds one. `openai`: the model's name. |
 | `Embedding Endpoint`, `Embedding Key`, `Dimensions` | `openai`: the server's base address, its key if it needs one, and the length of the model's vectors. |
+| `Query Prefix`, `Passage Prefix` | `openai`: what the model expects in front of a query and in front of a text that is to be found, as its model card says. Many models find less without it, and docent cannot know it. Quote a value that ends in a space: `Query Prefix="query: "`. The passage prefix is part of the instance: opened with another one, it refuses. A local model brings its own. |
 | `Max Text Length`, `Max Batch Size`, `Max Results`, `Max Query Length`, `Max Passage Length` | Limits, fixed when the instance is created. Documents are cut into passages of at most `Max Passage Length` characters (1000 by default), and never longer than the model reads. |
 
 ```

@@ -12,9 +12,10 @@ internal sealed class ConnectionInfo
 {
     private const string Store = "Store", DataSource = "Data Source", Schema = "Schema", Endpoint = "Endpoint",
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
+        QueryPrefix = "Query Prefix", PassagePrefix = "Passage Prefix",
         MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Endpoint, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
+    private static readonly string[] Own = [Store, DataSource, Schema, Endpoint, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
 
@@ -38,6 +39,12 @@ internal sealed class ConnectionInfo
     public string? EmbeddingEndpointValue => Get(EmbeddingEndpoint);
 
     public string? EmbeddingKeyValue => Get(EmbeddingKey);
+
+    /// <summary>What the model expects in front of a query, or null.</summary>
+    public string? QueryPrefixValue => Get(QueryPrefix);
+
+    /// <summary>What the model expects in front of a text that is to be found, or null.</summary>
+    public string? PassagePrefixValue => Get(PassagePrefix);
 
     public int? DimensionsValue { get; private init; }
 
@@ -102,6 +109,9 @@ internal sealed class ConnectionInfo
         var provider = Item(Embedding)?.ToLowerInvariant();
         if (provider is not (null or "local" or "openai" or "deterministic"))
             throw Bad("invalid_connection_item", Embedding, "must be 'local', 'openai' or 'deterministic'");
+
+        if (provider != "openai" && (Item(QueryPrefix) is not null ? QueryPrefix : Item(PassagePrefix) is not null ? PassagePrefix : null) is { } misplaced)
+            throw Bad("invalid_connection_item", misplaced, "applies to 'Embedding=openai' only; a local model brings its own");
 
         return new ConnectionInfo
         {
