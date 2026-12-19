@@ -18,7 +18,17 @@ internal static partial class MarkdownReader
     {
         if (TextReader.Decode(content) is not { } text) return Extraction.Unreadable(DocumentReason.Damaged, "it is not text in any encoding docent knows (UTF-8, UTF-16, CP949)");
         var builder = new ExtractionBuilder();
-        foreach (var block in Markdown.Parse(text, Pipeline)) Add(builder, block, "");
+        MarkdownDocument document;
+        try
+        {
+            document = Markdown.Parse(text, Pipeline);
+        }
+        catch (ArgumentException)
+        {
+            return Extraction.Unreadable(DocumentReason.Unsupported, "its lists or quotations are nested too deeply for docent");
+        }
+
+        foreach (var block in document) Add(builder, block, "");
         return builder.Build();
     }
 
@@ -77,6 +87,7 @@ internal static partial class MarkdownReader
                 AutolinkInline link => link.Url,
                 HtmlEntityInline entity => entity.Transcoded.ToString(),
                 LineBreakInline => "\n",
+                HtmlInline html => WordsOf(html.Tag),
                 ContainerInline container => Words(container),
                 _ => "",
             });
@@ -86,14 +97,31 @@ internal static partial class MarkdownReader
     }
 
     /// <summary>The words of an HTML block. A tag begins with a letter right after «&lt;», so «5 &lt; 7» is none.</summary>
-    private static string WordsOf(string html) => WebUtility.HtmlDecode(Separating().Replace(Inline().Replace(NoWords().Replace(html, ""), ""), " "));
+    private static string WordsOf(string html) => WebUtility.HtmlDecode(Tags().Replace(NoWords().Replace(html, ""), tag =>
+        !Elements.Contains(tag.Groups[1].Value) ? tag.Value
+        : tag.Groups[1].Value.Equals("br", StringComparison.OrdinalIgnoreCase) ? "\n"
+        : WithinWords.Contains(tag.Groups[1].Value) ? "" : " "));
+
+    /// <summary>Elements that may stand in the middle of a word.</summary>
+    private static readonly HashSet<string> WithinWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins", "kbd", "mark", "q", "rp", "rt", "ruby", "s", "samp",
+        "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr",
+    };
+
+    /// <summary>The elements of HTML. Anything else in angle brackets, as in «List&lt;string&gt;», is what the author wrote.</summary>
+    private static readonly HashSet<string> Elements = new(WithinWords, StringComparer.OrdinalIgnoreCase)
+    {
+        "address", "area", "article", "aside", "audio", "base", "blockquote", "body", "br", "button", "canvas", "caption", "center", "col", "colgroup", "datalist", "dd",
+        "details", "dialog", "dir", "div", "dl", "dt", "embed", "fieldset", "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5",
+        "h6", "head", "header", "hgroup", "hr", "html", "iframe", "img", "input", "label", "legend", "li", "link", "main", "map", "menu", "meta", "meter", "nav",
+        "noframes", "noscript", "object", "ol", "optgroup", "option", "output", "p", "param", "picture", "pre", "progress", "script", "section", "select", "slot",
+        "source", "style", "summary", "svg", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "video",
+    };
 
     [GeneratedRegex("<!--.*?(?:-->|$)|<(script|style)\\b.*?(?:</\\1\\s*>|$)|<[!?][^>]*>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex NoWords();
 
-    [GeneratedRegex("</?(?:a|abbr|b|cite|code|del|em|font|i|ins|kbd|mark|q|s|small|span|strong|sub|sup|u|wbr)\\b(?:\"[^\"]*\"|'[^']*'|[^'\">])*>", RegexOptions.IgnoreCase)]
-    private static partial Regex Inline();
-
-    [GeneratedRegex("</?[a-z](?:\"[^\"]*\"|'[^']*'|[^'\">])*>", RegexOptions.IgnoreCase)]
-    private static partial Regex Separating();
+    [GeneratedRegex("</?([a-z][a-z0-9]*)(?![a-z0-9-])(?:\"[^\"]*\"|'[^']*'|[^'\">])*>", RegexOptions.IgnoreCase)]
+    private static partial Regex Tags();
 }

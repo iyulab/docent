@@ -17,8 +17,8 @@ internal static class PdfReader
             // The end of a PDF file says where its parts are. When it is gone and parts are lost with it, letters come out
             // as other letters, often without a trace of it; nothing of that may be quoted.
             var quality = document.GetExtractionQuality();
-            if (quality.XrefReconstructed && (quality.SkippedObjectCount > 0 || quality.SuppressedTextRuns > 0 || quality.UndecodableContentStreams > 0))
-                return Extraction.Unreadable(DocumentReason.Damaged, "parts of the file are missing, so its letters cannot be told");
+            if ((quality.XrefReconstructed && (quality.SkippedObjectCount > 0 || quality.SuppressedTextRuns > 0 || quality.UndecodableContentStreams > 0)) || !PdfStreams.AreWhole(content))
+                return Extraction.Unreadable(DocumentReason.Damaged, "parts of the file are missing or broken, so its letters cannot be told");
             using var json = Json.Parse(document.ToJson(false));
             return Read(json.RootElement);
         }

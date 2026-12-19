@@ -13,8 +13,8 @@ internal sealed record FileReader(string Version, Func<byte[], Extraction> Read,
 /// <summary>Chooses the reader by a file's name.</summary>
 internal static class FileReaders
 {
-    /// <summary>Raised when the way text is taken out changes, so that documents are read again.</summary>
-    private const string Own = "1";
+    /// <summary>Raise this with every change in what any reader here gives, or documents that are stored keep what they had.</summary>
+    private const string Own = "2";
 
     private static readonly FileReader Pdf = With<Unpdf.UnpdfDocument>("unpdf", PdfReader.Read, () => Unpdf.UnpdfDocument.Version);
     private static readonly FileReader Word = With<Undoc.UndocDocument>("undoc", WordReader.Read, () => Undoc.UndocDocument.Version);
@@ -44,7 +44,20 @@ internal static class FileReaders
         var version = typeof(T).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         return new FileReader($"{library} {version ?? typeof(T).Assembly.GetName().Version?.ToString()}/{Own}", content => content.Length == 0
             ? Extraction.Unreadable(DocumentReason.Empty, "the file is empty")
-            : read(content));
+            : Try(library, read, content));
+    }
+
+    /// <summary>The last guard of the rule that no file stops the others: a reader that fails in a way nobody foresaw fails for this file only.</summary>
+    private static Extraction Try(string library, Func<byte[], Extraction> read, byte[] content)
+    {
+        try
+        {
+            return read(content);
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            return Extraction.Unreadable(DocumentReason.Damaged, $"the reader '{library}' failed on it ({e.GetType().Name})");
+        }
     }
 
     private static bool IsThere(Func<string> native)

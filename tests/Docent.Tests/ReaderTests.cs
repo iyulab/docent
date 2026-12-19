@@ -112,6 +112,50 @@ public sealed class ReaderTests
         }
     }
 
+    [Fact]
+    public void A_pdf_that_is_broken_inside_is_damaged_not_quoted()
+    {
+        var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "공정/oven-manual.pdf"));
+        var at = content.AsSpan().IndexOf("stream\n"u8) + 7;
+        for (var i = at + 100; i < at + 116; i++) content[i] ^= 0xFF;
+
+        var read = FileReaders.For("a.pdf").Read(content);
+
+        Assert.Equal((DocumentReason.Damaged, ""), (read.Reason, read.Text));
+    }
+
+    [Theory]
+    [InlineData("/Length 20 /Filter /FlateDecode", false)]
+    [InlineData("/Type /ObjStm /N 3 /Filter /FlateDecode", false)]
+    [InlineData("/N 3 /Alternate /DeviceRGB /Filter /FlateDecode", true)]
+    [InlineData("/Subtype /Image /Filter /FlateDecode", true)]
+    public void Only_parts_that_letters_depend_on_must_be_whole(string keys, bool whole)
+    {
+        using var packed = new MemoryStream();
+        using (var deflate = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, true)) deflate.Write("BT (a) Tj ET"u8);
+        byte[] File(byte[] part) => [.. Encoding.ASCII.GetBytes($"1 0 obj\n<< {keys} >>\nstream\n"), .. part, .. "\nendstream\nendobj\n"u8];
+
+        Assert.True(PdfStreams.AreWhole(File(packed.ToArray())));
+        packed.GetBuffer()[packed.Length - 1] ^= 0xFF;
+        Assert.Equal(whole, PdfStreams.AreWhole(File(packed.ToArray())));
+    }
+
+    [Fact]
+    public void Markdown_nested_without_end_is_named_not_thrown() =>
+        Assert.Equal(DocumentReason.Unsupported, FileReaders.For("a.md").Read(Encoding.UTF8.GetBytes(new string('>', 500) + " 끝")).Reason);
+
+    [Fact]
+    public void A_reader_that_fails_fails_for_the_file_only() =>
+        Assert.Equal(DocumentReason.Damaged, FileReaders.With<ReaderTests>("somelib", _ => throw new InvalidOperationException()).Read([1]).Reason);
+
+    [Fact]
+    public void Only_html_is_taken_for_html()
+    {
+        var read = FileReaders.For("a.md").Read("줄<br>바꿈 List<string> 굵<b>은</b> 글 <!-- 없음 -->"u8.ToArray());
+
+        Assert.Equal("줄\n바꿈 List<string> 굵은 글", read.Text);
+    }
+
     /// <summary>
     /// The reader of PDF files gives list items without the mark they begin with, puts a space where a line breaks inside
     /// a word, and cuts some table cells in two. All else is there, in order. What is missing today is pinned down here, so
