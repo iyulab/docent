@@ -237,6 +237,15 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_listed_name_can_be_asked_for()
+    {
+        var synced = await Documents.SyncFolderAsync(SampleDocuments.Unreadable);
+        foreach (var listed in await Documents.ListAsync()) Assert.Equal(listed.Name, (await Documents.GetAsync(listed.Name))!.Info.Name);
+        Assert.NotEmpty(synced.NotCovered);
+        Assert.Null(await Documents.GetAsync("locked/"));
+    }
+
+    [Fact]
     public async Task Names_too_long_or_alike_stay_apart()
     {
         Assert.Equal(DocentLimits.MaxDocumentNameLength, Rules.UsableDocumentName(new string('가', 3000) + ".pdf").Length);
