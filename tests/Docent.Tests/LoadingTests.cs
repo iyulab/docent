@@ -108,8 +108,8 @@ public abstract class LoadingTests : IAsyncLifetime
         _index.Fails = true;
         await core.PutAsync(c, [new DocentRecord("a", "one")], default);
         _index.Fails = false;
-        Assert.Single(await core.Store.LeaseAsync(c.Uid, ["a"], "dead", TimeSpan.FromMilliseconds(300), default));
-        Assert.Empty(await core.Store.LeaseAsync(c.Uid, ["a"], "early", TimeSpan.FromMinutes(1), default));
+        Assert.Single(await core.Store.Records.LeaseAsync(c.Uid, ["a"], "dead", TimeSpan.FromMilliseconds(300), default));
+        Assert.Empty(await core.Store.Records.LeaseAsync(c.Uid, ["a"], "early", TimeSpan.FromMinutes(1), default));
         await Task.Delay(400);
         Assert.Equal(1, (await core.SyncStatusAsync(c, default)).ExpiredLeases);
 
@@ -244,7 +244,7 @@ public abstract class LoadingTests : IAsyncLifetime
                 await before();
             }
 
-            foreach (var entry in entries) Texts[entry.Key.Id] = entry.Text;
+            foreach (var entry in entries) Texts[entry.Key.Id] = string.Join("\n", entry.Parts.Select(p => p.Part.Text));
             if (OnceAfterReplace is { } after)
             {
                 OnceAfterReplace = null;
@@ -252,7 +252,7 @@ public abstract class LoadingTests : IAsyncLifetime
             }
         }
 
-        public Task DeleteAsync(RecordKey key, CancellationToken ct)
+        public Task DeleteAsync(ItemKey key, CancellationToken ct)
         {
             Check();
             Texts.TryRemove(key.Id, out _);
@@ -266,7 +266,7 @@ public abstract class LoadingTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public Task<Legs> SearchAsync(string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) =>
+        public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) =>
             Task.FromResult(new Legs([.. Texts.Keys.Select(id => new Candidate(id, 1))], []));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -26,11 +26,58 @@ internal sealed record RecordRow(string Id, string Text, string Attributes, stri
 /// <summary>What a write did to one record.</summary>
 internal sealed record WrittenRecord(string Id, long Version, PutOutcome Outcome, long IndexedVersion);
 
-/// <summary>Names a record across collections.</summary>
-internal readonly record struct RecordKey(string CollectionUid, string Id);
+/// <summary>What the index can hold. Each kind is searched on its own.</summary>
+internal enum ItemKind
+{
+    Record,
+}
 
-/// <summary>A record leased for loading into the index.</summary>
-internal sealed record LeasedRecord(RecordKey Key, string Text, string Attributes, long Version);
+/// <summary>Names an item across collections.</summary>
+internal readonly record struct ItemKey(ItemKind Kind, string CollectionUid, string Id);
+
+/// <summary>A piece of an item's text with an ID of its own. Each piece has its own vector and is found by itself.</summary>
+internal sealed record ItemPart(string Id, string Text);
+
+/// <summary>An item leased for loading into the index, at its latest version.</summary>
+internal sealed record LeasedItem(ItemKey Key, long Version, string Attributes, IReadOnlyList<ItemPart> Parts);
+
+/// <summary>
+/// The store's side of loading: which items of one kind are behind in the index, and who is loading them. An item is
+/// loaded by one holder of its lease at a time.
+/// </summary>
+internal interface IIndexedItems
+{
+    ItemKind Kind { get; }
+
+    /// <summary>Marks the item as absent from the index; false when there is no such item.</summary>
+    Task<bool> MarkNotIndexedAsync(ItemKey key, CancellationToken ct);
+
+    /// <summary>
+    /// Leases an item in order to delete it, and marks it as absent from the index so that an interrupted deletion
+    /// shows. False when somebody else holds the lease, null when there is no such item.
+    /// </summary>
+    Task<bool?> LeaseForDeletionAsync(ItemKey key, string owner, TimeSpan duration, CancellationToken ct);
+
+    /// <summary>Deletes the item if the lease is still held.</summary>
+    Task<bool> DeleteLeasedAsync(ItemKey key, string owner, CancellationToken ct);
+
+    /// <summary>Leases those of the given items that lag and that nobody else is loading, and reads their latest version.</summary>
+    Task<IReadOnlyList<LeasedItem>> LeaseAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct);
+
+    /// <summary>Extends the leases that are still held and names their items; the others were lost.</summary>
+    Task<IReadOnlyList<string>> RenewAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct);
+
+    /// <summary>Ends a lease after loading a version, recording it if it is still the latest.</summary>
+    Task<LoadEnd> CompleteLoadAsync(ItemKey key, string owner, long version, CancellationToken ct);
+
+    Task ReleaseAsync(string uid, string owner, CancellationToken ct);
+
+    /// <summary>Those of the given items that exist and lag.</summary>
+    Task<IReadOnlyList<string>> StillLaggingAsync(string uid, IReadOnlyCollection<string> ids, CancellationToken ct);
+
+    /// <summary>Lagging items, in key order, after the given key.</summary>
+    Task<IReadOnlyList<ItemKey>> ListLaggingAsync(string? uid, ItemKey? after, int limit, CancellationToken ct);
+}
 
 /// <summary>The source of truth. Every method is one short unit of work; none waits for the index or a model.</summary>
 internal interface IRecordStore : IAsyncDisposable
@@ -68,31 +115,8 @@ internal interface IRecordStore : IAsyncDisposable
 
     Task<IReadOnlyList<RecordRow>> ReadAsync(string uid, IReadOnlyCollection<string> ids, CancellationToken ct);
 
-    /// <summary>Marks the record as absent from the index; false when there is no such record.</summary>
-    Task<bool> MarkNotIndexedAsync(RecordKey key, CancellationToken ct);
-
-    /// <summary>
-    /// Leases a record in order to delete it, and marks it as absent from the index so that an interrupted deletion
-    /// shows. False when somebody else holds the lease, null when there is no such record.
-    /// </summary>
-    Task<bool?> LeaseForDeletionAsync(RecordKey key, string owner, TimeSpan duration, CancellationToken ct);
-
-    /// <summary>Deletes the record if the lease is still held.</summary>
-    Task<bool> DeleteLeasedAsync(RecordKey key, string owner, CancellationToken ct);
-
-    /// <summary>Leases those of the given records that lag and that nobody else is loading, and reads their latest version.</summary>
-    Task<IReadOnlyList<LeasedRecord>> LeaseAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct);
-
-    /// <summary>Extends the leases that are still held and names their records; the others were lost.</summary>
-    Task<IReadOnlyList<string>> RenewAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct);
-
-    /// <summary>Ends a lease after loading a version, recording it if it is still the latest.</summary>
-    Task<LoadEnd> CompleteLoadAsync(RecordKey key, string owner, long version, CancellationToken ct);
-
-    Task ReleaseAsync(string uid, string owner, CancellationToken ct);
-
-    /// <summary>Lagging records, in key order, after the given key.</summary>
-    Task<IReadOnlyList<RecordKey>> ListLaggingAsync(string? uid, RecordKey? after, int limit, CancellationToken ct);
+    /// <summary>The records as items to load.</summary>
+    IIndexedItems Records { get; }
 
     Task<SyncStatus> SyncStatusAsync(string? uid, CancellationToken ct);
 
@@ -112,20 +136,20 @@ internal enum LoadEnd
     /// <summary>A newer version arrived, or the lease was lost: load again.</summary>
     Superseded,
 
-    /// <summary>The record is gone: what was loaded is an orphan.</summary>
+    /// <summary>The item is gone: what was loaded is an orphan.</summary>
     Gone,
 }
 
-/// <summary>An entry for the index.</summary>
-internal sealed record IndexEntry(RecordKey Key, string Text, float[] Vector, IReadOnlyDictionary<string, string[]> Attributes);
+/// <summary>An item for the index: its parts, each with its vector. An item without parts leaves nothing there.</summary>
+internal sealed record IndexEntry(ItemKey Key, IReadOnlyList<(ItemPart Part, float[] Vector)> Parts, IReadOnlyDictionary<string, string[]> Attributes);
 
-/// <summary>A candidate from one leg, with that leg's own score.</summary>
+/// <summary>A candidate part from one leg, with that leg's own score.</summary>
 internal readonly record struct Candidate(string Id, double Score);
 
 /// <summary>What the two legs returned, best first. Their scores are not comparable with each other.</summary>
 internal sealed record Legs(IReadOnlyList<Candidate> Vector, IReadOnlyList<Candidate> Keyword);
 
-/// <summary>The way to find records. It is never asked what a record says.</summary>
+/// <summary>The way to find items. It is never asked what an item says.</summary>
 internal interface ISearchIndex : IAsyncDisposable
 {
     /// <summary>Creates the index relations, clearing what an interrupted creation left. Called once, when the instance is created.</summary>
@@ -134,14 +158,16 @@ internal interface ISearchIndex : IAsyncDisposable
     /// <summary>Opens the index relations that are already there.</summary>
     Task OpenAsync(CancellationToken ct);
 
+    /// <summary>Puts items in place of what the index held of them. The two legs change one after the other.</summary>
     Task ReplaceAsync(IReadOnlyList<IndexEntry> entries, CancellationToken ct);
 
-    Task DeleteAsync(RecordKey key, CancellationToken ct);
+    Task DeleteAsync(ItemKey key, CancellationToken ct);
 
+    /// <summary>Removes everything of a collection, whatever its kind.</summary>
     Task PurgeAsync(string collectionUid, CancellationToken ct);
 
-    /// <summary>Searches both legs within a collection; <paramref name="onlyIds"/> narrows the search to those records.</summary>
-    Task<Legs> SearchAsync(string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct);
+    /// <summary>Searches both legs for one kind of item within a collection; <paramref name="onlyIds"/> narrows the search to those items.</summary>
+    Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct);
 }
 
 /// <summary>Turns text into vectors.</summary>

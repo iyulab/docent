@@ -6,21 +6,23 @@ using Docent.Core;
 namespace Docent.Storage;
 
 /// <summary>The source of truth in a SQL database.</summary>
-internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
+internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IRecordStore
 {
     private readonly string _p = dialect.Prefix;
 
-    public string Location => dialect.Location;
+    public string Location => Dialect.Location;
 
-    public string Kind => dialect.Kind;
+    public string Kind => Dialect.Kind;
 
-    public ValueTask DisposeAsync() => dialect.DisposeAsync();
+    public IIndexedItems Records { get; } = new SqlIndexedItems(dialect, ItemKind.Record, "records", $"SELECT id, id, text FROM {dialect.Prefix}records WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")}");
+
+    public ValueTask DisposeAsync() => Dialect.DisposeAsync();
 
     public Task<InstanceFacts?> ReadFactsAsync(CancellationToken ct) => Guard<InstanceFacts?>(async () =>
     {
-        if (!await dialect.ExistsAsync(ct).ConfigureAwait(false)) return null;
+        if (!await Dialect.ExistsAsync(ct).ConfigureAwait(false)) return null;
         var facts = new Dictionary<string, string>(StringComparer.Ordinal);
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"SELECT name, value FROM {_p}instance", [], ct).ConfigureAwait(false))
             facts[row.GetString(0)] = row.GetString(1);
         if (facts.Count == 0) return null;
@@ -32,12 +34,12 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
             new InstanceLimits(Number("max_text_length"), Number("max_batch_size"), Number("max_results"), Number("max_query_length")));
     });
 
-    public Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct) => Guard(() => dialect.LockCreationAsync(ct));
+    public Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct) => Guard(() => Dialect.LockCreationAsync(ct));
 
     public Task WriteFactsAsync(InstanceFacts facts, CancellationToken ct) => Guard(async () =>
     {
-        await dialect.PrepareAsync(ct).ConfigureAwait(false);
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await Dialect.PrepareAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, $"""
             CREATE TABLE IF NOT EXISTS {_p}instance (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -71,7 +73,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
 
     public Task<(CollectionRow Row, bool Created)> EnsureCollectionAsync(CollectionRow wanted, CancellationToken ct) => Guard(async () =>
     {
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         var created = await ExecuteAsync(connection, $"""
             INSERT INTO {_p}collections (uid, namespace, name, description, attributes, created_at)
             VALUES (@uid, @ns, @name, @description, @attributes, @created) ON CONFLICT (namespace, name) DO NOTHING
@@ -91,14 +93,14 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
 
     public Task<CollectionRow?> FindCollectionAsync(string ns, string name, CancellationToken ct) => Guard(async () =>
     {
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         return await FindAsync(connection, ns, name, ct).ConfigureAwait(false);
     });
 
     public Task<IReadOnlyList<CollectionRow>> ListCollectionsAsync(string? ns, CancellationToken ct) => Guard<IReadOnlyList<CollectionRow>>(async () =>
     {
         var rows = new List<CollectionRow>();
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"{SelectCollections}{(ns is null ? "" : " WHERE c.namespace = @ns")} ORDER BY c.namespace, c.name",
                            ns is null ? [] : [("ns", ns)], ct).ConfigureAwait(false))
             rows.Add(ReadCollection(row));
@@ -107,7 +109,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
 
     public Task<bool> DeleteCollectionAsync(string uid, CancellationToken ct) => Guard(async () =>
     {
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // Taking the collection's row first makes writers finish before, or find it gone after.
@@ -122,7 +124,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
     public Task<IReadOnlyList<string>> ListPurgesAsync(CancellationToken ct) => Guard<IReadOnlyList<string>>(async () =>
     {
         var uids = new List<string>();
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"SELECT collection_uid FROM {_p}purges", [], ct).ConfigureAwait(false)) uids.Add(row.GetString(0));
         return uids;
     });
@@ -134,10 +136,10 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var written = new Dictionary<string, WrittenRecord>(StringComparer.Ordinal);
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         var alive = false;
-        await foreach (var _ in QueryAsync(connection, $"SELECT uid FROM {_p}collections WHERE uid = @uid {dialect.ShareLock}", [("uid", uid)], ct, transaction).ConfigureAwait(false)) alive = true;
+        await foreach (var _ in QueryAsync(connection, $"SELECT uid FROM {_p}collections WHERE uid = @uid {Dialect.ShareLock}", [("uid", uid)], ct, transaction).ConfigureAwait(false)) alive = true;
         if (!alive) return null;
 
         // One order for every writer, so that two batches never wait for each other.
@@ -170,10 +172,10 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
     {
         var rows = new List<RecordRow>(ids.Count);
         if (ids.Count == 0) return rows;
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"""
             SELECT id, text, attributes, anchor, version, indexed_version, created_at, updated_at
-            FROM {_p}records WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")}
+            FROM {_p}records WHERE collection_uid = @uid AND id IN {Dialect.Strings("@ids")}
             """, [("uid", uid), ("ids", Json(ids))], ct).ConfigureAwait(false))
         {
             rows.Add(new RecordRow(row.GetString(0), row.GetString(1), row.GetString(2), row.IsDBNull(3) ? null : row.GetString(3), row.GetInt64(4), row.GetInt64(5),
@@ -183,104 +185,14 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
         return rows;
     });
 
-    public async Task<bool> MarkNotIndexedAsync(RecordKey key, CancellationToken ct) =>
-        await Once($"UPDATE {_p}records SET indexed_version = 0 WHERE collection_uid = @uid AND id = @id", [("uid", key.CollectionUid), ("id", key.Id)], ct).ConfigureAwait(false) == 1;
-
-    public async Task<bool?> LeaseForDeletionAsync(RecordKey key, string owner, TimeSpan duration, CancellationToken ct)
-    {
-        if (await Once($"""
-            UPDATE {_p}records SET indexed_version = 0, lease_owner = @owner, lease_until = {dialect.Now} + @seconds
-            WHERE collection_uid = @uid AND id = @id AND (lease_owner IS NULL OR lease_until < {dialect.Now})
-            """, [("owner", owner), ("seconds", duration.TotalSeconds), ("uid", key.CollectionUid), ("id", key.Id)], ct).ConfigureAwait(false) == 1) return true;
-        return (await ReadAsync(key.CollectionUid, [key.Id], ct).ConfigureAwait(false)).Count == 0 ? null : false;
-    }
-
-    public async Task<bool> DeleteLeasedAsync(RecordKey key, string owner, CancellationToken ct) =>
-        await Once($"DELETE FROM {_p}records WHERE collection_uid = @uid AND id = @id AND lease_owner = @owner", [("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct).ConfigureAwait(false) == 1;
-
-    public Task<IReadOnlyList<LeasedRecord>> LeaseAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct) => Guard<IReadOnlyList<LeasedRecord>>(async () =>
-    {
-        var leased = new List<LeasedRecord>();
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
-        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await foreach (var row in QueryAsync(connection, $"""
-            UPDATE {_p}records SET lease_owner = @owner, lease_until = {dialect.Now} + @seconds
-            WHERE collection_uid = @uid AND id IN (
-                SELECT id FROM {_p}records
-                WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")} AND indexed_version <> version
-                  AND (lease_owner IS NULL OR lease_until < {dialect.Now}) {dialect.SkipLocked})
-            RETURNING id, text, attributes, version
-            """, [("owner", owner), ("seconds", duration.TotalSeconds), ("uid", uid), ("ids", Json(ids))], ct, transaction).ConfigureAwait(false))
-        {
-            leased.Add(new LeasedRecord(new RecordKey(uid, row.GetString(0)), row.GetString(1), row.GetString(2), row.GetInt64(3)));
-        }
-
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return leased;
-    });
-
-    public Task<IReadOnlyList<string>> RenewAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct) => Guard<IReadOnlyList<string>>(async () =>
-    {
-        var held = new List<string>();
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
-        await foreach (var row in QueryAsync(connection, $"""
-            UPDATE {_p}records SET lease_until = {dialect.Now} + @seconds
-            WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")} AND lease_owner = @owner RETURNING id
-            """, [("seconds", duration.TotalSeconds), ("uid", uid), ("ids", Json(ids)), ("owner", owner)], ct).ConfigureAwait(false))
-            held.Add(row.GetString(0));
-        return held;
-    });
-
-    public async Task<LoadEnd> CompleteLoadAsync(RecordKey key, string owner, long version, CancellationToken ct)
-    {
-        // Recorded even when a newer version has arrived meanwhile: this one is what the index holds.
-        var latest = await Scalar($"""
-            UPDATE {_p}records SET indexed_version = @version, lease_owner = NULL, lease_until = NULL
-            WHERE collection_uid = @uid AND id = @id AND lease_owner = @owner RETURNING version
-            """, [("version", version), ("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct).ConfigureAwait(false);
-        if (latest is not null) return latest == version ? LoadEnd.Recorded : LoadEnd.Superseded;
-
-        // The lease was lost, so somebody else may have written the index before or after us. Nobody can tell which
-        // version it holds: take the record from whoever has it and have it loaded again.
-        return await Once($"UPDATE {_p}records SET indexed_version = version - 1, lease_owner = NULL, lease_until = NULL WHERE collection_uid = @uid AND id = @id",
-            [("uid", key.CollectionUid), ("id", key.Id)], ct).ConfigureAwait(false) == 0 ? LoadEnd.Gone : LoadEnd.Superseded;
-    }
-
-    public Task ReleaseAsync(string uid, string owner, CancellationToken ct) =>
-        Once($"UPDATE {_p}records SET lease_owner = NULL, lease_until = NULL WHERE collection_uid = @uid AND lease_owner = @owner AND indexed_version <> version", [("uid", uid), ("owner", owner)], ct);
-
-    public Task<IReadOnlyList<RecordKey>> ListLaggingAsync(string? uid, RecordKey? after, int limit, CancellationToken ct) => Guard<IReadOnlyList<RecordKey>>(async () =>
-    {
-        var keys = new List<RecordKey>();
-        var values = new List<(string, object?)> { ("limit", limit) };
-        var where = "indexed_version <> version";
-        if (uid is not null)
-        {
-            where += " AND collection_uid = @uid";
-            values.Add(("uid", uid));
-        }
-
-        if (after is { } key)
-        {
-            where += " AND (collection_uid, id) > (@afterUid, @afterId)";
-            values.Add(("afterUid", key.CollectionUid));
-            values.Add(("afterId", key.Id));
-        }
-
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
-        await foreach (var row in QueryAsync(connection, $"SELECT collection_uid, id FROM {_p}records WHERE {where} ORDER BY collection_uid, id LIMIT @limit", values, ct).ConfigureAwait(false))
-            keys.Add(new RecordKey(row.GetString(0), row.GetString(1)));
-        return keys;
-    });
-
     public Task<SyncStatus> SyncStatusAsync(string? uid, CancellationToken ct) => Guard(async () =>
     {
         (string, object?)[] values = uid is null ? [] : [("uid", uid)];
         var scope = uid is null ? "" : " AND collection_uid = @uid";
         var status = new SyncStatus(0, 0, 0);
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"""
-            SELECT COUNT(*), COALESCE(SUM(CASE WHEN lease_owner IS NOT NULL AND lease_until < {dialect.Now} THEN 1 ELSE 0 END), 0),
+            SELECT COUNT(*), COALESCE(SUM(CASE WHEN lease_owner IS NOT NULL AND lease_until < {Dialect.Now} THEN 1 ELSE 0 END), 0),
                    (SELECT COUNT(*) FROM {_p}purges{(uid is null ? "" : " WHERE collection_uid = @uid")})
             FROM {_p}records WHERE indexed_version <> version{scope}
             """, values, ct).ConfigureAwait(false))
@@ -295,7 +207,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
     public Task<(long Records, long Indexed)> CountAsync(string uid, CancellationToken ct) => Guard(async () =>
     {
         var counts = (Records: 0L, Indexed: 0L);
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"""
             SELECT COUNT(*), COALESCE(SUM(CASE WHEN indexed_version > 0 THEN 1 ELSE 0 END), 0) FROM {_p}records WHERE collection_uid = @uid
             """, [("uid", uid)], ct).ConfigureAwait(false))
@@ -320,73 +232,6 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
 
     private static string Write(IEnumerable<AttributeDefinition> attributes) =>
         JsonSerializer.Serialize(attributes.Select(a => new StoredAttribute(a.Name, a.Type.ToString().ToLowerInvariant(), a.Multi)));
-
-    private static string Json(IReadOnlyCollection<string> ids) => JsonSerializer.Serialize(ids);
-
-    private Task<int> Once(string sql, IReadOnlyList<(string, object?)> values, CancellationToken ct) => Guard(async () =>
-    {
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
-        return await ExecuteAsync(connection, sql, values, ct).ConfigureAwait(false);
-    });
-
-    private Task<long?> Scalar(string sql, IReadOnlyList<(string, object?)> values, CancellationToken ct) => Guard(async () =>
-    {
-        long? value = null;
-        await using var connection = await dialect.OpenAsync(ct).ConfigureAwait(false);
-        await foreach (var row in QueryAsync(connection, sql, values, ct).ConfigureAwait(false)) value = row.GetInt64(0);
-        return value;
-    });
-
-    private static async Task<int> ExecuteAsync(DbConnection connection, string sql, IReadOnlyList<(string, object?)> values, CancellationToken ct, DbTransaction? transaction = null)
-    {
-        await using var command = Command(connection, sql, values, transaction);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
-    private static async IAsyncEnumerable<DbDataReader> QueryAsync(DbConnection connection, string sql, IReadOnlyList<(string, object?)> values, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, DbTransaction? transaction = null)
-    {
-        await using var command = Command(connection, sql, values, transaction);
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false)) yield return reader;
-    }
-
-    private static DbCommand Command(DbConnection connection, string sql, IReadOnlyList<(string Name, object? Value)> values, DbTransaction? transaction)
-    {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        foreach (var (name, value) in values)
-        {
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = name;
-            parameter.Value = value ?? DBNull.Value;
-            command.Parameters.Add(parameter);
-        }
-
-        return command;
-    }
-
-    private async Task<T> Guard<T>(Func<Task<T>> work)
-    {
-        try
-        {
-            return await work().ConfigureAwait(false);
-        }
-        catch (DbException e) when (dialect.IsRefusal(e))
-        {
-            throw new DocentException(DocentErrorKind.InvalidInput, "store_refused", $"The {Kind} store at {Location} refused the operation (code {Code(e) ?? "unknown"}). Check the connection string's address, credentials and privileges.", "Store", null, e);
-        }
-        catch (Exception e) when (e is DbException or TimeoutException)
-        {
-            throw DocentException.NotAvailable("store_unavailable", $"The {Kind} store at {Location} did not answer{(e is DbException d && Code(d) is { } code ? $" (code {code})" : "")}.", e, "Store");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new DocentException(DocentErrorKind.InvalidInput, "store_refused", $"The folder {Location} cannot be used for an instance: {e.GetType().Name}.", "Data Source", null, e);
-        }
-    }
-
-    private static string? Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : null);
 
     private sealed record StoredAttribute(string Name, string Type, bool Multi);
 }

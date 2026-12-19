@@ -6,7 +6,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     private const int FusionConstant = 60;
     private const int MaxDepth = 3200;
     private const int MaxLaggingChecked = 1000;
-    private readonly IndexLoader _loader = new(store, index, embedder, timing ?? LoaderTiming.Default);
+    private readonly IndexLoader _loader = new(store.Records, index, embedder, timing ?? LoaderTiming.Default);
 
     public IRecordStore Store => store;
 
@@ -94,7 +94,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     {
         Rules.RecordId(id);
         _ = await LaggingAsync(collection, ct).ConfigureAwait(false);
-        return await _loader.DeleteAsync(new RecordKey(collection.Uid, id), ct).ConfigureAwait(false);
+        return await _loader.DeleteAsync(new ItemKey(ItemKind.Record, collection.Uid, id), ct).ConfigureAwait(false);
     }
 
     public async Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
@@ -111,11 +111,11 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         // The index filters by the attributes it was given. A record whose new attributes are not there yet is judged
         // by the store and searched for by ID.
         var late = conditions.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, ct).ConfigureAwait(false) : [];
-        var latecomers = late.Count > 0 ? await index.SearchAsync(collection.Uid, request.Query, vector, null, late, late.Count, ct).ConfigureAwait(false) : null;
+        var latecomers = late.Count > 0 ? await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, null, late, late.Count, ct).ConfigureAwait(false) : null;
 
         for (var depth = Math.Max(request.Top * 4, 50); ; depth *= 4)
         {
-            var legs = await index.SearchAsync(collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
+            var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
             if (latecomers is not null) legs = new Legs(Merge(legs.Vector, latecomers.Vector), Merge(legs.Keyword, latecomers.Keyword));
             var fused = Fuse(legs);
@@ -160,10 +160,10 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         try
         {
             foreach (var uid in await store.ListPurgesAsync(ct).ConfigureAwait(false)) await PurgeAsync(uid, ct).ConfigureAwait(false);
-            RecordKey? after = null;
+            ItemKey? after = null;
             while (true)
             {
-                var page = await store.ListLaggingAsync(null, after, 500, ct).ConfigureAwait(false);
+                var page = await store.Records.ListLaggingAsync(null, after, 500, ct).ConfigureAwait(false);
                 if (page.Count == 0) break;
                 foreach (var group in page.GroupBy(k => k.CollectionUid))
                     problem ??= (await _loader.LoadAsync(group.Key, group.Select(k => k.Id), ct).ConfigureAwait(false)).Values.FirstOrDefault();
@@ -198,7 +198,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
     private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SortedDictionary<string, string[]> conditions, CancellationToken ct)
     {
-        var keys = await store.ListLaggingAsync(collection.Uid, null, MaxLaggingChecked, ct).ConfigureAwait(false);
+        var keys = await store.Records.ListLaggingAsync(collection.Uid, null, MaxLaggingChecked, ct).ConfigureAwait(false);
         var rows = await store.ReadAsync(collection.Uid, [.. keys.Select(k => k.Id)], ct).ConfigureAwait(false);
         return [.. rows.Where(r => Rules.Meets(Rules.FromJson(r.Attributes), conditions)).Select(r => r.Id)];
     }

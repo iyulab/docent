@@ -1,14 +1,15 @@
 namespace Docent.Core;
 
 /// <summary>
-/// Brings the index up to the store's version. Each record is loaded by one holder of its lease at a time, outside
+/// Brings the index up to the store's version, for one kind of item. Each item is loaded by one holder of its lease at a time, outside
 /// any transaction, so that the version recorded as indexed is the version the index holds.
 /// </summary>
-internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbedder embedder, LoaderTiming timing)
+internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbedder embedder, LoaderTiming timing)
 {
     private const int GroupSize = 32;
+    private const int EmbeddingBatch = 32;
 
-    /// <summary>Loads the given records at their latest version; what remains behind is returned with the reason.</summary>
+    /// <summary>Loads the given items at their latest version; what remains behind is returned with the reason.</summary>
     public async Task<IReadOnlyDictionary<string, string>> LoadAsync(string uid, IEnumerable<string> ids, CancellationToken ct)
     {
         var problems = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -24,16 +25,16 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
     }
 
     /// <summary>
-    /// Deletes a record from the index and then from the store, under the same lease that loading takes: a record
+    /// Deletes an item from the index and then from the store, under the same lease that loading takes: an item
     /// whose deletion was interrupted is still there, lagging, to be deleted or loaded again.
     /// </summary>
-    public async Task<bool> DeleteAsync(RecordKey key, CancellationToken ct)
+    public async Task<bool> DeleteAsync(ItemKey key, CancellationToken ct)
     {
         var owner = Guid.NewGuid().ToString("N");
         var waiting = System.Diagnostics.Stopwatch.StartNew();
         while (waiting.Elapsed <= timing.Wait)
         {
-            switch (await store.LeaseForDeletionAsync(key, owner, timing.Lease, ct).ConfigureAwait(false))
+            switch (await items.LeaseForDeletionAsync(key, owner, timing.Lease, ct).ConfigureAwait(false))
             {
                 case null:
                     return false;
@@ -41,7 +42,7 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
                     try
                     {
                         await index.DeleteAsync(key, ct).ConfigureAwait(false);
-                        if (await store.DeleteLeasedAsync(key, owner, ct).ConfigureAwait(false)) return true;
+                        if (await items.DeleteLeasedAsync(key, owner, ct).ConfigureAwait(false)) return true;
                     }
                     catch
                     {
@@ -55,7 +56,7 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
             await Task.Delay(timing.Poll, ct).ConfigureAwait(false);
         }
 
-        throw DocentException.NotAvailable("record_busy", $"The record '{key.Id}' is being loaded by somebody else, so it could not be deleted yet.", subject: key.Id);
+        throw DocentException.NotAvailable(Noun + "_busy", $"The {Noun} '{key.Id}' is being loaded by somebody else, so it could not be deleted yet.", subject: key.Id);
     }
 
     private async Task<DocentException?> LoadGroupAsync(string uid, string[] group, Dictionary<string, string> problems, CancellationToken ct)
@@ -65,7 +66,7 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
         var waiting = System.Diagnostics.Stopwatch.StartNew();
         while (remaining.Count > 0)
         {
-            var leased = await store.LeaseAsync(uid, remaining, owner, timing.Lease, ct).ConfigureAwait(false);
+            var leased = await items.LeaseAsync(uid, remaining, owner, timing.Lease, ct).ConfigureAwait(false);
             if (leased.Count > 0)
             {
                 try
@@ -89,16 +90,11 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
             }
 
             // Somebody else is loading what remains, or has just finished.
-            foreach (var id in remaining.ToArray())
-            {
-                var row = (await store.ReadAsync(uid, [id], ct).ConfigureAwait(false)).SingleOrDefault();
-                if (row is null || row.Index == IndexState.Current) remaining.Remove(id);
-            }
-
+            remaining.IntersectWith(await items.StillLaggingAsync(uid, remaining, ct).ConfigureAwait(false));
             if (remaining.Count == 0) break;
             if (waiting.Elapsed > timing.Wait)
             {
-                foreach (var id in remaining) problems[id] = "Another process is loading the record and has not finished.";
+                foreach (var id in remaining) problems[id] = $"Another process is loading the {Noun} and has not finished.";
                 break;
             }
 
@@ -108,60 +104,67 @@ internal sealed class IndexLoader(IRecordStore store, ISearchIndex index, IEmbed
         return null;
     }
 
-    private async Task LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedRecord> leased, HashSet<string> remaining, Dictionary<string, string> problems, CancellationToken ct)
+    private async Task LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedItem> leased, HashSet<string> remaining, Dictionary<string, string> problems, CancellationToken ct)
     {
-        var vectors = await EmbedAsync(leased, problems, ct).ConfigureAwait(false);
-        foreach (var record in leased.Where(r => !vectors.ContainsKey(r.Key.Id))) remaining.Remove(record.Key.Id);
-        if (vectors.Count == 0) return;
+        var parts = leased.SelectMany(item => item.Parts.Select(part => (Item: item.Key.Id, Part: part))).ToArray();
+        var vectors = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        foreach (var batch in parts.Chunk(EmbeddingBatch))
+        {
+            // Many batches take long; the leases are kept alive in between.
+            if (vectors.Count > 0) await items.RenewAsync(uid, [.. leased.Select(l => l.Key.Id)], owner, timing.Lease, ct).ConfigureAwait(false);
+            await EmbedAsync(batch, vectors, problems, ct).ConfigureAwait(false);
+        }
+
+        foreach (var item in leased.Where(l => problems.ContainsKey(l.Key.Id))) remaining.Remove(item.Key.Id);
+        var embedded = leased.Where(l => !problems.ContainsKey(l.Key.Id)).ToArray();
+        if (embedded.Length == 0) return;
 
         // The model may have taken long. Whoever lost the lease must not touch the index.
-        var held = (await store.RenewAsync(uid, vectors.Keys, owner, timing.Lease, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
-        var ready = leased.Where(r => held.Contains(r.Key.Id)).ToArray();
+        var held = (await items.RenewAsync(uid, [.. embedded.Select(l => l.Key.Id)], owner, timing.Lease, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+        var ready = embedded.Where(l => held.Contains(l.Key.Id)).ToArray();
         if (ready.Length == 0) return;
-        await index.ReplaceAsync([.. ready.Select(r => new IndexEntry(r.Key, r.Text, vectors[r.Key.Id], Rules.FromJson(r.Attributes)))], ct).ConfigureAwait(false);
-        foreach (var record in ready)
+        await index.ReplaceAsync([.. ready.Select(l => new IndexEntry(l.Key, [.. l.Parts.Select(p => (p, vectors[p.Id]))], Rules.FromJson(l.Attributes)))], ct).ConfigureAwait(false);
+        foreach (var item in ready)
         {
-            switch (await store.CompleteLoadAsync(record.Key, owner, record.Version, ct).ConfigureAwait(false))
+            switch (await items.CompleteLoadAsync(item.Key, owner, item.Version, ct).ConfigureAwait(false))
             {
                 case LoadEnd.Recorded:
-                    remaining.Remove(record.Key.Id);
+                    remaining.Remove(item.Key.Id);
                     break;
                 case LoadEnd.Gone:
-                    await index.DeleteAsync(record.Key, ct).ConfigureAwait(false);
+                    await index.DeleteAsync(item.Key, ct).ConfigureAwait(false);
 
-                    // A record put again under the same ID meanwhile may have lost its entry to the line above.
-                    if (!await store.MarkNotIndexedAsync(record.Key, ct).ConfigureAwait(false)) remaining.Remove(record.Key.Id);
+                    // An item put again under the same ID meanwhile may have lost its entry to the line above.
+                    if (!await items.MarkNotIndexedAsync(item.Key, ct).ConfigureAwait(false)) remaining.Remove(item.Key.Id);
                     break;
             }
         }
     }
 
-    private async Task<Dictionary<string, float[]>> EmbedAsync(IReadOnlyList<LeasedRecord> records, Dictionary<string, string> problems, CancellationToken ct)
+    private async Task EmbedAsync(IReadOnlyList<(string Item, ItemPart Part)> parts, Dictionary<string, float[]> vectors, Dictionary<string, string> problems, CancellationToken ct)
     {
-        var result = new Dictionary<string, float[]>(StringComparer.Ordinal);
         try
         {
-            var vectors = await embedder.EmbedRecordsAsync([.. records.Select(r => r.Text)], ct).ConfigureAwait(false);
-            for (var i = 0; i < records.Count; i++) result[records[i].Key.Id] = vectors[i];
+            var answer = await embedder.EmbedRecordsAsync([.. parts.Select(p => p.Part.Text)], ct).ConfigureAwait(false);
+            for (var i = 0; i < parts.Count; i++) vectors[parts[i].Part.Id] = answer[i];
         }
         catch (DocentException e) when (e.Rule == EmbeddingRefused)
         {
-            // One text the model will not take must not hold back the others.
-            if (records.Count == 1) problems[records[0].Key.Id] = e.Message;
+            // One text the model will not take must not hold back the other items.
+            if (parts.Count == 1) problems[parts[0].Item] = e.Message;
             else
-                foreach (var record in records)
-                    foreach (var (id, vector) in await EmbedAsync([record], problems, ct).ConfigureAwait(false))
-                        result[id] = vector;
+                foreach (var part in parts)
+                    if (!problems.ContainsKey(part.Item)) await EmbedAsync([part], vectors, problems, ct).ConfigureAwait(false);
         }
-
-        return result;
     }
+
+    private string Noun => items.Kind.ToString().ToLowerInvariant();
 
     private async Task ReleaseAsync(string uid, string owner)
     {
         try
         {
-            await store.ReleaseAsync(uid, owner, CancellationToken.None).ConfigureAwait(false);
+            await items.ReleaseAsync(uid, owner, CancellationToken.None).ConfigureAwait(false);
         }
         catch (DocentException)
         {

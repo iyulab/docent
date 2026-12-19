@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Docent.Core;
@@ -17,13 +18,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Docent.Engine;
 
 /// <summary>
-/// The index, kept by FluxIndex: one vector leg and one keyword leg beside the store. One record is one document of
-/// one chunk, and everything a search may be narrowed by is written as a presence key, which both legs match alike.
+/// The index, kept by FluxIndex: one vector leg and one keyword leg beside the store. One item is one document with a
+/// chunk for each part, and everything a search may be narrowed by is written as a presence key, which both legs match alike.
 /// </summary>
 internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) : ISearchIndex
 {
     private const string Present = "1";
-    private const string RecordId = "record";
+    private const string PartId = "record";
     private ServiceProvider? _services;
     private IVectorStore? _vectors;
     private IKeywordSearchService? _keywords;
@@ -55,12 +56,12 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
     public Task ReplaceAsync(IReadOnlyList<IndexEntry> entries, CancellationToken ct) => Guard(async () =>
     {
         var ids = entries.Select(e => DocumentId(e.Key)).ToArray();
-        await _vectors!.ReplaceDocumentsAsync(ids, [.. entries.Select(Chunk)], ct).ConfigureAwait(false);
-        await _keywords!.ReplaceDocumentsAsync(ids, [.. entries.Select(Chunk)], ct).ConfigureAwait(false);
+        await _vectors!.ReplaceDocumentsAsync(ids, [.. entries.SelectMany(Chunks)], ct).ConfigureAwait(false);
+        await _keywords!.ReplaceDocumentsAsync(ids, [.. entries.SelectMany(Chunks)], ct).ConfigureAwait(false);
         return true;
     });
 
-    public Task DeleteAsync(RecordKey key, CancellationToken ct) => Guard(async () =>
+    public Task DeleteAsync(ItemKey key, CancellationToken ct) => Guard(async () =>
     {
         string[] ids = [DocumentId(key)];
         await _vectors!.ReplaceDocumentsAsync(ids, [], ct).ConfigureAwait(false);
@@ -70,19 +71,23 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
 
     public Task PurgeAsync(string collectionUid, CancellationToken ct) => Guard(async () =>
     {
-        var scope = new Dictionary<string, object> { [Scope(collectionUid)] = Present };
-        await _vectors!.DeleteByFilterAsync(scope, ct).ConfigureAwait(false);
-        await _keywords!.DeleteByFilterAsync(scope, ct).ConfigureAwait(false);
+        foreach (var kind in Enum.GetValues<ItemKind>())
+        {
+            var scope = new Dictionary<string, object> { [Scope(kind, collectionUid)] = Present };
+            await _vectors!.DeleteByFilterAsync(scope, ct).ConfigureAwait(false);
+            await _keywords!.DeleteByFilterAsync(scope, ct).ConfigureAwait(false);
+        }
+
         return true;
     });
 
-    public Task<Legs> SearchAsync(string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) => Guard(async () =>
+    public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) => Guard(async () =>
     {
-        var filter = new Dictionary<string, object> { [Scope(collectionUid)] = Present };
+        var filter = new Dictionary<string, object> { [Scope(kind, collectionUid)] = Present };
         foreach (var (name, values) in conditions ?? [])
             foreach (var value in values)
                 filter[Condition(name, value)] = Present;
-        if (onlyIds is not null) filter["document_id"] = onlyIds.Select(id => DocumentId(new RecordKey(collectionUid, id))).ToArray();
+        if (onlyIds is not null) filter["document_id"] = onlyIds.Select(id => DocumentId(new ItemKey(kind, collectionUid, id))).ToArray();
 
         // Cosine similarity starts at -1, so nothing is cut off here.
         var nearest = _vectors!.SearchAsync(vector, depth, -1f, filter, ct);
@@ -133,24 +138,28 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         _vectors.BindIdentity(new EmbeddingIdentity { Provider = space.Provider, Model = space.Model, Dimension = space.Dimensions, Revision = space.Revision });
     }
 
-    private static DocumentChunk Chunk(IndexEntry entry)
+    private static IEnumerable<DocumentChunk> Chunks(IndexEntry entry)
     {
-        var id = DocumentId(entry.Key);
-        var chunk = DocumentChunk.Create(id, entry.Text, 0, 1);
-        chunk.Id = id;
-        chunk.Metadata = new Dictionary<string, object> { [RecordId] = entry.Key.Id, [Scope(entry.Key.CollectionUid)] = Present };
-        foreach (var (name, values) in entry.Attributes)
-            foreach (var value in values)
-                chunk.Metadata[Condition(name, value)] = Present;
-        chunk.SetEmbedding(entry.Vector);
-        return chunk;
+        var document = DocumentId(entry.Key);
+        for (var i = 0; i < entry.Parts.Count; i++)
+        {
+            var (part, vector) = entry.Parts[i];
+            var chunk = DocumentChunk.Create(document, part.Text, i, entry.Parts.Count);
+            chunk.Id = i == 0 ? document : Fingerprint(document, i.ToString(CultureInfo.InvariantCulture));
+            chunk.Metadata = new Dictionary<string, object> { [PartId] = part.Id, [Scope(entry.Key.Kind, entry.Key.CollectionUid)] = Present };
+            foreach (var (name, values) in entry.Attributes)
+                foreach (var value in values)
+                    chunk.Metadata[Condition(name, value)] = Present;
+            chunk.SetEmbedding(vector);
+            yield return chunk;
+        }
     }
 
-    private static string IdOf(DocumentChunk chunk) => Convert.ToString(chunk.Metadata![RecordId], System.Globalization.CultureInfo.InvariantCulture)!;
+    private static string IdOf(DocumentChunk chunk) => Convert.ToString(chunk.Metadata![PartId], CultureInfo.InvariantCulture)!;
 
-    private static string DocumentId(RecordKey key) => Fingerprint(key.CollectionUid, key.Id);
+    private static string DocumentId(ItemKey key) => Fingerprint(key.CollectionUid, key.Id);
 
-    private static string Scope(string collectionUid) => "c_" + collectionUid;
+    private static string Scope(ItemKind kind, string collectionUid) => "c_" + collectionUid;
 
     private static string Condition(string name, string value) => "a_" + Fingerprint(name, value);
 
