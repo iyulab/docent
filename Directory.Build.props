@@ -17,6 +17,8 @@
     <PackageProjectUrl>https://github.com/iyulab/docent</PackageProjectUrl>
     <RepositoryUrl>https://github.com/iyulab/docent</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>documents;search;rag;citations;anchors</PackageTags>
   </PropertyGroup>

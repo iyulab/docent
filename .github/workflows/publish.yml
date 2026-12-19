@@ -1,0 +1,94 @@
+name: Publish
+
+# Publishes the packages at the version in Directory.Build.props to NuGet.org. It runs only when someone starts it:
+# neither a push nor a version change publishes anything by itself.
+#
+# This repository holds no NuGet credential. The pack job uploads the packages as the artifact `nuget-packages`, and
+# the publish job asks the organization's central workflow (iyulab/nuget-publish) to push them. Its allowlist names
+# this repository and this file, so renaming the file means updating the allowlist first.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_NOLOGO: true
+
+jobs:
+  pack:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Internal token scan
+        uses: iyulab/dotnet-ci-actions/internal-token-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          min-files: '40'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore Docent.slnx
+
+      - name: Vulnerability scan
+        uses: iyulab/dotnet-ci-actions/vulnerability-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          project: Docent.slnx
+
+      - name: Read the version
+        id: version
+        run: echo "version=$(dotnet msbuild src/Docent/Docent.csproj -getProperty:Version)" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: dotnet build Docent.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test --solution Docent.slnx --configuration Release --no-build
+
+      - name: Pack
+        run: dotnet pack Docent.slnx --configuration Release --no-build --output nupkgs
+
+      - name: Find the packages NuGet.org does not have yet
+        id: unpublished
+        uses: iyulab/dotnet-ci-actions/nuget-unpublished@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      - name: Stop when this version is already out
+        if: steps.unpublished.outputs.any != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          echo "::error::Every package is already on NuGet.org at $VERSION. Raise VersionPrefix in Directory.Build.props first."
+          exit 1
+
+      # Only packages and their symbol packages: the central workflow refuses any other file.
+      - name: Upload the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: |
+            nupkgs/*.nupkg
+            nupkgs/*.snupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: pack
+    uses: iyulab/nuget-publish/.github/workflows/request.yml@7ee6ab6d3b22152714e9318c5c79ba4ab44854ff # main, 2026-12-17
+    permissions: {}
+    secrets: inherit
