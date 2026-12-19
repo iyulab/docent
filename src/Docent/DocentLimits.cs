@@ -1,0 +1,29 @@
+namespace Docent;
+
+/// <summary>What docent accepts. Limits marked as defaults can be set when an instance is created, through its connection string.</summary>
+public static class DocentLimits
+{
+    /// <summary>Longest namespace key, collection name or attribute name, in characters.</summary>
+    public const int MaxNameLength = 200;
+
+    /// <summary>Longest record ID, in characters.</summary>
+    public const int MaxIdLength = 400;
+
+    /// <summary>Most attributes a collection can declare.</summary>
+    public const int MaxAttributes = 100;
+
+    /// <summary>Longest value of a string attribute, in characters.</summary>
+    public const int MaxAttributeValueLength = 1000;
+
+    /// <summary>Longest record text, in characters, unless the instance was created with <c>Max Text Length</c>.</summary>
+    public const int DefaultMaxTextLength = 32_000;
+
+    /// <summary>Most records in one batch, unless the instance was created with <c>Max Batch Size</c>.</summary>
+    public const int DefaultMaxBatchSize = 500;
+
+    /// <summary>Most results of one search, unless the instance was created with <c>Max Results</c>.</summary>
+    public const int DefaultMaxResults = 100;
+
+    /// <summary>Longest query, in characters, unless the instance was created with <c>Max Query Length</c>.</summary>
+    public const int DefaultMaxQueryLength = 4_000;
+}

@@ -1,0 +1,213 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Docent.Core;
+
+/// <summary>Checks and normalizes what callers send. Nothing is dropped or repaired silently.</summary>
+internal static partial class Rules
+{
+    private static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static void Namespace(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Length > DocentLimits.MaxNameLength || HasForbidden(key))
+            throw DocentException.Invalid("invalid_namespace", $"A namespace key must be 1 to {DocentLimits.MaxNameLength} characters with no control characters.", "namespace");
+    }
+
+    public static void CollectionName(string name)
+    {
+        if (name is null || name.Length > DocentLimits.MaxNameLength || !NamePattern().IsMatch(name))
+            throw DocentException.Invalid("invalid_collection_name", $"The collection name {Quote(name)} is not usable. Use 1 to {DocentLimits.MaxNameLength} letters, digits, '.', '_' or '-', starting with a letter or digit.", "collection");
+    }
+
+    public static void RecordId(string id, int? index = null)
+    {
+        var bad = string.IsNullOrEmpty(id) || id.Length > DocentLimits.MaxIdLength || HasForbidden(id)
+            || char.IsWhiteSpace(id[0]) || char.IsWhiteSpace(id[^1]) || id.Split('/', '\\').Any(part => part is "." or "..");
+        if (bad)
+            throw DocentException.Invalid("invalid_record_id", $"{At(index)}The record ID {Quote(id)} is not usable. Use 1 to {DocentLimits.MaxIdLength} characters, without control characters, without spaces at either end and without '.' or '..' as a path segment.", "id", index);
+    }
+
+    public static void Dictionary(IReadOnlyCollection<AttributeDefinition> attributes)
+    {
+        if (attributes.Count > DocentLimits.MaxAttributes)
+            throw DocentException.Invalid("too_many_attributes", $"A collection declares at most {DocentLimits.MaxAttributes} attributes; this one declares {attributes.Count}.", "attributes");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var attribute in attributes)
+        {
+            if (attribute.Name is null || attribute.Name.Length > DocentLimits.MaxNameLength || !NamePattern().IsMatch(attribute.Name))
+                throw DocentException.Invalid("invalid_attribute_name", $"The attribute name {Quote(attribute.Name)} is not usable. Use letters, digits, '.', '_' or '-', starting with a letter or digit.", attribute.Name);
+            if (!Enum.IsDefined(attribute.Type))
+                throw DocentException.Invalid("invalid_attribute_type", $"The attribute '{attribute.Name}' has no known type.", attribute.Name);
+            if (!seen.Add(attribute.Name))
+                throw DocentException.Invalid("duplicate_attribute", $"The attribute '{attribute.Name}' is declared twice.", attribute.Name);
+        }
+    }
+
+    public static void Text(string? text, int limit, int? index)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw DocentException.Invalid("empty_text", $"{At(index)}The record has no text.", "text", index);
+        if (text.Length > limit)
+            throw DocentException.Invalid("text_too_long", $"{At(index)}The text is {text.Length} characters long; this instance accepts {limit}. Split it into several records.", "text", index);
+        if (text.Contains('\0') || HasLoneSurrogate(text))
+            throw DocentException.Invalid("invalid_text", $"{At(index)}The text contains a NUL character or a broken surrogate pair, so it could not be returned as sent.", "text", index);
+    }
+
+    /// <summary>Normalizes attribute values against a collection's dictionary, ordered by name.</summary>
+    public static SortedDictionary<string, string[]> Attributes(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values, int? index)
+    {
+        var result = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var (name, value) in values ?? [])
+        {
+            var definition = collection.Attributes.FirstOrDefault(a => a.Name == name)
+                ?? throw DocentException.Invalid("unknown_attribute",
+                    $"{At(index)}Collection '{collection.Name}' does not declare the attribute '{name}'.\nDeclared: {(collection.Attributes.Count == 0 ? "none" : string.Join(" · ", collection.Attributes))}", name, index);
+            var items = Items(value).ToArray();
+            if (items.Length == 0)
+                throw DocentException.Invalid("empty_attribute", $"{At(index)}The attribute '{name}' has no value. Leave it out instead.", name, index);
+            if (!definition.Multi && (items.Length > 1 || IsSequence(value)))
+                throw DocentException.Invalid("attribute_not_multi", $"{At(index)}The attribute '{name}' holds one value, but a list was given. Declare it as multi to hold several.", name, index);
+            result[name] = [.. items.Select(item => Normalize(definition, item, index)).Distinct(StringComparer.Ordinal)];
+        }
+
+        return result;
+    }
+
+    public static string ToJson(SortedDictionary<string, string[]> attributes) => JsonSerializer.Serialize(attributes, Plain);
+
+    public static Dictionary<string, string[]> FromJson(string json) => JsonSerializer.Deserialize<Dictionary<string, string[]>>(json) ?? [];
+
+    /// <summary>Whether a record meets every condition, judged on the stored values.</summary>
+    public static bool Meets(IReadOnlyDictionary<string, string[]> stored, SortedDictionary<string, string[]> conditions) =>
+        conditions.All(c => stored.TryGetValue(c.Key, out var values) && c.Value.All(wanted => values.Contains(wanted, StringComparer.Ordinal)));
+
+    /// <summary>Turns stored values back into typed ones.</summary>
+    public static IReadOnlyDictionary<string, object> Typed(CollectionRow collection, IReadOnlyDictionary<string, string[]> stored)
+    {
+        var result = new SortedDictionary<string, object>(StringComparer.Ordinal);
+        foreach (var definition in collection.Attributes)
+        {
+            if (!stored.TryGetValue(definition.Name, out var values)) continue;
+            result[definition.Name] = definition.Type switch
+            {
+                AttributeType.Number => Shape(definition, values, v => decimal.Parse(v, CultureInfo.InvariantCulture)),
+                AttributeType.Date => Shape(definition, values, v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)),
+                AttributeType.Bool => Shape(definition, values, v => v == "true"),
+                _ => Shape(definition, values, v => v),
+            };
+        }
+
+        return result;
+    }
+
+    /// <summary>The fingerprint of a record's content. Each part carries its length, so parts cannot run into each other.</summary>
+    public static string Hash(string text, string attributes, string? anchor)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var part in new[] { text, attributes, anchor ?? "" })
+        {
+            var bytes = Encoding.UTF8.GetBytes(part);
+            sha.AppendData(BitConverter.GetBytes((long)bytes.Length));
+            sha.AppendData(bytes);
+        }
+
+        return Convert.ToHexStringLower(sha.GetHashAndReset());
+    }
+
+    private static object Shape<T>(AttributeDefinition definition, string[] values, Func<string, T> read)
+        where T : notnull => definition.Multi ? values.Select(read).ToArray() : read(values[0]);
+
+    private static bool IsSequence(object? value) =>
+        value is System.Collections.IEnumerable and not string || value is JsonElement { ValueKind: JsonValueKind.Array };
+
+    private static IEnumerable<object?> Items(object? value) => value switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Array } array => array.EnumerateArray().Select(e => (object?)e),
+        string text => [text],
+        System.Collections.IEnumerable many => many.Cast<object?>(),
+        _ => [value],
+    };
+
+    private static string Normalize(AttributeDefinition definition, object? value, int? index)
+    {
+        if (value is JsonElement element)
+        {
+            value = element.ValueKind switch
+            {
+                JsonValueKind.String => element.GetString(),
+                JsonValueKind.Number when element.TryGetDecimal(out var number) => number,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            };
+        }
+
+        switch (definition.Type)
+        {
+            case AttributeType.String when value is string text:
+                if (text.Length is 0 or > DocentLimits.MaxAttributeValueLength || text.Contains('\0') || HasLoneSurrogate(text))
+                    throw DocentException.Invalid("invalid_attribute_value", $"{At(index)}A value of '{definition.Name}' is empty, longer than {DocentLimits.MaxAttributeValueLength} characters, or not storable as sent.", definition.Name, index);
+                return text;
+            case AttributeType.Number when value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
+                try
+                {
+                    return Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString("0.############################", CultureInfo.InvariantCulture);
+                }
+                catch (OverflowException)
+                {
+                    throw DocentException.Invalid("invalid_attribute_value", $"{At(index)}A value of '{definition.Name}' is outside the range of numbers docent keeps exactly.", definition.Name, index);
+                }
+
+            case AttributeType.Bool when value is bool flag:
+                return flag ? "true" : "false";
+            case AttributeType.Date when value is DateTimeOffset instant:
+                return Utc(instant);
+            case AttributeType.Date when value is DateTime { Kind: DateTimeKind.Utc } utc:
+                return Utc(new DateTimeOffset(utc));
+            case AttributeType.Date when value is DateTime or DateOnly:
+                throw WithoutOffset(definition, index);
+            case AttributeType.Date when value is string written:
+                if (!DateTimeOffset.TryParse(written, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                    throw Mismatch(definition, index);
+                if (!OffsetPattern().IsMatch(written)) throw WithoutOffset(definition, index);
+                return Utc(parsed);
+            default:
+                throw Mismatch(definition, index);
+        }
+    }
+
+    private static string Utc(DateTimeOffset instant) => instant.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture);
+
+    private static DocentException WithoutOffset(AttributeDefinition definition, int? index) => DocentException.Invalid(
+        "date_without_offset", $"{At(index)}The date given for '{definition.Name}' has no UTC offset, so it does not name an instant. Write it with an offset, for example 2026-04-12T09:00:00+09:00 or 2026-04-12T00:00:00Z.", definition.Name, index);
+
+    private static DocentException Mismatch(AttributeDefinition definition, int? index) => DocentException.Invalid(
+        "attribute_type_mismatch", $"{At(index)}A value given for '{definition.Name}' is not a {definition.Type.ToString().ToLowerInvariant()}.", definition.Name, index);
+
+    private static string At(int? index) => index is null ? "" : $"Record #{index + 1} of the batch (index {index}): ";
+
+    private static string Quote(string? value) => value is null ? "(null)" : $"'{(value.Length > 80 ? value[..80] + "…" : value).ReplaceLineEndings("\\n")}'";
+
+    private static bool HasForbidden(string value) => value.Any(char.IsControl) || HasLoneSurrogate(value);
+
+    private static bool HasLoneSurrogate(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])) i++;
+            else if (char.IsSurrogate(value[i])) return true;
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex(@"^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*\z")]
+    private static partial Regex NamePattern();
+
+    [GeneratedRegex(@"([zZ]|[+-]\d{2}:?\d{2})\s*\z")]
+    private static partial Regex OffsetPattern();
+}

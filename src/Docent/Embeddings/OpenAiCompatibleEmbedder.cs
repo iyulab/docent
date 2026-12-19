@@ -1,0 +1,58 @@
+using Docent.Core;
+using FluxIndex.Providers.OpenAI.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Docent.Embeddings;
+
+/// <summary>Vectors from a server that speaks the OpenAI embeddings protocol.</summary>
+internal sealed class OpenAiCompatibleEmbedder : IEmbedder
+{
+    public const string Name = "openai-compatible";
+    private readonly OpenAICompatibleEmbeddingService _service;
+
+    public OpenAiCompatibleEmbedder(string endpoint, string? key, string model, int dimensions)
+    {
+        Space = new EmbeddingSpace(Name, model, dimensions, "1");
+        _service = new OpenAICompatibleEmbeddingService(endpoint, key!, model, dimensions, NullLogger<OpenAICompatibleEmbeddingService>.Instance);
+    }
+
+    public EmbeddingSpace Space { get; }
+
+    public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) =>
+        Guard(async () => (await _service.GenerateEmbeddingsBatchAsync(texts, ct).ConfigureAwait(false)).ToArray(), texts.Count, ct);
+
+    public async Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) =>
+        (await Guard(async () => new[] { await _service.GenerateQueryEmbeddingAsync(query, ct).ConfigureAwait(false) }, 1, ct).ConfigureAwait(false))[0];
+
+    public ValueTask DisposeAsync()
+    {
+        _service.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task<float[][]> Guard(Func<Task<float[][]>> call, int expected, CancellationToken ct)
+    {
+        float[][] vectors;
+        try
+        {
+            vectors = await call().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e)
+        {
+            // The provider's message can quote the request, so only its kind is passed on.
+            var code = (int?)(e as HttpRequestException ?? e.GetBaseException() as HttpRequestException)?.StatusCode;
+            if (code is not (null or 401 or 403 or 404 or 408 or 429))
+                throw DocentException.NotAvailable(IndexLoader.EmbeddingRefused, $"The embedding server refused the text (HTTP {code}) for the model '{Space.Model}'.", subject: "Embedding Endpoint");
+            var status = code is not null ? $"answered HTTP {code}" : e is OperationCanceledException ? "did not answer in time" : "did not answer";
+            throw DocentException.NotAvailable("embedding_unavailable", $"The embedding server {status} for the model '{Space.Model}'. docent does not switch to another model by itself.", subject: "Embedding Endpoint");
+        }
+
+        if (vectors.Length != expected || vectors.Any(v => v is null || v.Length != Space.Dimensions))
+            throw DocentException.NotAvailable("embedding_wrong_shape", $"The embedding server returned vectors that do not match {Space.Dimensions} dimensions for the model '{Space.Model}'. Check 'Model' and 'Dimensions' in the connection string.", subject: "Dimensions");
+        return vectors;
+    }
+}

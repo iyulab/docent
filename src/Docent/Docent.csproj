@@ -6,6 +6,18 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="FluxIndex.SDK" />
+    <PackageReference Include="FluxIndex.Providers.OpenAI" />
+    <PackageReference Include="FluxIndex.Storage.PostgreSQL" />
+    <PackageReference Include="FluxIndex.Storage.SQLite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Docent.Embedding.Local" />
+    <InternalsVisibleTo Include="Docent.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
