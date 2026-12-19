@@ -1,10 +1,16 @@
-# Docent
+# docent
 
-Document knowledge layer: put files in, index them, find answers with their grounds (source location).
+Document knowledge layer for .NET: put files in, index them, and get answers back with their grounds — the source document and the location inside it.
 
-- Record core: identity, closed attribute dictionary, anchors, record versions, database as source of truth with search reconciliation.
-- Ingestion: files to chunks (FileFlux), local or remote embeddings.
-- Search engine: FluxIndex (consumed as an SDK).
-- Delivered two ways from one code base: an in-process SDK and a container image for on-premises installs.
+> Status: early. Nothing is published yet.
 
-Private repository. Consumed as a shared submodule until a private package route exists.
+## What it is
+
+- **Record core** — stable record identity, a closed attribute dictionary per collection, anchors (page, offset, time) that point back into the source, and record versions. The database is the source of truth; the search engine is a way to find records, and search results are reconciled against the database.
+- **Ingestion** — files to chunks, with embeddings from a local or a remote model.
+- **Search engine** — [FluxIndex](https://github.com/iyulab/FluxIndex), consumed as an SDK.
+- **Two deliveries from one code base** — an in-process SDK and a container image you run on your own infrastructure.
+
+## License
+
+GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
