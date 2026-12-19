@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Docent.Core;
@@ -58,6 +59,9 @@ internal static class HangulReader
         }
     }
 
+    private static bool IsSign(string? text) =>
+        text is [.. var sign, ' '] && new StringInfo(sign).LengthInTextElements == 1 && !char.IsLetterOrDigit(sign, 0);
+
     private static string Words(JsonElement paragraph, out List<string> notes)
     {
         notes = [];
@@ -71,8 +75,9 @@ internal static class HangulReader
             }
             else if (item.Part("Text") is { } run)
             {
-                // The sign in front of a list item comes from the paragraph's shape, not from the text.
-                if (!bullet) text.Append(run.Word("text"));
+                // The sign in front of a list item comes from the paragraph's shape, not from the text. There is none when the
+                // sign is a picture or is not defined: then the first piece is what the author wrote.
+                if (!bullet || !IsSign(run.Word("text"))) text.Append(run.Word("text"));
                 bullet = false;
             }
             else if (item.Part("Link") is { } link)

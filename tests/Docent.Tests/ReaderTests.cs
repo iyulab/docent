@@ -140,6 +140,30 @@ public sealed class ReaderTests
         Assert.Equal(whole, PdfStreams.AreWhole(File(packed.ToArray())));
     }
 
+    [Theory]
+    [InlineData("char=\"※\" useImage=\"0\"")]
+    [InlineData("char=\"\" useImage=\"1\"")]
+    public void A_list_item_in_hangul_keeps_its_words_whatever_its_sign_is(string sign)
+    {
+        var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "인사/leave-rule.hwpx"));
+        var plain = FileReaders.For("a.hwpx").Read(content).Text;
+        using var file = new MemoryStream();
+        file.Write(content);
+        using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry("Contents/header.xml")!;
+            string header;
+            using (var reader = new StreamReader(entry.Open())) header = reader.ReadToEnd();
+            var changed = header.Replace("<hh:paraProperties", $"<hh:bullets itemCnt=\"1\"><hh:bullet id=\"1\" {sign}><hh:paraHead level=\"0\"/></hh:bullet></hh:bullets><hh:paraProperties")
+                .Replace("type=\"NONE\" idRef=\"0\"", "type=\"BULLET\" idRef=\"1\"");
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("Contents/header.xml").Open());
+            writer.Write(changed);
+        }
+
+        Assert.Equal(plain, FileReaders.For("a.hwpx").Read(file.ToArray()).Text);
+    }
+
     [Fact]
     public void Markdown_nested_without_end_is_named_not_thrown() =>
         Assert.Equal(DocumentReason.Unsupported, FileReaders.For("a.md").Read(Encoding.UTF8.GetBytes(new string('>', 500) + " 끝")).Reason);
