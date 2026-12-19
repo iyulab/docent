@@ -9,19 +9,34 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     private const int GroupSize = 32;
     private const int EmbeddingBatch = 32;
 
-    /// <summary>Loads the given items at their latest version; what remains behind is returned with the reason.</summary>
-    public async Task<IReadOnlyDictionary<string, string>> LoadAsync(string uid, IEnumerable<string> ids, CancellationToken ct)
+    /// <summary>Loads the given items at their latest version; what remains behind is returned with the reason. <paramref name="embedded"/> hears how many texts the model was given.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> LoadAsync(string uid, IEnumerable<string> ids, CancellationToken ct, Action<int>? embedded = null)
     {
         var problems = new Dictionary<string, string>(StringComparer.Ordinal);
         DocentException? outage = null;
         foreach (var group in ids.Chunk(GroupSize))
         {
             // Once a dependency is down it is not asked again for every remaining group.
-            if (outage is null) outage = await LoadGroupAsync(uid, group, problems, ct).ConfigureAwait(false);
+            if (outage is null) outage = await LoadGroupAsync(uid, group, problems, embedded, ct).ConfigureAwait(false);
             else foreach (var id in group) problems[id] = outage.Message;
         }
 
         return problems;
+    }
+
+    /// <summary>Loads whatever lags, in every collection; gives the first reason why something still does.</summary>
+    public async Task<string?> CatchUpAsync(CancellationToken ct)
+    {
+        string? problem = null;
+        ItemKey? after = null;
+        while (true)
+        {
+            var page = await items.ListLaggingAsync(null, after, 500, ct).ConfigureAwait(false);
+            if (page.Count == 0) return problem;
+            foreach (var group in page.GroupBy(k => k.CollectionUid))
+                problem ??= (await LoadAsync(group.Key, group.Select(k => k.Id), ct).ConfigureAwait(false)).Values.FirstOrDefault();
+            after = page[^1];
+        }
     }
 
     /// <summary>
@@ -59,7 +74,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
         throw DocentException.NotAvailable(Noun + "_busy", $"The {Noun} '{key.Id}' is being loaded by somebody else, so it could not be deleted yet.", subject: key.Id);
     }
 
-    private async Task<DocentException?> LoadGroupAsync(string uid, string[] group, Dictionary<string, string> problems, CancellationToken ct)
+    private async Task<DocentException?> LoadGroupAsync(string uid, string[] group, Dictionary<string, string> problems, Action<int>? embedded, CancellationToken ct)
     {
         var owner = Guid.NewGuid().ToString("N");
         var remaining = new HashSet<string>(group, StringComparer.Ordinal);
@@ -71,7 +86,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
             {
                 try
                 {
-                    await LoadLeasedAsync(uid, owner, leased, remaining, problems, ct).ConfigureAwait(false);
+                    await LoadLeasedAsync(uid, owner, leased, remaining, problems, embedded, ct).ConfigureAwait(false);
                 }
                 catch (DocentException e) when (e.Kind == DocentErrorKind.Unavailable)
                 {
@@ -104,16 +119,14 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
         return null;
     }
 
-    private async Task LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedItem> leased, HashSet<string> remaining, Dictionary<string, string> problems, CancellationToken ct)
+    private async Task LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedItem> leased, HashSet<string> remaining, Dictionary<string, string> problems, Action<int>? counted, CancellationToken ct)
     {
         var parts = leased.SelectMany(item => item.Parts.Select(part => (Item: item.Key.Id, Part: part))).ToArray();
         var vectors = new Dictionary<string, float[]>(StringComparer.Ordinal);
-        foreach (var batch in parts.Chunk(EmbeddingBatch))
-        {
-            // Many batches take long; the leases are kept alive in between.
-            if (vectors.Count > 0) await items.RenewAsync(uid, [.. leased.Select(l => l.Key.Id)], owner, timing.Lease, ct).ConfigureAwait(false);
-            await EmbedAsync(batch, vectors, problems, ct).ConfigureAwait(false);
-        }
+        await using (KeepAlive(uid, [.. leased.Select(l => l.Key.Id)], owner))
+            foreach (var batch in parts.Chunk(EmbeddingBatch)) await EmbedAsync(batch, vectors, problems, ct).ConfigureAwait(false);
+
+        counted?.Invoke(vectors.Count);
 
         foreach (var item in leased.Where(l => problems.ContainsKey(l.Key.Id))) remaining.Remove(item.Key.Id);
         var embedded = leased.Where(l => !problems.ContainsKey(l.Key.Id)).ToArray();
@@ -160,6 +173,22 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
 
     private string Noun => items.Kind.ToString().ToLowerInvariant();
 
+    /// <summary>
+    /// Renews leases while the model works. So a lease can be short: what a process that died was loading is free again
+    /// soon, and a model that takes its time loses nothing.
+    /// </summary>
+    private Heartbeat KeepAlive(string uid, string[] ids, string owner) => new(timing.Lease / 4, async ct =>
+    {
+        try
+        {
+            await items.RenewAsync(uid, ids, owner, timing.Lease, ct).ConfigureAwait(false);
+        }
+        catch (DocentException)
+        {
+            // The next beat tries again; whether the lease was kept is checked before the index is touched.
+        }
+    });
+
     private async Task ReleaseAsync(string uid, string owner)
     {
         try
@@ -176,8 +205,35 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     internal const string EmbeddingRefused = "embedding_refused";
 }
 
+/// <summary>Does something at intervals until it is disposed.</summary>
+internal sealed class Heartbeat : IAsyncDisposable
+{
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _beating;
+
+    public Heartbeat(TimeSpan interval, Func<CancellationToken, Task> beat) => _beating = Task.Run(async () =>
+    {
+        using var timer = new PeriodicTimer(interval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false)) await beat(_stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Disposed.
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync().ConfigureAwait(false);
+        await _beating.ConfigureAwait(false);
+        _stop.Dispose();
+    }
+}
+
 /// <summary>How long leases last and how long to wait for another holder.</summary>
 internal sealed record LoaderTiming(TimeSpan Lease, TimeSpan Wait, TimeSpan Poll)
 {
-    public static LoaderTiming Default { get; } = new(TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(50));
+    public static LoaderTiming Default { get; } = new(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(50));
 }

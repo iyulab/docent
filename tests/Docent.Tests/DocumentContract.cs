@@ -1,0 +1,380 @@
+using Docent.Core;
+using Xunit;
+
+namespace Docent.Tests;
+
+public sealed class SqliteDocuments : DocumentContract
+{
+    private protected override Store Store { get; } = new SqliteStore();
+}
+
+public sealed class PostgresDocuments(PostgresServer server) : DocumentContract
+{
+    private protected override Store Store { get; } = new PostgresStore(server);
+}
+
+/// <summary>What documents and folders promise, whatever the store.</summary>
+public abstract class DocumentContract : IAsyncLifetime
+{
+    private readonly TemporaryFolder _folder = new();
+    private DocentClient _docent = null!;
+    private DocentCollection _manuals = null!;
+
+    private protected abstract Store Store { get; }
+
+    private DocentDocuments Documents => _manuals.Documents;
+
+    public async ValueTask InitializeAsync()
+    {
+        _docent = await Store.OpenAsync();
+        _manuals = await _docent.Collections.EnsureAsync("manuals", c => c.Attribute("team", AttributeType.String));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _docent.DisposeAsync();
+        await Store.DisposeAsync();
+        _folder.Dispose();
+    }
+
+    [Fact]
+    public async Task Every_format_is_found_with_its_place()
+    {
+        var synced = await Documents.SyncFolderAsync(SampleDocuments.Readable);
+
+        Assert.Equal((7, 7), (synced.Added, synced.Counts.Searchable));
+        Assert.Empty(synced.NotCovered);
+        foreach (var (question, name, place) in new[]
+                 {
+                     ("경화 오븐 온도 4시간 유지", "공정/oven-manual.pdf", "page 2, 2. 경화"),
+                     ("국내 출장 숙박비 하룻밤 한도", "인사/travel-cost.doc", "출장비 지급 기준 > 숙박비"),
+                 })
+        {
+            var found = await Documents.SearchAsync(question, top: 1);
+            Assert.Equal(name, found.Passages[0].Document.Name);
+            Assert.StartsWith(place, found.Passages[0].Place);
+        }
+    }
+
+    [Fact]
+    public async Task A_passage_is_a_slice_of_the_kept_text()
+    {
+        await Documents.SyncFolderAsync(SampleDocuments.Readable);
+
+        foreach (var info in await Documents.ListAsync())
+        {
+            var document = (await Documents.GetAsync(info.Name))!;
+            Assert.Equal(info.Passages, document.Passages.Count);
+            Assert.All(document.Passages, p => Assert.Equal(document.Text[p.Start..p.End], p.Text));
+        }
+    }
+
+    [Fact]
+    public async Task A_location_reads_the_passage_and_its_neighbours_without_the_file()
+    {
+        _folder.Write("long.txt", string.Join("\n", Enumerable.Range(1, 200).Select(i => $"{i}번째 기록은 표식{i}번 설비에 관한 것이다.")));
+        await Documents.SyncFolderAsync(_folder.Path);
+        var all = (await Documents.GetAsync("long.txt"))!;
+        File.Delete(_folder.At("long.txt"));
+
+        var location = PassageLocation.Parse(all.Passages[2].Location.ToString());
+        var window = await Documents.ReadAsync(location, before: 1, after: 1);
+
+        Assert.Equal(all.Passages[2].Text, window.Passage.Text);
+        Assert.Equal(all.Passages.Skip(1).Take(3).Select(p => p.Text), window.Passages.Select(p => p.Text));
+        Assert.Equal(all.Text[all.Passages[1].Start..all.Passages[3].End], window.Text);
+        Assert.Equal((0, 2), ((await Documents.ReadAsync(all.Passages[0].Location, 5, 1)).Position, (await Documents.ReadAsync(all.Passages[0].Location, 5, 1)).Passages.Count));
+        await RefusedAsync("invalid_location", () => Task.FromResult(PassageLocation.Parse("chunk-7")));
+    }
+
+    [Fact]
+    public async Task An_unchanged_folder_costs_nothing()
+    {
+        _folder.Write("a.txt", "첫째 문서");
+        _folder.Write("b/c.txt", "둘째 문서");
+        _folder.Write("b/table.xlsx", "읽지 못하는 것");
+        await Documents.SyncFolderAsync(_folder.Path);
+
+        var again = await Documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal((3, 0, 0), (again.Unchanged, again.FilesRead, again.PassagesEmbedded));
+        Assert.Equal(1, (await Documents.GetAsync("a.txt"))!.Info.Version);
+    }
+
+    [Fact]
+    public async Task Changes_are_followed_one_by_one()
+    {
+        foreach (var name in new[] { "same", "edited", "deleted", "renamed", "touched" }) _folder.Write($"{name}.txt", $"{name} 문서의 옛글");
+        await Documents.SyncFolderAsync(_folder.Path);
+        var before = (await Documents.GetAsync("renamed.txt"))!;
+
+        _folder.Write("edited.txt", "새로 고친 말");
+        _folder.Write("added.txt", "더해진 말");
+        File.Delete(_folder.At("deleted.txt"));
+        File.Move(_folder.At("renamed.txt"), _folder.At("moved.txt"));
+        _folder.Age("touched.txt");
+        var synced = await Documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal((1, 1, 1, 1, 2), (synced.Added, synced.Changed, synced.Renamed, synced.Removed, synced.Unchanged));
+        Assert.Equal((4, 2), (synced.FilesRead, synced.PassagesEmbedded));
+        Assert.Equal("renamed.txt", synced.Changes.Single(c => c.Outcome == DocumentOutcome.Renamed).RenamedFrom);
+        Assert.Equal(["added.txt", "edited.txt", "moved.txt", "same.txt", "touched.txt"], (await Documents.SearchAsync("문서의 옛글", 50)).Passages.Select(p => p.Document.Name).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain((await Documents.SearchAsync("edited 옛글", 50)).Passages, p => p.Text.Contains("edited"));
+        Assert.Equal("moved.txt", (await Documents.ReadAsync(before.Passages[0].Location)).Passage.Document.Name);
+    }
+
+    [Fact]
+    public async Task A_file_set_back_in_time_is_caught_by_comparing_contents()
+    {
+        _folder.Write("a.txt", "가나다");
+        await Documents.SyncFolderAsync(_folder.Path);
+        var time = File.GetLastWriteTimeUtc(_folder.At("a.txt"));
+        File.WriteAllText(_folder.At("a.txt"), "라마바");
+        File.SetLastWriteTimeUtc(_folder.At("a.txt"), time);
+
+        Assert.Equal(1, (await Documents.SyncFolderAsync(_folder.Path, new FolderSyncOptions { CompareContents = true })).Changed);
+        Assert.Equal("라마바", (await Documents.GetAsync("a.txt"))!.Text);
+    }
+
+    [Fact]
+    public async Task A_file_written_just_now_is_not_taken_for_unchanged()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            File.WriteAllText(_folder.At("a.txt"), $"글 {i:00}");
+            await Documents.SyncFolderAsync(_folder.Path);
+            Assert.Equal($"글 {i:00}", (await Documents.GetAsync("a.txt"))!.Text);
+        }
+    }
+
+    [Fact]
+    public async Task What_cannot_be_read_is_told_with_every_search()
+    {
+        await Documents.SyncFolderAsync(SampleDocuments.Unreadable);
+
+        var found = await Documents.SearchAsync("아무 말");
+        Assert.Equal(7, found.Explanation.NotCoveredCount);
+        Assert.Equal(["blank.docx no_text", "contract.pdf encrypted", "empty.txt empty", "half-scanned.pdf partial", "line-scan.pdf no_text", "old-report.docx damaged", "price-list.xlsx unsupported"],
+            found.Explanation.NotCovered.Select(d => $"{d.Name} {d.Reason}"));
+        Assert.Contains("contract.pdf (encrypted)", found.Explanation.ToString());
+        Assert.Equal("half-scanned.pdf", (await Documents.SearchAsync("gasket 2000 hours", 1)).Passages[0].Document.Name);
+
+        var none = await Documents.SearchAsync("아무 말", where: new Dictionary<string, object> { ["team"] = "없음" });
+        Assert.Equal((0, 7), (none.Passages.Count, none.Explanation.NotCoveredCount));
+    }
+
+    [Fact]
+    public async Task A_document_that_breaks_stops_answering()
+    {
+        _folder.Write("a.txt", "금형 온도는 175도");
+        await Documents.SyncFolderAsync(_folder.Path);
+        File.WriteAllBytes(_folder.At("a.txt"), [1, 0, 2, 0, 3]);
+
+        var synced = await Documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal((1, "damaged"), (synced.Changed, Assert.Single(synced.NotCovered).Reason));
+        var found = await Documents.SearchAsync("금형 온도");
+        Assert.Empty(found.Passages);
+        Assert.Equal("", (await Documents.GetAsync("a.txt"))!.Text);
+    }
+
+    [Fact]
+    public async Task A_closed_folder_withholds_what_is_in_it_and_gives_it_back()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+        _folder.Write("open.txt", "열린 문서");
+        _folder.Write("in/secret.txt", "닫힌 문서의 금형 온도");
+        await Documents.SyncFolderAsync(_folder.Path);
+        File.SetUnixFileMode(_folder.At("in"), UnixFileMode.None);
+        try
+        {
+            var closed = await Documents.SyncFolderAsync(_folder.Path);
+            Assert.Equal(0, closed.Removed);
+            Assert.Equal(["in/ unreadable_folder", "in/secret.txt unreadable_folder"], closed.NotCovered.Select(d => $"{d.Name} {d.Reason}"));
+            Assert.Equal(["open.txt"], (await Documents.SearchAsync("금형 온도 문서")).Passages.Select(p => p.Document.Name));
+            Assert.Equal(1, (await Documents.SyncFolderAsync(_folder.Path)).Counts.Searchable);
+        }
+        finally
+        {
+            File.SetUnixFileMode(_folder.At("in"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var opened = await Documents.SyncFolderAsync(_folder.Path);
+        Assert.Empty(opened.NotCovered);
+        Assert.Equal((2, 0), (opened.Counts.Searchable, opened.PassagesEmbedded));
+        Assert.Equal("in/secret.txt", (await Documents.SearchAsync("금형 온도", 1)).Passages[0].Document.Name);
+    }
+
+    [Fact]
+    public async Task Lock_files_and_hidden_files_are_not_documents()
+    {
+        _folder.Write("a.txt", "문서");
+        _folder.Write("~$a.docx", "잠금");
+        _folder.Write(".hidden.txt", "숨김");
+        _folder.Write(".git/config.txt", "숨김");
+
+        Assert.Equal(["a.txt"], (await Documents.SyncFolderAsync(_folder.Path)).Changes.Select(c => c.Document.Name));
+    }
+
+    [Fact]
+    public async Task Attributes_come_from_a_function_and_filter()
+    {
+        _folder.Write("hr/a.txt", "휴가 규정");
+        _folder.Write("line/b.txt", "휴가 규정");
+        var byFolder = new FolderSyncOptions { Attributes = (name, _) => new Dictionary<string, object> { ["team"] = name.Split('/')[0] } };
+        await _manuals.PutAsync(new DocentRecord("r1", "휴가 기록"));
+        await Documents.SyncFolderAsync(_folder.Path, byFolder);
+
+        var found = await Documents.SearchAsync("휴가", where: new Dictionary<string, object> { ["team"] = "hr" });
+        Assert.Equal(["hr/a.txt"], found.Passages.Select(p => p.Document.Name));
+        Assert.Equal("hr", found.Passages[0].Document.Attributes["team"]);
+
+        // Without a function attributes stay; with another one they change without the files being read.
+        Assert.Equal(2, (await Documents.SyncFolderAsync(_folder.Path)).Unchanged);
+        Assert.Equal("hr", (await Documents.GetAsync("hr/a.txt"))!.Info.Attributes["team"]);
+        var changed = await Documents.SyncFolderAsync(_folder.Path, new FolderSyncOptions { Attributes = (_, text) => new Dictionary<string, object> { ["team"] = text[..2] } });
+        Assert.Equal((2, 0), (changed.Changed, changed.FilesRead));
+        Assert.Equal(2, (await Documents.SearchAsync("휴가", where: new Dictionary<string, object> { ["team"] = "휴가" })).Passages.Count);
+        Assert.NotNull(await _manuals.GetAsync("r1"));
+        Assert.Equal(["r1"], (await _manuals.SearchAsync("휴가")).Hits.Select(h => h.Id));
+    }
+
+    [Fact]
+    public async Task A_refused_attribute_leaves_everything_as_it_was()
+    {
+        _folder.Write("a.txt", "옛글");
+        await Documents.SyncFolderAsync(_folder.Path);
+        _folder.Write("a.txt", "새글");
+        _folder.Write("b.txt", "더한 글");
+        _folder.Write("c.txt", "더한 글");
+
+        var refusal = await RefusedAsync("unknown_attribute", () => Documents.SyncFolderAsync(_folder.Path, new FolderSyncOptions { Attributes = (name, _) => name == "c.txt" ? new Dictionary<string, object> { ["room"] = "3층" } : null }));
+
+        Assert.Equal("room", refusal.Subject);
+        Assert.Contains("c.txt", refusal.Message);
+        Assert.Equal(["a.txt"], (await Documents.ListAsync()).Select(d => d.Name));
+        Assert.Equal("옛글", (await Documents.GetAsync("a.txt"))!.Text);
+        Assert.False((await Documents.CountAsync()).Folder!.IsUnfinished);
+    }
+
+    [Fact]
+    public async Task A_collection_follows_one_folder_until_told_that_it_moved()
+    {
+        _folder.Write("one/a.txt", "문서");
+        _folder.Write("two/a.txt", "문서");
+        await Documents.SyncFolderAsync(_folder.At("one"));
+
+        await RefusedAsync("other_folder", () => Documents.SyncFolderAsync(_folder.At("two")));
+        await RefusedAsync("folder_not_found", () => Documents.SyncFolderAsync(_folder.At("three")));
+        Assert.Equal(1, (await Documents.SyncFolderAsync(_folder.At("two"), new FolderSyncOptions { FolderMoved = true })).Unchanged);
+    }
+
+    [Fact]
+    public async Task One_document_can_be_put_by_name_and_stays_when_a_folder_is_synced()
+    {
+        var put = await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray(), new Dictionary<string, object> { ["team"] = "hr" });
+        Assert.Equal((DocumentOutcome.Added, IndexState.Current, 1), (put.Outcome, put.Document.Index, put.Document.Passages));
+        Assert.Equal(DocumentOutcome.Unchanged, (await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray(), new Dictionary<string, object> { ["team"] = "hr" })).Outcome);
+        Assert.Equal("unsupported", (await Documents.PutAsync("a.zip", [1, 2])).Document.Reason);
+        _folder.Write("a.txt", "문서");
+
+        Assert.Equal(0, (await Documents.SyncFolderAsync(_folder.Path)).Removed);
+        Assert.Equal("memo.txt", (await Documents.SearchAsync("회의 메모", 1)).Passages[0].Document.Name);
+        await RefusedAsync("invalid_document_name", () => Documents.PutAsync("a/", [1]));
+        await RefusedAsync("unknown_attribute", () => Documents.PutAsync("b.txt", "x"u8.ToArray(), new Dictionary<string, object> { ["room"] = "3층" }));
+        Assert.True(await Documents.DeleteAsync("memo.txt"));
+        Assert.False(await Documents.DeleteAsync("memo.txt"));
+        Assert.DoesNotContain((await Documents.SearchAsync("회의 메모")).Passages, p => p.Document.Name == "memo.txt");
+    }
+
+    [Fact]
+    public async Task A_location_into_a_changed_document_is_refused()
+    {
+        var old = await Documents.PutAsync("a.txt", "하나"u8.ToArray());
+        var location = (await Documents.SearchAsync("하나")).Passages[0].Location;
+        await Documents.PutAsync("a.txt", "둘"u8.ToArray());
+        await RefusedAsync("location_outdated", () => Documents.ReadAsync(location));
+        await Documents.DeleteAsync("a.txt");
+        await RefusedAsync("document_not_found", () => Documents.ReadAsync(location));
+    }
+
+    [Fact]
+    public async Task Two_synchronizations_at_once_end_up_at_the_same()
+    {
+        for (var i = 0; i < 30; i++) _folder.Write($"{i:00}.txt", $"{i}번 문서의 글");
+        _folder.Write("old.txt", "이름이 바뀔 문서");
+        await Documents.SyncFolderAsync(_folder.Path);
+        for (var i = 0; i < 10; i++) _folder.Write($"{i:00}.txt", $"{i}번 문서의 고친 글");
+        File.Move(_folder.At("old.txt"), _folder.At("new.txt"));
+        File.Delete(_folder.At("29.txt"));
+        await using var other = await Store.OpenAsync();
+        var theirs = (await other.Collections.GetAsync("manuals")).Documents;
+
+        var results = await Task.WhenAll(Task.Run(() => Documents.SyncFolderAsync(_folder.Path)), Task.Run(() => theirs.SyncFolderAsync(_folder.Path)));
+
+        Assert.All(results, r => Assert.Null(r.Problem));
+        Assert.Equal(Directory.GetFiles(_folder.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal), (await Documents.ListAsync()).Select(d => d.Name));
+        var passages = (await Documents.SearchAsync("문서의 글", 100)).Passages;
+        Assert.Equal(30, passages.Count);
+        Assert.Equal(10, passages.Count(p => p.Text.Contains("고친")));
+        var after = await Documents.CountAsync();
+        Assert.Equal((30, 0, false), (after.Searchable, after.Lagging, after.Folder!.IsUnfinished));
+        Assert.Equal((30, 0), ((await Documents.SyncFolderAsync(_folder.Path)).Unchanged, (await Documents.SyncFolderAsync(_folder.Path)).PassagesEmbedded));
+    }
+
+    [Fact]
+    public async Task An_interrupted_synchronization_shows_and_the_next_one_finishes_it()
+    {
+        for (var i = 0; i < 80; i++) _folder.Write($"{i:00}.txt", $"{i}번 문서의 글");
+        using var stop = new CancellationTokenSource();
+        var running = Documents.SyncFolderAsync(_folder.Path, null, stop.Token);
+        while ((await Documents.CountAsync()).Searchable == 0) await Task.Delay(5);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+
+        await using (var other = await Store.OpenAsync())
+        {
+            var info = Assert.Single((await other.DescribeAsync()).Collections);
+            Assert.True(info.Documents.Folder!.IsUnfinished);
+            Assert.InRange(info.Documents.Searchable, 1, 79);
+            Assert.Contains("unfinished", info.ToString());
+        }
+
+        var synced = await Documents.SyncFolderAsync(_folder.Path);
+        Assert.Equal((80, 0, false), (synced.Counts.Searchable, synced.Counts.Lagging, synced.Counts.Folder!.IsUnfinished));
+    }
+
+    [Fact]
+    public async Task Deleting_the_collection_takes_its_documents_with_it()
+    {
+        await Documents.SyncFolderAsync(SampleDocuments.Readable);
+        var old = Documents;
+        await _docent.Collections.DeleteAsync("manuals", "manuals");
+        _manuals = await _docent.Collections.EnsureAsync("manuals");
+
+        Assert.Equal(EmptyReason.EmptyCollection, (await Documents.SearchAsync("오븐 온도")).Explanation.EmptyReason);
+        Assert.Empty(await old.ListAsync());
+        await RefusedAsync("collection_not_found", () => old.SyncFolderAsync(SampleDocuments.Readable));
+    }
+
+    [Fact]
+    public async Task A_synchronization_writes_nothing_into_the_folder()
+    {
+        _folder.Write("a.txt", "문서");
+        _folder.Write("b/c.txt", "문서");
+        string State() => string.Join("\n", Directory.GetFileSystemEntries(_folder.Path, "*", SearchOption.AllDirectories).Order().Select(p => $"{p} {File.GetLastWriteTimeUtc(p).Ticks} {(File.Exists(p) ? Convert.ToHexString(File.ReadAllBytes(p)) : "")}"));
+        var before = State();
+
+        await Documents.SyncFolderAsync(_folder.Path);
+        await Documents.SyncFolderAsync(_folder.Path, new FolderSyncOptions { CompareContents = true });
+
+        Assert.Equal(before, State());
+    }
+
+    private static async Task<DocentException> RefusedAsync(string rule, Func<Task> action)
+    {
+        var refusal = await Assert.ThrowsAsync<DocentException>(action);
+        Assert.Equal(rule, refusal.Rule);
+        return refusal;
+    }
+}

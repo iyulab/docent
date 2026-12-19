@@ -9,6 +9,8 @@ public sealed class SqliteLoading : LoadingTests
 {
     private readonly SqliteStore _store = new();
 
+    private protected override Store Store => _store;
+
     private protected override Task<SqlDialect> DialectAsync() => Task.FromResult<SqlDialect>(new SqliteDialect(_store.Folder));
 
     public override ValueTask DisposeAsync() => _store.DisposeAsync();
@@ -17,6 +19,8 @@ public sealed class SqliteLoading : LoadingTests
 public sealed class PostgresLoading(PostgresServer server) : LoadingTests
 {
     private readonly PostgresStore _store = new(server);
+
+    private protected override Store Store => _store;
 
     private protected override async Task<SqlDialect> DialectAsync()
     {
@@ -36,6 +40,8 @@ public abstract class LoadingTests : IAsyncLifetime
     private static readonly LoaderTiming Quick = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(20));
 
     private readonly FakeIndex _index = new();
+
+    private protected abstract Store Store { get; }
 
     private protected abstract Task<SqlDialect> DialectAsync();
 
@@ -209,9 +215,148 @@ public abstract class LoadingTests : IAsyncLifetime
         Assert.Equal((DocentErrorKind.Conflict, "instance_format_too_new"), (refusal.Kind, refusal.Rule));
     }
 
-    private async Task<RecordCore> CoreAsync()
+    [Fact]
+    public async Task Nothing_old_is_shown_whatever_the_index_proposes()
     {
-        var embedder = new DeterministicEmbedder(16);
+        await using var core = await CoreAsync();
+        var c = await CollectionAsync(core);
+        await PutAsync(core, c, "첫 글. 첫 글의 둘째 문장.");
+        Assert.Equal(["첫 글. 첫 글의 둘째 문장."], await TextsAsync(core, c));
+
+        // Stored, but the index still has the old text: the document is not found, rather than by what it no longer says.
+        _index.Fails = true;
+        var problem = await PutAsync(core, c, "새 글");
+        Assert.NotNull(problem);
+        Assert.Empty(await TextsAsync(core, c));
+        Assert.Equal((1, 0), ((await core.Documents.CountsAsync(c, default)).Lagging, (await core.Documents.CountsAsync(c, default)).Searchable));
+
+        // Once the index has the new text, the old proposals are still turned down.
+        _index.Fails = false;
+        Assert.Equal((0, null), ((await core.ReconcileAsync(default)).Status.LaggingDocuments, (await core.ReconcileAsync(default)).Problem));
+        Assert.Equal(["새 글"], await TextsAsync(core, c));
+        await PutAsync(core, c, "");
+        Assert.Empty(await TextsAsync(core, c));
+        await PutAsync(core, c, "셋째 글");
+        Assert.True(await core.Documents.DeleteByNameAsync(c, "d", default));
+        Assert.Empty(await TextsAsync(core, c));
+    }
+
+    [Fact]
+    public async Task A_document_changed_while_it_is_loaded_shows_only_its_latest_text()
+    {
+        await using var core = await CoreAsync();
+        var c = await CollectionAsync(core);
+        _index.OnceBeforeReplace = async () => await core.Documents.WriteAsync(c, Draft(core, c, "나중 글"), default);
+
+        Assert.Null(await PutAsync(core, c, "먼저 글"));
+
+        Assert.Equal(["나중 글"], await TextsAsync(core, c));
+    }
+
+    [Fact]
+    public async Task A_slow_model_does_not_lose_the_lease()
+    {
+        await using var core = await CoreAsync(new Slow());
+        var c = await CollectionAsync(core);
+        var written = await core.Documents.WriteAsync(c, Draft(core, c, "느린 글"), default);
+        var loading = core.Documents.LoadAsync(c, [written.Id], default);
+        await Task.Delay(1500);
+
+        Assert.Empty(await core.Store.Documents.Items.LeaseAsync(c.Uid, [written.Id], "thief", TimeSpan.FromMinutes(1), default));
+        Assert.Empty(await loading);
+    }
+
+    [Fact]
+    public async Task A_refused_passage_holds_back_its_document_and_no_other()
+    {
+        await using var core = await CoreAsync(new Picky());
+        var c = await CollectionAsync(core);
+        var good = await core.Documents.WriteAsync(c, Draft(core, c, "받는 글", "good"), default);
+        var bad = await core.Documents.WriteAsync(c, Draft(core, c, string.Join("\n", Enumerable.Range(0, 300).Select(i => i == 200 ? "거절할 글" : $"받는 글 {i}")), "bad"), default);
+
+        var problems = await core.Documents.LoadAsync(c, [good.Id, bad.Id], default);
+
+        Assert.Equal([bad.Id], problems.Keys);
+        Assert.Equal(["good"], (await core.Documents.SearchAsync(c, new SearchRequest("글"), default)).Passages.Select(p => p.Document.Name));
+    }
+
+    [Fact]
+    public async Task An_instance_of_the_first_format_gains_documents_and_keeps_its_records()
+    {
+        var dialect = await DialectAsync();
+        await using (var docent = await Store.OpenAsync()) await (await docent.Collections.EnsureAsync("c")).PutAsync(new DocentRecord("a", "one"));
+        await using (dialect)
+        await using (var connection = await dialect.OpenAsync(default))
+        {
+            await using var command = connection.CreateCommand();
+            var p = dialect.Prefix;
+            command.CommandText = $"DROP TABLE {p}passages; DROP TABLE {p}documents; DROP TABLE {p}folders; DELETE FROM {p}instance WHERE name = 'max_passage_length'; UPDATE {p}instance SET value = '1' WHERE name = 'format'";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var opened = await Task.WhenAll(Store.OpenAsync(), Store.OpenAsync());
+        await using var first = opened[0];
+        await using var second = opened[1];
+        Assert.Equal(InstanceFacts.CurrentFormat, (await first.DescribeAsync()).Format);
+        var collection = await second.Collections.GetAsync("c");
+        Assert.Equal("a", Assert.Single((await collection.SearchAsync("one")).Hits).Id);
+        await collection.Documents.PutAsync("a.txt", "two"u8.ToArray());
+        Assert.Equal("two", Assert.Single((await collection.Documents.SearchAsync("two")).Passages).Text);
+    }
+
+    private static DocumentDraft Draft(RecordCore core, CollectionRow c, string text, string name = "d")
+    {
+        var builder = new ExtractionBuilder();
+        builder.Add(text);
+        return core.Documents.Draft(c, name, false, new FileFacts("h", 1, 0, "test"), builder.Build(), null);
+    }
+
+    private static async Task<string?> PutAsync(RecordCore core, CollectionRow c, string text)
+    {
+        var written = await core.Documents.WriteAsync(c, Draft(core, c, text), default);
+        return (await core.Documents.LoadAsync(c, [written.Id], default)).GetValueOrDefault(written.Id);
+    }
+
+    private static async Task<IEnumerable<string>> TextsAsync(RecordCore core, CollectionRow c) =>
+        (await core.Documents.SearchAsync(c, new SearchRequest("글"), default)).Passages.Select(p => p.Text);
+
+    /// <summary>A model that takes longer than a lease.</summary>
+    private sealed class Slow : IEmbedder
+    {
+        private readonly DeterministicEmbedder _inner = new(16);
+
+        public EmbeddingSpace Space => _inner.Space;
+
+        public async Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct)
+        {
+            await Task.Delay(2000, ct);
+            return await _inner.EmbedRecordsAsync(texts, ct);
+        }
+
+        public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => _inner.EmbedQueryAsync(query, ct);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>A model that refuses one phrase.</summary>
+    private sealed class Picky : IEmbedder
+    {
+        private readonly DeterministicEmbedder _inner = new(16);
+
+        public EmbeddingSpace Space => _inner.Space;
+
+        public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) => texts.Any(t => t.Contains("거절할"))
+            ? throw DocentException.NotAvailable(IndexLoader.EmbeddingRefused, "refused")
+            : _inner.EmbedRecordsAsync(texts, ct);
+
+        public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => _inner.EmbedQueryAsync(query, ct);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private async Task<RecordCore> CoreAsync(IEmbedder? model = null)
+    {
+        var embedder = model ?? new DeterministicEmbedder(16);
         var store = new SqlRecordStore(await DialectAsync());
         var facts = new InstanceFacts(InstanceFacts.CurrentFormat, InstanceFacts.Ready, embedder.Space, new InstanceLimits(1000, 100, 100, 100));
         await store.WriteFactsAsync(facts, default);
@@ -224,6 +369,9 @@ public abstract class LoadingTests : IAsyncLifetime
     private sealed class FakeIndex : ISearchIndex
     {
         public System.Collections.Concurrent.ConcurrentDictionary<string, string> Texts { get; } = new();
+
+        /// <summary>Every document part it ever got. It proposes them all, as an index that is behind may.</summary>
+        public System.Collections.Concurrent.ConcurrentBag<string> Parts { get; } = [];
 
         public bool Fails { get; set; }
 
@@ -244,6 +392,7 @@ public abstract class LoadingTests : IAsyncLifetime
                 await before();
             }
 
+            foreach (var part in entries.Where(e => e.Key.Kind == ItemKind.Document).SelectMany(e => e.Parts)) Parts.Add(part.Part.Id);
             foreach (var entry in entries) Texts[entry.Key.Id] = string.Join("\n", entry.Parts.Select(p => p.Part.Text));
             if (OnceAfterReplace is { } after)
             {
@@ -267,7 +416,7 @@ public abstract class LoadingTests : IAsyncLifetime
         }
 
         public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) =>
-            Task.FromResult(new Legs([.. Texts.Keys.Select(id => new Candidate(id, 1))], []));
+            Task.FromResult(kind == ItemKind.Document ? new Legs([.. Parts.Distinct().Select(id => new Candidate(id, 1))], []) : new Legs([.. Texts.Keys.Select(id => new Candidate(id, 1))], []));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 

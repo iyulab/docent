@@ -3,10 +3,11 @@ namespace Docent.Core;
 /// <summary>The operations of an open instance. It knows the store, the index and the model only by their contracts.</summary>
 internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, LoaderTiming? timing = null) : IAsyncDisposable
 {
-    private const int FusionConstant = 60;
-    private const int MaxDepth = 3200;
+    internal const int MaxDepth = 3200;
     private const int MaxLaggingChecked = 1000;
     private readonly IndexLoader _loader = new(store.Records, index, embedder, timing ?? LoaderTiming.Default);
+
+    public DocumentCore Documents { get; } = new(store.Documents, index, embedder, facts.Limits, timing ?? LoaderTiming.Default);
 
     public IRecordStore Store => store;
 
@@ -28,7 +29,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     {
         Rules.CollectionName(name);
         if (confirm != name)
-            throw DocentException.Invalid("confirmation_required", $"Deleting the collection '{name}' removes all its records. Pass its name again as 'confirm' to go ahead.", name);
+            throw DocentException.Invalid("confirmation_required", $"Deleting the collection '{name}' removes all its records and documents. Pass its name again as 'confirm' to go ahead.", name);
         var row = await store.FindCollectionAsync(ns, name, ct).ConfigureAwait(false) ?? throw Missing(name);
         if (!await store.DeleteCollectionAsync(row.Uid, ct).ConfigureAwait(false)) throw Missing(name);
         try
@@ -99,11 +100,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
     public async Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Query)) throw DocentException.Invalid("empty_query", "The query is empty.", "query");
-        if (request.Query.Length > facts.Limits.MaxQueryLength)
-            throw DocentException.Invalid("query_too_long", $"The query is {request.Query.Length} characters long; this instance accepts {facts.Limits.MaxQueryLength}.", "query");
-        if (request.Top < 1 || request.Top > facts.Limits.MaxResults)
-            throw DocentException.Invalid("invalid_top", $"'Top' is {request.Top}; it must be 1 to {facts.Limits.MaxResults}.", "top");
+        Rules.Search(request, facts.Limits);
         var conditions = Rules.Attributes(collection, request.Where, null);
         var lagging = await LaggingAsync(collection, ct).ConfigureAwait(false);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
@@ -118,7 +115,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
             var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
             if (latecomers is not null) legs = new Legs(Merge(legs.Vector, latecomers.Vector), Merge(legs.Keyword, latecomers.Keyword));
-            var fused = Fuse(legs);
+            var fused = Fusion.Fuse(legs);
 
             // The index proposes, the store decides: deleted records drop out, conditions are judged on current values.
             var rows = new Dictionary<string, RecordRow>(StringComparer.Ordinal);
@@ -139,7 +136,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                 var (records, indexed) = await store.CountAsync(collection.Uid, ct).ConfigureAwait(false);
                 reason = records == 0 ? EmptyReason.EmptyCollection
                     : indexed == 0 ? EmptyReason.NothingIndexed
-                    : conditions.Count > 0 ? EmptyReason.NoRecordMeetsConditions
+                    : conditions.Count > 0 ? EmptyReason.NothingMeetsConditions
                     : EmptyReason.NoCandidates;
             }
 
@@ -160,15 +157,8 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         try
         {
             foreach (var uid in await store.ListPurgesAsync(ct).ConfigureAwait(false)) await PurgeAsync(uid, ct).ConfigureAwait(false);
-            ItemKey? after = null;
-            while (true)
-            {
-                var page = await store.Records.ListLaggingAsync(null, after, 500, ct).ConfigureAwait(false);
-                if (page.Count == 0) break;
-                foreach (var group in page.GroupBy(k => k.CollectionUid))
-                    problem ??= (await _loader.LoadAsync(group.Key, group.Select(k => k.Id), ct).ConfigureAwait(false)).Values.FirstOrDefault();
-                after = page[^1];
-            }
+            problem = await _loader.CatchUpAsync(ct).ConfigureAwait(false);
+            problem ??= await Documents.CatchUpAsync(ct).ConfigureAwait(false);
         }
         catch (DocentException e) when (e.Rule == "index_unavailable")
         {
@@ -205,24 +195,6 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
     private static IReadOnlyList<Candidate> Merge(IReadOnlyList<Candidate> first, IReadOnlyList<Candidate> second) =>
         [.. first.Concat(second).GroupBy(c => c.Id, StringComparer.Ordinal).Select(g => g.MaxBy(c => c.Score)).OrderByDescending(c => c.Score)];
-
-    /// <summary>
-    /// Reciprocal rank fusion: the legs' scores have different scales, their orders do not. When two legs disagree
-    /// symmetrically the fused scores tie, and the record that holds the query's own words goes first.
-    /// </summary>
-    internal static List<Candidate> Fuse(Legs legs)
-    {
-        var scores = new Dictionary<string, double>(StringComparer.Ordinal);
-        var words = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < legs.Keyword.Count; i++) words.TryAdd(legs.Keyword[i].Id, i);
-        foreach (var leg in new[] { legs.Vector, legs.Keyword })
-            for (var i = 0; i < leg.Count; i++)
-                scores[leg[i].Id] = scores.GetValueOrDefault(leg[i].Id) + 1.0 / (FusionConstant + i + 1);
-        return [.. scores.Select(s => new Candidate(s.Key, s.Value))
-            .OrderByDescending(c => c.Score)
-            .ThenBy(c => words.GetValueOrDefault(c.Id, int.MaxValue))
-            .ThenBy(c => c.Id, StringComparer.Ordinal)];
-    }
 
     private static StoredRecord Present(CollectionRow collection, RecordRow row, Dictionary<string, string[]> attributes) => new(
         row.Id, row.Text, Rules.Typed(collection, attributes), row.Anchor is null ? null : Anchor.Parse(row.Anchor), row.Version, row.CreatedAt, row.UpdatedAt, row.Index);

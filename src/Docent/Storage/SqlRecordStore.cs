@@ -16,6 +16,8 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
 
     public IIndexedItems Records { get; } = new SqlIndexedItems(dialect, ItemKind.Record, "records", $"SELECT id, id, text FROM {dialect.Prefix}records WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")}");
 
+    public IDocumentStore Documents { get; } = new SqlDocumentStore(dialect);
+
     public ValueTask DisposeAsync() => Dialect.DisposeAsync();
 
     public Task<InstanceFacts?> ReadFactsAsync(CancellationToken ct) => Guard<InstanceFacts?>(async () =>
@@ -31,7 +33,8 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
             throw DocentException.Conflicting("instance_format_too_new", $"The instance at {Location} has storage format {facts["format"]}; this version of docent reads up to {InstanceFacts.CurrentFormat}. Use the version that created it, or a later one.", "format");
         return new InstanceFacts(Number("format"), facts["state"],
             new EmbeddingSpace(facts["embedding_provider"], facts["embedding_model"], Number("embedding_dimensions"), facts["embedding_revision"]),
-            new InstanceLimits(Number("max_text_length"), Number("max_batch_size"), Number("max_results"), Number("max_query_length")));
+            new InstanceLimits(Number("max_text_length"), Number("max_batch_size"), Number("max_results"), Number("max_query_length"),
+                facts.ContainsKey("max_passage_length") ? Number("max_passage_length") : DocentLimits.DefaultMaxPassageLength));
     });
 
     public Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct) => Guard(() => Dialect.LockCreationAsync(ct));
@@ -53,6 +56,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
                 PRIMARY KEY (collection_uid, id));
             CREATE INDEX IF NOT EXISTS records_lagging ON {_p}records (collection_uid, id) WHERE indexed_version <> version;
             CREATE TABLE IF NOT EXISTS {_p}purges (collection_uid TEXT PRIMARY KEY);
+            {SqlDocumentStore.Schema(_p)}
             """, [], ct, transaction).ConfigureAwait(false);
         foreach (var (name, value) in new (string, object)[]
                  {
@@ -61,6 +65,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
                      ("embedding_dimensions", facts.Space.Dimensions), ("embedding_revision", facts.Space.Revision),
                      ("max_text_length", facts.Limits.MaxTextLength), ("max_batch_size", facts.Limits.MaxBatchSize),
                      ("max_results", facts.Limits.MaxResults), ("max_query_length", facts.Limits.MaxQueryLength),
+                     ("max_passage_length", facts.Limits.MaxPassageLength),
                  })
         {
             await ExecuteAsync(connection, $"INSERT INTO {_p}instance (name, value) VALUES (@name, @value) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
@@ -116,6 +121,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         if (await ExecuteAsync(connection, $"UPDATE {_p}collections SET name = name WHERE uid = @uid", [("uid", uid)], ct, transaction).ConfigureAwait(false) == 0) return false;
         await ExecuteAsync(connection, $"INSERT INTO {_p}purges (collection_uid) VALUES (@uid) ON CONFLICT DO NOTHING", [("uid", uid)], ct, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"DELETE FROM {_p}records WHERE collection_uid = @uid", [("uid", uid)], ct, transaction).ConfigureAwait(false);
+        await ExecuteAsync(connection, SqlDocumentStore.DeleteAll(_p), [("uid", uid)], ct, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"DELETE FROM {_p}collections WHERE uid = @uid", [("uid", uid)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return true;
@@ -193,10 +199,12 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"""
             SELECT COUNT(*), COALESCE(SUM(CASE WHEN lease_owner IS NOT NULL AND lease_until < {Dialect.Now} THEN 1 ELSE 0 END), 0),
-                   (SELECT COUNT(*) FROM {_p}purges{(uid is null ? "" : " WHERE collection_uid = @uid")})
+                   (SELECT COUNT(*) FROM {_p}purges{(uid is null ? "" : " WHERE collection_uid = @uid")}),
+                   (SELECT COUNT(*) FROM {_p}documents WHERE indexed_version <> version{scope}),
+                   (SELECT COUNT(*) FROM {_p}documents WHERE indexed_version <> version AND lease_owner IS NOT NULL AND lease_until < {Dialect.Now}{scope})
             FROM {_p}records WHERE indexed_version <> version{scope}
             """, values, ct).ConfigureAwait(false))
-            status = new SyncStatus(row.GetInt64(0), row.GetInt64(1), row.GetInt64(2));
+            status = new SyncStatus(row.GetInt64(0), row.GetInt64(1) + row.GetInt64(4), row.GetInt64(2), row.GetInt64(3));
         return status;
     });
 

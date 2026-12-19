@@ -1,12 +1,12 @@
 namespace Docent.Core;
 
 /// <summary>The limits an instance was created with.</summary>
-internal sealed record InstanceLimits(int MaxTextLength, int MaxBatchSize, int MaxResults, int MaxQueryLength);
+internal sealed record InstanceLimits(int MaxTextLength, int MaxBatchSize, int MaxResults, int MaxQueryLength, int MaxPassageLength = DocentLimits.DefaultMaxPassageLength);
 
 /// <summary>What an instance knows about itself.</summary>
 internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Space, InstanceLimits Limits)
 {
-    public const int CurrentFormat = 1;
+    public const int CurrentFormat = 2;
     public const string Creating = "creating";
     public const string Ready = "ready";
 }
@@ -30,6 +30,7 @@ internal sealed record WrittenRecord(string Id, long Version, PutOutcome Outcome
 internal enum ItemKind
 {
     Record,
+    Document,
 }
 
 /// <summary>Names an item across collections.</summary>
@@ -118,6 +119,9 @@ internal interface IRecordStore : IAsyncDisposable
     /// <summary>The records as items to load.</summary>
     IIndexedItems Records { get; }
 
+    /// <summary>The documents, which live beside the records.</summary>
+    IDocumentStore Documents { get; }
+
     Task<SyncStatus> SyncStatusAsync(string? uid, CancellationToken ct);
 
     /// <summary>How many records of the collection lag; null when the collection is gone.</summary>
@@ -174,6 +178,9 @@ internal interface ISearchIndex : IAsyncDisposable
 internal interface IEmbedder : IAsyncDisposable
 {
     EmbeddingSpace Space { get; }
+
+    /// <summary>Counts the model's tokens; null when the model does not say how many it takes.</summary>
+    TokenMeter? Tokens => null;
 
     Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct);
 

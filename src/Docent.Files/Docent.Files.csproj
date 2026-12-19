@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Docent.Files</PackageId>
+    <RootNamespace>Docent</RootNamespace>
+    <Description>Lets docent read files: PDF, Word (DOCX, DOC), Hangul (HWPX, HWP), Markdown and plain text, one by one or as a folder that is kept in step. Nothing leaves your process.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="Undoc" />
+    <PackageReference Include="Unhwp" />
+    <PackageReference Include="Unpdf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Docent\Docent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Docent.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

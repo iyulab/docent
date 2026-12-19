@@ -1,0 +1,230 @@
+using System.Globalization;
+using System.Text;
+
+namespace Docent;
+
+/// <summary>Why a document, or a part of it, could not be read. The list is closed.</summary>
+public static class DocumentReason
+{
+    /// <summary>docent has no reader for this kind of file.</summary>
+    public const string Unsupported = "unsupported";
+
+    /// <summary>The file has no content at all.</summary>
+    public const string Empty = "empty";
+
+    /// <summary>The file was read, but there is no text in it, only pictures or nothing.</summary>
+    public const string NoText = "no_text";
+
+    /// <summary>A password is needed to open it.</summary>
+    public const string Encrypted = "encrypted";
+
+    /// <summary>Its author locked the text away from other programs.</summary>
+    public const string Restricted = "restricted";
+
+    /// <summary>The content is not what the name says, or is broken.</summary>
+    public const string Damaged = "damaged";
+
+    /// <summary>The operating system did not let docent look at it, so what is there is not known.</summary>
+    public const string UnreadableFolder = "unreadable_folder";
+
+    /// <summary>Some of its pages could not be read. The others are found.</summary>
+    public const string Partial = "partial";
+}
+
+/// <summary>A document as the instance knows it.</summary>
+/// <param name="Name">Its name: for a folder's file, the path within the folder, with '/'.</param>
+/// <param name="Attributes">Attribute values by name; a multi attribute is a list.</param>
+/// <param name="Passages">How many passages it was cut into.</param>
+/// <param name="Reason">Why it, or a part of it, could not be read: one of <see cref="DocumentReason"/>, or null.</param>
+/// <param name="Detail">The reason in words.</param>
+/// <param name="Index">Whether a search finds it now. A document that changed is not found until its new text is in the index.</param>
+/// <param name="Version">How often its content has changed, from 1.</param>
+/// <param name="Size">The file's size in bytes.</param>
+/// <param name="Hash">The SHA-256 of the file's content, or null when it has not been read.</param>
+/// <param name="Reader">What read it.</param>
+/// <param name="UpdatedAt">When its content last changed here.</param>
+public sealed record DocumentInfo(
+    string Name,
+    IReadOnlyDictionary<string, object> Attributes,
+    long Passages,
+    string? Reason,
+    string? Detail,
+    IndexState Index,
+    long Version,
+    long Size,
+    string? Hash,
+    string Reader,
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>Whether it has text to search, be it only of some pages.</summary>
+    public bool IsReadable => Reason is null or DocumentReason.Partial;
+
+    /// <summary>For example <c>oven-manual.pdf · 12 passages · searchable</c> or <c>scan.pdf · no_text — …</c>.</summary>
+    public override string ToString()
+    {
+        var reason = Reason is null ? "" : $" · {Reason} — {Detail}";
+        if (!IsReadable) return Name + reason;
+        return string.Create(CultureInfo.InvariantCulture, $"{Name} · {Passages} {(Passages == 1 ? "passage" : "passages")} · {(Index == IndexState.Current ? "searchable" : "stored, not searchable yet")}{reason}");
+    }
+}
+
+/// <summary>Where a passage is. It can be written down as text and read back, also by another program on the same instance.</summary>
+/// <param name="DocumentId">The document, whatever it is called now.</param>
+/// <param name="Version">The document's version the passage was cut from.</param>
+/// <param name="Number">The passage's place among the document's passages, from 1.</param>
+public sealed record PassageLocation(string DocumentId, long Version, int Number)
+{
+    /// <summary>Reads a location from the text <see cref="ToString"/> gives.</summary>
+    public static PassageLocation Parse(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Split('/') is [{ Length: > 0 and <= 64 } id, var version, var number]
+            && long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+            ? new PassageLocation(id, v, n)
+            : throw DocentException.Invalid("invalid_location", "This is not the location of a passage. Pass on what a search gave, unchanged.", "location");
+    }
+
+    /// <summary>The location as text.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{DocumentId}/{Version}/{Number}");
+}
+
+/// <summary>A passage of a document, in the document's own words.</summary>
+/// <param name="Document">The document it is in.</param>
+/// <param name="Text">The words, exactly as they were taken out of the file.</param>
+/// <param name="Page">The page, from 1, in formats that have pages. A passage never runs over a page break.</param>
+/// <param name="Headings">The headings above it, outermost first.</param>
+/// <param name="Start">Its first character within the document's text.</param>
+/// <param name="End">After its last character.</param>
+/// <param name="Tokens">Its length in the embedding model's tokens, when the model can count them.</param>
+/// <param name="Location">Its location, to read it and its surroundings again.</param>
+public sealed record Passage(DocumentInfo Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, PassageLocation Location)
+{
+    /// <summary>Where it is, for people: <c>page 3, 2. Curing (chars 402–530)</c>.</summary>
+    public string Place
+    {
+        get
+        {
+            var parts = new List<string>(2);
+            if (Page is { } page) parts.Add(string.Create(CultureInfo.InvariantCulture, $"page {page}"));
+            if (Headings.Count > 0) parts.Add(string.Join(" > ", Headings));
+            var span = string.Create(CultureInfo.InvariantCulture, $"chars {Start}–{End}");
+            return parts.Count == 0 ? span : $"{string.Join(", ", parts)} ({span})";
+        }
+    }
+
+    /// <summary>The document and the place, then the words.</summary>
+    public override string ToString() => $"{Document.Name}, {Place}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
+}
+
+/// <summary>Passages read again by location.</summary>
+/// <param name="Passages">The passage and its neighbours, in the document's order.</param>
+/// <param name="Position">Where in <paramref name="Passages"/> the one asked for is.</param>
+/// <param name="Text">The document's text from the first of them to the last, with what lies between.</param>
+public sealed record PassageWindow(IReadOnlyList<Passage> Passages, int Position, string Text)
+{
+    /// <summary>The passage that was asked for.</summary>
+    public Passage Passage => Passages[Position];
+}
+
+/// <summary>A document with its whole text.</summary>
+/// <param name="Info">What is known about it.</param>
+/// <param name="Text">The text taken out of the file, which passages are slices of.</param>
+/// <param name="Passages">Its passages, in order.</param>
+public sealed record StoredDocument(DocumentInfo Info, string Text, IReadOnlyList<Passage> Passages);
+
+/// <summary>How far a collection's documents follow the folder they come from.</summary>
+/// <param name="Folder">The folder.</param>
+/// <param name="FinishedAt">When a synchronization last ran to its end; null when none has yet.</param>
+/// <param name="IsUnfinished">Whether a later one was started and has not ended: it is running, or it was interrupted.</param>
+public sealed record FolderState(string Folder, DateTimeOffset? FinishedAt, bool IsUnfinished)
+{
+    /// <summary>For example <c>last synced 2026-04-12 09:00 +09:00</c>.</summary>
+    public override string ToString()
+    {
+        var finished = FinishedAt is { } at ? "last synced " + at.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture) : "never synced to the end";
+        return IsUnfinished ? finished + " · a synchronization is unfinished (running or interrupted)" : finished;
+    }
+}
+
+/// <summary>How a search of documents ran, and what it could not cover.</summary>
+/// <param name="VectorCandidates">Candidates from the vector leg.</param>
+/// <param name="KeywordCandidates">Candidates from the keyword leg.</param>
+/// <param name="Candidates">Distinct candidates after fusion.</param>
+/// <param name="Accepted">Candidates left after checking them against the source of truth.</param>
+/// <param name="LaggingDocuments">Documents that are stored but not searchable yet.</param>
+/// <param name="NotCoveredCount">How many documents could not be read, or only in part.</param>
+/// <param name="NotCovered">These documents, by name; the first hundred when there are more.</param>
+/// <param name="Folder">How far the documents follow their folder; null when they were put one by one.</param>
+/// <param name="EmptyReason">Why there are no results, when there are none.</param>
+public sealed record DocumentSearchExplanation(
+    int VectorCandidates,
+    int KeywordCandidates,
+    int Candidates,
+    int Accepted,
+    long LaggingDocuments,
+    long NotCoveredCount,
+    IReadOnlyList<DocumentInfo> NotCovered,
+    FolderState? Folder,
+    EmptyReason EmptyReason)
+{
+    private const int Named = 10;
+
+    /// <summary>A few lines for people. What the search could not see is always among them.</summary>
+    public override string ToString()
+    {
+        var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture,
+            $"ran: {SearchExplanation.Hybrid} · no rerank · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store"));
+        text.Append(EmptyReason switch
+        {
+            EmptyReason.None => "",
+            EmptyReason.EmptyCollection => " · empty: the collection has no documents",
+            EmptyReason.NothingIndexed => " · empty: no document is searchable yet",
+            EmptyReason.NothingMeetsConditions => " · empty: no document meets the conditions",
+            _ => " · empty: the index returned no candidates",
+        });
+        if (LaggingDocuments > 0)
+            text.Append(CultureInfo.InvariantCulture, $"\nnot searchable yet: {LaggingDocuments} {(LaggingDocuments == 1 ? "document" : "documents")}");
+        if (NotCoveredCount > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name} ({d.Reason})"));
+            if (NotCoveredCount > Named) text.Append(CultureInfo.InvariantCulture, $" and {NotCoveredCount - Math.Min(Named, NotCovered.Count)} more");
+        }
+
+        if (Folder is not null) text.Append('\n').Append(Folder);
+        return text.ToString();
+    }
+}
+
+/// <summary>A found passage with its score.</summary>
+/// <param name="Passage">The passage, read from the source of truth.</param>
+/// <param name="Score">The fused rank score: comparable within one result list only.</param>
+public sealed record PassageHit(Passage Passage, double Score);
+
+/// <summary>Found passages and an account of how they came about.</summary>
+/// <param name="Hits">Passages with their scores, best first.</param>
+/// <param name="Explanation">How the search ran and what it could not cover.</param>
+public sealed record DocumentSearchResult(IReadOnlyList<PassageHit> Hits, DocumentSearchExplanation Explanation)
+{
+    /// <summary>The passages, best first.</summary>
+    public IReadOnlyList<Passage> Passages { get; } = [.. Hits.Select(h => h.Passage)];
+}
+
+/// <summary>What a collection holds in documents.</summary>
+/// <param name="Documents">All documents, readable or not.</param>
+/// <param name="Searchable">Those a search finds now.</param>
+/// <param name="Lagging">Those that are stored but not searchable yet.</param>
+/// <param name="NotCovered">Those that could not be read, or only in part, and folders that could not be opened.</param>
+/// <param name="Passages">Passages a search finds now.</param>
+/// <param name="Folder">How far they follow their folder; null when they were put one by one.</param>
+public sealed record DocumentCounts(long Documents, long Searchable, long Lagging, long NotCovered, long Passages, FolderState? Folder)
+{
+    internal static DocumentCounts None { get; } = new(0, 0, 0, 0, 0, null);
+
+    /// <summary>One line for people.</summary>
+    public override string ToString()
+    {
+        var line = string.Create(CultureInfo.InvariantCulture,
+            $"{Documents} {(Documents == 1 ? "document" : "documents")} · {Passages} passages searchable · {Lagging} not searchable yet · {NotCovered} not readable");
+        return Folder is null ? line : $"{line} · {Folder}";
+    }
+}

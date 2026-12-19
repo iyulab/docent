@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Docent.Embedding.Local" />
+    <InternalsVisibleTo Include="Docent.Files" />
     <InternalsVisibleTo Include="Docent.Tests" />
   </ItemGroup>
 

@@ -77,7 +77,7 @@ public sealed class ConnectionStringTests
     [Fact]
     public void Equal_fused_scores_put_the_record_with_the_query_words_first()
     {
-        var fused = RecordCore.Fuse(new Legs([new("a", 0.9), new("b", 0.8)], [new("b", 5), new("a", 4)]));
+        var fused = Fusion.Fuse(new Legs([new("a", 0.9), new("b", 0.8)], [new("b", 5), new("a", 4)]));
 
         Assert.Equal(["b", "a"], fused.Select(c => c.Id));
     }

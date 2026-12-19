@@ -130,14 +130,14 @@ public enum EmptyReason
     /// <summary>The search returned results.</summary>
     None,
 
-    /// <summary>The collection holds no records.</summary>
+    /// <summary>The collection holds nothing of what was searched for.</summary>
     EmptyCollection,
 
-    /// <summary>The collection holds records, but none has reached the index yet.</summary>
+    /// <summary>The collection is not empty, but nothing has reached the index yet.</summary>
     NothingIndexed,
 
-    /// <summary>No record meets the conditions.</summary>
-    NoRecordMeetsConditions,
+    /// <summary>Nothing in the collection meets the conditions.</summary>
+    NothingMeetsConditions,
 
     /// <summary>The index returned no candidates.</summary>
     NoCandidates,
@@ -159,7 +159,9 @@ public sealed record SearchExplanation(
     EmptyReason EmptyReason)
 {
     /// <summary>The way the search ran. Both legs always run; a leg that cannot run fails the search.</summary>
-    public string Mode => "hybrid (vector + keyword)";
+    public string Mode => Hybrid;
+
+    internal const string Hybrid = "hybrid (vector + keyword)";
 
     /// <summary>Whether a reranker scored the results.</summary>
     public bool Reranked => false;
@@ -177,7 +179,7 @@ public sealed record SearchExplanation(
             EmptyReason.None => line,
             EmptyReason.EmptyCollection => line + " · empty: the collection has no records",
             EmptyReason.NothingIndexed => line + " · empty: no record has reached the index yet",
-            EmptyReason.NoRecordMeetsConditions => line + " · empty: no record meets the conditions",
+            EmptyReason.NothingMeetsConditions => line + " · empty: no record meets the conditions",
             _ => line + " · empty: the index returned no candidates",
         };
     }
@@ -190,13 +192,14 @@ public sealed record SearchResult(IReadOnlyList<SearchHit> Hits, SearchExplanati
 
 /// <summary>How far the index has followed the source of truth.</summary>
 /// <param name="LaggingRecords">Records whose current version is not in the index.</param>
-/// <param name="ExpiredLeases">Records whose loading was started and never finished.</param>
+/// <param name="ExpiredLeases">Records and documents whose loading was started and never finished.</param>
 /// <param name="PendingPurges">Deleted collections whose index entries are still to be removed.</param>
-public sealed record SyncStatus(long LaggingRecords, long ExpiredLeases, long PendingPurges)
+/// <param name="LaggingDocuments">Documents whose current version is not in the index.</param>
+public sealed record SyncStatus(long LaggingRecords, long ExpiredLeases, long PendingPurges, long LaggingDocuments = 0)
 {
     /// <summary>Whether the index holds exactly what the store holds.</summary>
-    public bool IsInSync => LaggingRecords == 0 && PendingPurges == 0;
+    public bool IsInSync => LaggingRecords == 0 && LaggingDocuments == 0 && PendingPurges == 0;
 
     /// <summary>One line for people.</summary>
-    public override string ToString() => $"{LaggingRecords} lagging · {ExpiredLeases} expired leases · {PendingPurges} pending purges";
+    public override string ToString() => $"{LaggingRecords} lagging{(LaggingDocuments == 0 ? "" : $" · {LaggingDocuments} documents lagging")} · {ExpiredLeases} expired leases · {PendingPurges} pending purges";
 }

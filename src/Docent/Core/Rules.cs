@@ -31,6 +31,21 @@ internal static partial class Rules
             throw DocentException.Invalid("invalid_record_id", $"{At(index)}The record ID {Quote(id)} is not usable. Use 1 to {DocentLimits.MaxIdLength} characters, without control characters, without spaces at either end and without '.' or '..' as a path segment.", "id", index);
     }
 
+    public static void DocumentName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > DocentLimits.MaxDocumentNameLength || name[^1] == '/' || HasForbidden(name))
+            throw DocentException.Invalid("invalid_document_name", $"The document name {Quote(name)} is not usable. Use 1 to {DocentLimits.MaxDocumentNameLength} characters, without control characters and without '/' at the end.", "name");
+    }
+
+    public static void Search(SearchRequest request, InstanceLimits limits)
+    {
+        if (string.IsNullOrWhiteSpace(request.Query)) throw DocentException.Invalid("empty_query", "The query is empty.", "query");
+        if (request.Query.Length > limits.MaxQueryLength)
+            throw DocentException.Invalid("query_too_long", $"The query is {request.Query.Length} characters long; this instance accepts {limits.MaxQueryLength}.", "query");
+        if (request.Top < 1 || request.Top > limits.MaxResults)
+            throw DocentException.Invalid("invalid_top", $"'Top' is {request.Top}; it must be 1 to {limits.MaxResults}.", "top");
+    }
+
     public static void Dictionary(IReadOnlyCollection<AttributeDefinition> attributes)
     {
         if (attributes.Count > DocentLimits.MaxAttributes)
@@ -194,7 +209,7 @@ internal static partial class Rules
 
     private static bool HasForbidden(string value) => value.Any(char.IsControl) || HasLoneSurrogate(value);
 
-    private static bool HasLoneSurrogate(string value)
+    public static bool HasLoneSurrogate(string value)
     {
         for (var i = 0; i < value.Length; i++)
         {

@@ -7,7 +7,8 @@ namespace Docent.Storage;
 /// <param name="kind">What the items are.</param>
 /// <param name="table">Their table. It has an ID within a collection, attributes, two versions and a lease.</param>
 /// <param name="parts">Selects item ID, part ID and text, in order, for the items in <c>@ids</c>.</param>
-internal sealed class SqlIndexedItems(SqlDialect dialect, ItemKind kind, string table, string parts) : SqlStore(dialect), IIndexedItems
+/// <param name="deleteParts">Deletes the parts of the item <c>@id</c>, when they are kept apart from it.</param>
+internal sealed class SqlIndexedItems(SqlDialect dialect, ItemKind kind, string table, string parts, string? deleteParts = null) : SqlStore(dialect), IIndexedItems
 {
     private readonly string _table = dialect.Prefix + table;
 
@@ -25,8 +26,16 @@ internal sealed class SqlIndexedItems(SqlDialect dialect, ItemKind kind, string 
         return await Scalar($"SELECT 1 FROM {_table} WHERE collection_uid = @uid AND id = @id", [("uid", key.CollectionUid), ("id", key.Id)], ct).ConfigureAwait(false) is null ? null : false;
     }
 
-    public async Task<bool> DeleteLeasedAsync(ItemKey key, string owner, CancellationToken ct) =>
-        await Once($"DELETE FROM {_table} WHERE collection_uid = @uid AND id = @id AND lease_owner = @owner", [("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct).ConfigureAwait(false) == 1;
+    public Task<bool> DeleteLeasedAsync(ItemKey key, string owner, CancellationToken ct) => Guard(async () =>
+    {
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        if (await ExecuteAsync(connection, $"DELETE FROM {_table} WHERE collection_uid = @uid AND id = @id AND lease_owner = @owner",
+                [("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct, transaction).ConfigureAwait(false) == 0) return false;
+        if (deleteParts is not null) await ExecuteAsync(connection, deleteParts, [("id", key.Id)], ct, transaction).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return true;
+    });
 
     public Task<IReadOnlyList<LeasedItem>> LeaseAsync(string uid, IReadOnlyCollection<string> ids, string owner, TimeSpan duration, CancellationToken ct) => Guard<IReadOnlyList<LeasedItem>>(async () =>
     {

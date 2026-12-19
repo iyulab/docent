@@ -1,0 +1,80 @@
+using System.Text;
+using System.Text.Json;
+using Docent.Core;
+using Undoc;
+
+namespace Docent.Readers;
+
+/// <summary>Word documents, new (DOCX) and old (DOC).</summary>
+internal static class WordReader
+{
+    public static Extraction Read(byte[] content)
+    {
+        try
+        {
+            using var document = UndocDocument.ParseBytes(content);
+            using var json = Json.Parse(document.ToJson(false));
+            var builder = new ExtractionBuilder();
+            foreach (var section in json.RootElement.Each("sections"))
+            {
+                foreach (var block in section.Each("content")) Add(builder, block);
+                foreach (var note in section.Each("notes")) AddNote(builder, note);
+            }
+
+            return builder.Build();
+        }
+        catch (UndocException e)
+        {
+            return e.Kind == UndocErrorKind.Encrypted
+                ? Extraction.Unreadable(DocumentReason.Encrypted, "a password is needed to open it")
+                : e.Kind == UndocErrorKind.UnsupportedFormat ? Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this version of Word's format")
+                : Extraction.Unreadable(DocumentReason.Damaged, $"it cannot be read as a Word document ({e.Kind})");
+        }
+    }
+
+    private static void Add(ExtractionBuilder builder, JsonElement block)
+    {
+        switch (block.Word("type"))
+        {
+            case "Paragraph":
+                builder.Add(Words(block), block.Word("heading") is ['H', var level] ? level - '0' : 0);
+                break;
+            case "Table":
+                AddTable(builder, block);
+                break;
+            case "Note":
+                AddNote(builder, block);
+                break;
+        }
+    }
+
+    private static void AddNote(ExtractionBuilder builder, JsonElement note)
+    {
+        foreach (var block in note.Each("content"))
+            if (block.Part("type") is null) builder.Add(Words(block));
+            else Add(builder, block);
+    }
+
+    private static void AddTable(ExtractionBuilder builder, JsonElement table)
+    {
+        foreach (var row in table.Each("rows"))
+        {
+            builder.AddRow(row.Each("cells").Select(c => string.Join(' ', c.Each("content").Select(Words))));
+            foreach (var nested in row.Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested);
+        }
+    }
+
+    private static string Words(JsonElement paragraph)
+    {
+        var text = new StringBuilder();
+        foreach (var run in paragraph.Each("runs"))
+        {
+            // What the author struck out with tracked changes is not in the document any more.
+            if (run.Word("revision") == "deleted") continue;
+            text.Append(run.Word("text"));
+            if (run.Is("line_break")) text.Append('\n');
+        }
+
+        return text.ToString();
+    }
+}

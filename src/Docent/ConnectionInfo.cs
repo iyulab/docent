@@ -12,9 +12,9 @@ internal sealed class ConnectionInfo
 {
     private const string Store = "Store", DataSource = "Data Source", Schema = "Schema", Endpoint = "Endpoint",
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
-        MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length";
+        MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Endpoint, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, MaxText, MaxBatch, MaxResults, MaxQuery];
+    private static readonly string[] Own = [Store, DataSource, Schema, Endpoint, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
 
@@ -48,6 +48,8 @@ internal sealed class ConnectionInfo
     public int? MaxResultCount { get; private init; }
 
     public int? MaxQueryLength { get; private init; }
+
+    public int? MaxPassageLength { get; private init; }
 
     public static ConnectionInfo Parse(string connectionString)
     {
@@ -113,6 +115,7 @@ internal sealed class ConnectionInfo
             MaxBatchSize = Whole(MaxBatch),
             MaxResultCount = Whole(MaxResults),
             MaxQueryLength = Whole(MaxQuery),
+            MaxPassageLength = Whole(MaxPassage),
         }.With(own);
 
         int? Whole(string name)
@@ -129,7 +132,8 @@ internal sealed class ConnectionInfo
         MaxTextLength ?? DocentLimits.DefaultMaxTextLength,
         MaxBatchSize ?? DocentLimits.DefaultMaxBatchSize,
         MaxResultCount ?? DocentLimits.DefaultMaxResults,
-        MaxQueryLength ?? DocentLimits.DefaultMaxQueryLength);
+        MaxQueryLength ?? DocentLimits.DefaultMaxQueryLength,
+        MaxPassageLength ?? DocentLimits.DefaultMaxPassageLength);
 
     /// <summary>Refuses limits that contradict the ones the instance was created with.</summary>
     public void CheckLimits(InstanceLimits limits)
@@ -138,6 +142,7 @@ internal sealed class ConnectionInfo
                  {
                      (MaxText, MaxTextLength, limits.MaxTextLength), (MaxBatch, MaxBatchSize, limits.MaxBatchSize),
                      (MaxResults, MaxResultCount, limits.MaxResults), (MaxQuery, MaxQueryLength, limits.MaxQueryLength),
+                     (MaxPassage, MaxPassageLength, limits.MaxPassageLength),
                  })
         {
             if (asked is not null && asked != has)

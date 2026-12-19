@@ -12,6 +12,7 @@ namespace Docent;
 /// <param name="CreatedAt">When it was created.</param>
 /// <param name="Records">How many records it holds.</param>
 /// <param name="LaggingRecords">How many of them have a version the index does not have yet.</param>
+/// <param name="Documents">What it holds in documents.</param>
 public sealed record CollectionInfo(
     string Namespace,
     string Name,
@@ -19,16 +20,18 @@ public sealed record CollectionInfo(
     IReadOnlyList<AttributeDefinition> Attributes,
     DateTimeOffset CreatedAt,
     long Records,
-    long LaggingRecords)
+    long LaggingRecords,
+    DocumentCounts Documents)
 {
-    internal static CollectionInfo From(CollectionRow row) => new(row.Namespace, row.Name, row.Description, row.Attributes, row.CreatedAt, row.Records, row.Lagging);
+    internal static CollectionInfo From(CollectionRow row, DocumentCounts? documents) => new(row.Namespace, row.Name, row.Description, row.Attributes, row.CreatedAt, row.Records, row.Lagging, documents ?? DocumentCounts.None);
 
-    /// <summary>Two lines for people: the counts, then the attributes.</summary>
+    /// <summary>A few lines for people: the counts, then the attributes.</summary>
     public override string ToString()
     {
         var name = Namespace == DocentClient.DefaultNamespace ? Name : $"{Name} (namespace {Namespace})";
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"{name} · {Records} {(Records == 1 ? "record" : "records")} · {LaggingRecords} lagging"));
         if (Description is not null) text.Append("\n  ").Append(Description);
+        if (Documents.Documents > 0 || Documents.Folder is not null) text.Append("\n  ").Append(Documents);
         return text.Append("\n  ").Append(Attributes.Count == 0 ? "no attributes" : string.Join(" · ", Attributes)).ToString();
     }
 }

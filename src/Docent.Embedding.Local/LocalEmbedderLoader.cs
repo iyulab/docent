@@ -1,8 +1,10 @@
+using System.Text;
 using Docent.Core;
 using Docent.Embeddings;
 using LMSupply;
 using LMSupply.Embedder;
 using LMSupply.Lifecycle;
+using LMSupply.Text;
 
 namespace Docent.Embedding.Local;
 
@@ -25,7 +27,7 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
             var model = await LocalEmbedder.LoadAsync(file, new EmbedderOptions { DisableAutoDownload = true }, null, ct).ConfigureAwait(false);
 
             // The library's revision covers the tokenizer, pooling and prefixes, but not the weights.
-            if (model.RetrievalVectorSpaceRevision is { } settings) return new LocalModelEmbedder(model, new EmbeddingSpace("local", NameOf(file), model.Dimensions, $"{settings}-{weights}"));
+            if (model.RetrievalVectorSpaceRevision is { } settings) return new LocalModelEmbedder(model, new EmbeddingSpace("local", NameOf(file), model.Dimensions, $"{settings}-{weights}"), await MeterAsync(model, file, ct).ConfigureAwait(false));
             await model.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -35,6 +37,16 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
         }
 
         throw DocentException.Invalid("embedding_model_unusable", $"The connection string item 'Model' names '{path}', but the model there has no revision, so its vectors could not be told from another model's.", "Model");
+    }
+
+    /// <summary>Counts as the model does, with what it puts around a passage; a GGUF file keeps its vocabulary inside, so there a text's bytes stand in, which are never fewer than its tokens.</summary>
+    private static async Task<TokenMeter?> MeterAsync(IEmbeddingModel model, string file, CancellationToken ct)
+    {
+        if (model.GetModelInfo() is not { MaxSequenceLength: > 0 and var limit } info) return null;
+        var prefix = info.PassagePrefix ?? "";
+        if (file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)) return new TokenMeter(limit, false, text => Encoding.UTF8.GetByteCount(prefix) + Encoding.UTF8.GetByteCount(text) + 4);
+        var tokenizer = await TokenizerFactory.CreateAutoAsync(Path.GetDirectoryName(file)!, int.MaxValue, ct).ConfigureAwait(false);
+        return new TokenMeter(limit, true, text => tokenizer.Encode(prefix + text, true).Length);
     }
 
     private static string? Find(string path)
@@ -62,9 +74,11 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
 }
 
 /// <summary>A model that runs in this process.</summary>
-internal sealed class LocalModelEmbedder(IEmbeddingModel model, EmbeddingSpace space) : IEmbedder
+internal sealed class LocalModelEmbedder(IEmbeddingModel model, EmbeddingSpace space, TokenMeter? tokens) : IEmbedder
 {
     public EmbeddingSpace Space { get; } = space;
+
+    public TokenMeter? Tokens { get; } = tokens;
 
     public async Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) =>
         await Guard<float[][]>(async () => [.. await model.EmbedPassageAsync(texts, ct).ConfigureAwait(false)]).ConfigureAwait(false);

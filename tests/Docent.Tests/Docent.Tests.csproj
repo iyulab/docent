@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Docent\Docent.csproj" />
+    <ProjectReference Include="..\..\src\Docent.Files\Docent.Files.csproj" />
     <Compile Include="..\..\samples\Docent.Quickstart\MockEmbeddingServer.cs" Link="MockEmbeddingServer.cs" />
   </ItemGroup>
 

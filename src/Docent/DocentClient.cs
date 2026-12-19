@@ -58,7 +58,8 @@ public sealed class DocentClient : IAsyncDisposable
     public async Task<InstanceDescription> DescribeAsync(CancellationToken cancellationToken = default)
     {
         var rows = await _core.Store.ListCollectionsAsync(null, cancellationToken).ConfigureAwait(false);
-        return new InstanceDescription(_core.Store.Location, _core.Store.Kind, _core.Facts.Format, _core.Facts.Space, [.. rows.Select(CollectionInfo.From)]);
+        var documents = await _core.Store.Documents.CountAsync(null, cancellationToken).ConfigureAwait(false);
+        return new InstanceDescription(_core.Store.Location, _core.Store.Kind, _core.Facts.Format, _core.Facts.Space, [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))]);
     }
 
     /// <summary>How far the search index has followed the stored records, over the whole instance.</summary>
@@ -113,10 +114,14 @@ public sealed class DocentCollections
     }
 
     /// <summary>Lists the namespace's collections by name.</summary>
-    public async Task<IReadOnlyList<CollectionInfo>> ListAsync(CancellationToken cancellationToken = default) =>
-        [.. (await _core.Store.ListCollectionsAsync(Namespace, cancellationToken).ConfigureAwait(false)).Select(CollectionInfo.From)];
+    public async Task<IReadOnlyList<CollectionInfo>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var rows = await _core.Store.ListCollectionsAsync(Namespace, cancellationToken).ConfigureAwait(false);
+        var documents = await _core.Store.Documents.CountAsync(null, cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))];
+    }
 
-    /// <summary>Deletes a collection and all its records. A collection created later under the same name starts empty.</summary>
+    /// <summary>Deletes a collection with all its records and documents. A collection created later under the same name starts empty.</summary>
     /// <param name="name">The collection's name.</param>
     /// <param name="confirm">The name once more, to show that it is meant.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -133,6 +138,7 @@ public sealed class DocentCollection
 
     internal DocentCollection(RecordCore core, CollectionRow row, bool created)
     {
+        Documents = new DocentDocuments(core.Documents, row);
         _core = core;
         _row = row;
         WasCreated = created;
@@ -149,6 +155,12 @@ public sealed class DocentCollection
 
     /// <summary>Whether the call that returned this collection created it.</summary>
     public bool WasCreated { get; }
+
+    /// <summary>
+    /// The collection's documents: files that are read, cut into passages and found with their place. They share the
+    /// collection's attributes, and live beside its records: neither search finds the other's.
+    /// </summary>
+    public DocentDocuments Documents { get; }
 
     /// <summary>
     /// Stores records and makes them searchable. The batch is stored as a whole or, if any record breaks a rule, not at
@@ -192,6 +204,6 @@ public sealed class DocentCollection
         return _core.SearchAsync(_row, request, cancellationToken);
     }
 
-    /// <summary>How far the search index has followed this collection's records.</summary>
+    /// <summary>How far the search index has followed this collection's records and documents.</summary>
     public Task<SyncStatus> SyncStatusAsync(CancellationToken cancellationToken = default) => _core.SyncStatusAsync(_row, cancellationToken);
 }

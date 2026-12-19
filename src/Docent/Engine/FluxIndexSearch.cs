@@ -157,9 +157,9 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
 
     private static string IdOf(DocumentChunk chunk) => Convert.ToString(chunk.Metadata![PartId], CultureInfo.InvariantCulture)!;
 
-    private static string DocumentId(ItemKey key) => Fingerprint(key.CollectionUid, key.Id);
+    private static string DocumentId(ItemKey key) => Fingerprint(key.Kind == ItemKind.Record ? key.CollectionUid : Scope(key.Kind, key.CollectionUid), key.Id);
 
-    private static string Scope(ItemKind kind, string collectionUid) => "c_" + collectionUid;
+    private static string Scope(ItemKind kind, string collectionUid) => (kind == ItemKind.Record ? "c_" : "d_") + collectionUid;
 
     private static string Condition(string name, string value) => "a_" + Fingerprint(name, value);
 

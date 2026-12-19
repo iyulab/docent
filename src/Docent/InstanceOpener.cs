@@ -47,6 +47,15 @@ internal static class InstanceOpener
 
             if (!facts!.Space.IsSameSpaceAs(embedder.Space)) throw EmbedderFactory.SpaceMismatch(store.Location, facts.Space, embedder.Space.ToString());
             connection.CheckLimits(facts.Limits);
+            if (facts.Format < InstanceFacts.CurrentFormat)
+            {
+                // Earlier formats lack tables, not content: they are added, and the records stay as they are.
+                await using (await store.LockCreationAsync(ct).ConfigureAwait(false))
+                {
+                    facts = facts with { Format = InstanceFacts.CurrentFormat };
+                    await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
+                }
+            }
 
             // The index keeps its vectors under the space's recorded name. The embedder may name the same space otherwise:
             // a local model is called after its folder, and a folder can be renamed.

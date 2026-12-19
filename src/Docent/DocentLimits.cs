@@ -9,6 +9,9 @@ public static class DocentLimits
     /// <summary>Longest record ID, in characters.</summary>
     public const int MaxIdLength = 400;
 
+    /// <summary>Longest document name, in characters.</summary>
+    public const int MaxDocumentNameLength = 2_000;
+
     /// <summary>Most attributes a collection can declare.</summary>
     public const int MaxAttributes = 100;
 
@@ -23,6 +26,12 @@ public static class DocentLimits
 
     /// <summary>Most results of one search, unless the instance was created with <c>Max Results</c>.</summary>
     public const int DefaultMaxResults = 100;
+
+    /// <summary>
+    /// Longest passage a document is cut into, in characters, unless the instance was created with <c>Max Passage Length</c>.
+    /// A model that counts its tokens shortens passages further, to what it takes.
+    /// </summary>
+    public const int DefaultMaxPassageLength = 1_000;
 
     /// <summary>Longest query, in characters, unless the instance was created with <c>Max Query Length</c>.</summary>
     public const int DefaultMaxQueryLength = 4_000;
