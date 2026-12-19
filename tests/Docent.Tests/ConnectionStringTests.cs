@@ -9,7 +9,7 @@ public sealed class ConnectionStringTests
     [InlineData("", "missing_connection_item", "Data Source")]
     [InlineData("Data Source=./x", "missing_connection_item", "Embedding")]
     [InlineData("Data Source=./x;Embedding=magic", "invalid_connection_item", "Embedding")]
-    [InlineData("Data Source=./x;Embedding=deterministic;Dimension=8", "unknown_connection_item", "dimension")]
+    [InlineData("Data Source=./x;Embedding=deterministic;Dimension=8", "unknown_connection_item", "Dimension")]
     [InlineData("Data Source=./x;Embedding=deterministic;Dimensions=many", "invalid_connection_item", "Dimensions")]
     [InlineData("Data Source=./x;Embedding=openai", "missing_connection_item", "Embedding Endpoint")]
     [InlineData("Data Source=./x;Embedding=openai;Embedding Endpoint=nowhere", "invalid_connection_item", "Embedding Endpoint")]
@@ -20,15 +20,15 @@ public sealed class ConnectionStringTests
     [InlineData("Store=postgres;Embedding=deterministic", "missing_connection_item", "Host")]
     [InlineData("Store=postgres;Host=h;Data Source=./x", "invalid_connection_item", "Data Source")]
     [InlineData("Store=postgres;Host=h;Schema=Bad-Name", "invalid_connection_item", "Schema")]
-    [InlineData("Store=postgres;Host=h;Port=seven", "invalid_connection_item", "port")]
-    [InlineData("Store=postgres;Host=h;Colour=red", "unknown_connection_item", "colour")]
+    [InlineData("Store=postgres;Host=h;Port=seven", "invalid_connection_item", "Port")]
+    [InlineData("Store=postgres;Host=h;Colour=red", "unknown_connection_item", "Colour")]
     [InlineData("Endpoint=http://h", "remote_not_available", "Endpoint")]
     public async Task A_wrong_item_is_refused_by_name_when_opening(string connection, string rule, string item)
     {
         var refusal = await Assert.ThrowsAsync<DocentException>(() => DocentClient.OpenAsync(connection));
 
         Assert.Equal(rule, refusal.Rule);
-        Assert.Equal(item, refusal.Subject, ignoreCase: true);
+        Assert.Equal(item, refusal.Subject);
         Assert.False(Directory.Exists("./x"));
     }
 

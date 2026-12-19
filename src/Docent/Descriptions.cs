@@ -27,7 +27,7 @@ public sealed record CollectionInfo(
     public override string ToString()
     {
         var name = Namespace == DocentClient.DefaultNamespace ? Name : $"{Name} (namespace {Namespace})";
-        var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"{name} · {Records} records · {LaggingRecords} lagging"));
+        var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"{name} · {Records} {(Records == 1 ? "record" : "records")} · {LaggingRecords} lagging"));
         if (Description is not null) text.Append("\n  ").Append(Description);
         return text.Append("\n  ").Append(Attributes.Count == 0 ? "no attributes" : string.Join(" · ", Attributes)).ToString();
     }

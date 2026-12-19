@@ -64,9 +64,12 @@ internal sealed class ConnectionInfo
 
         var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var rest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string key in builder.Keys)
+        foreach (string lowered in builder.Keys)
         {
-            var value = Convert.ToString(builder[key], CultureInfo.InvariantCulture) ?? "";
+            // The parser lowers names; messages show them as they were written.
+            var at = connectionString.IndexOf(lowered, StringComparison.OrdinalIgnoreCase);
+            var key = at < 0 ? lowered : connectionString.Substring(at, lowered.Length);
+            var value = Convert.ToString(builder[lowered], CultureInfo.InvariantCulture) ?? "";
             if (Own.Contains(key, StringComparer.OrdinalIgnoreCase)) own[key] = value;
             else rest[key] = value;
         }

@@ -272,7 +272,7 @@ public abstract class RecordContract : IAsyncLifetime
         Assert.Equal(("budget two", 2, false), (hit.Text, hit.Version, hit.IsLagging));
         Assert.Equal(notes.Attributes, seen.Attributes);
         Assert.Equal(writer.EmbeddingSpace, reader.EmbeddingSpace);
-        Assert.Contains("notes · 1 records · 0 lagging", (await reader.DescribeAsync()).ToString());
+        Assert.Contains("notes · 1 record · 0 lagging", (await reader.DescribeAsync()).ToString());
     }
 
     [Fact]

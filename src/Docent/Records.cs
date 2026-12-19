@@ -171,7 +171,7 @@ public sealed record SearchExplanation(
     public override string ToString()
     {
         var line = string.Create(CultureInfo.InvariantCulture,
-            $"ran: {Mode} · no rerank · no relevance floor · {Candidates} candidates → {Accepted} after checking against the store · {LaggingRecords} lagging");
+            $"ran: {Mode} · no rerank · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store · {LaggingRecords} lagging");
         return EmptyReason switch
         {
             EmptyReason.None => line,

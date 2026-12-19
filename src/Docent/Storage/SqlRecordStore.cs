@@ -374,11 +374,11 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
         }
         catch (DbException e) when (dialect.IsRefusal(e))
         {
-            throw new DocentException(DocentErrorKind.InvalidInput, "store_refused", $"The {Kind} store at {Location} refused the operation (code {Code(e)}). Check the connection string's address, credentials and privileges.", "Store", null, e);
+            throw new DocentException(DocentErrorKind.InvalidInput, "store_refused", $"The {Kind} store at {Location} refused the operation (code {Code(e) ?? "unknown"}). Check the connection string's address, credentials and privileges.", "Store", null, e);
         }
         catch (Exception e) when (e is DbException or TimeoutException)
         {
-            throw DocentException.NotAvailable("store_unavailable", $"The {Kind} store at {Location} did not answer{(e is DbException d ? $" (code {Code(d)})" : "")}.", e, "Store");
+            throw DocentException.NotAvailable("store_unavailable", $"The {Kind} store at {Location} did not answer{(e is DbException d && Code(d) is { } code ? $" (code {code})" : "")}.", e, "Store");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -386,7 +386,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : IRecordStore
         }
     }
 
-    private static string Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : "none");
+    private static string? Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : null);
 
     private sealed record StoredAttribute(string Name, string Type, bool Multi);
 }
