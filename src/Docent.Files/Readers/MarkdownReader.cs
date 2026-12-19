@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Docent.Core;
@@ -34,7 +35,7 @@ internal static partial class MarkdownReader
                 foreach (var row in table.OfType<TableRow>()) builder.AddRow(row.OfType<TableCell>().Select(Cell));
                 break;
             case HtmlBlock html:
-                builder.Add(lead + Tags().Replace(html.Lines.ToString(), ""));
+                builder.Add(lead + WordsOf(html.Lines.ToString()));
                 break;
             case LeafBlock { Inline: not null } leaf:
                 builder.Add(lead + Words(leaf.Inline));
@@ -84,6 +85,15 @@ internal static partial class MarkdownReader
         return text.ToString();
     }
 
-    [GeneratedRegex("<!--.*?-->|<[^>]*>", RegexOptions.Singleline)]
-    private static partial Regex Tags();
+    /// <summary>The words of an HTML block. A tag begins with a letter right after «&lt;», so «5 &lt; 7» is none.</summary>
+    private static string WordsOf(string html) => WebUtility.HtmlDecode(Separating().Replace(Inline().Replace(NoWords().Replace(html, ""), ""), " "));
+
+    [GeneratedRegex("<!--.*?(?:-->|$)|<(script|style)\\b.*?(?:</\\1\\s*>|$)|<[!?][^>]*>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex NoWords();
+
+    [GeneratedRegex("</?(?:a|abbr|b|cite|code|del|em|font|i|ins|kbd|mark|q|s|small|span|strong|sub|sup|u|wbr)\\b(?:\"[^\"]*\"|'[^']*'|[^'\">])*>", RegexOptions.IgnoreCase)]
+    private static partial Regex Inline();
+
+    [GeneratedRegex("</?[a-z](?:\"[^\"]*\"|'[^']*'|[^'\">])*>", RegexOptions.IgnoreCase)]
+    private static partial Regex Separating();
 }

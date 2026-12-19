@@ -87,11 +87,61 @@ public sealed class ReaderTests
     }
 
     [Fact]
-    public void A_reader_this_machine_lacks_is_no_fault_of_the_file()
+    public void A_reader_this_machine_lacks_says_so()
     {
-        var reader = FileReaders.With<ReaderTests>("somelib", _ => throw new DllNotFoundException());
-        var refusal = Assert.Throws<DocentException>(() => reader.Read([1]));
-        Assert.Equal((DocentErrorKind.Unavailable, "reader_not_available", "somelib"), (refusal.Kind, refusal.Rule, refusal.Subject));
+        var reader = FileReaders.With<ReaderTests>("somelib", _ => throw new InvalidOperationException(), () => throw new DllNotFoundException());
+
+        Assert.True(reader.IsMissing);
+        Assert.Equal(DocumentReason.Unsupported, reader.Read([1]).Reason);
+        Assert.Contains("somelib", reader.Read([1]).Detail);
+        Assert.All(FileReaders.Known, r => Assert.False(r.IsMissing));
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(50)]
+    [InlineData(70)]
+    [InlineData(90)]
+    public void A_file_cut_short_is_damaged_not_quoted(int percent)
+    {
+        foreach (var name in new[] { "공정/oven-manual.pdf", "공정/mold-check.docx", "인사/travel-cost.doc", "인사/leave-rule.hwpx" })
+        {
+            var whole = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, name));
+            var read = FileReaders.For(name).Read(whole[..(whole.Length * percent / 100)]);
+            Assert.Equal((name, DocumentReason.Damaged, ""), (name, read.Reason, read.Text));
+        }
+    }
+
+    /// <summary>
+    /// The reader of PDF files gives list items without the mark they begin with, puts a space where a line breaks inside
+    /// a word, and cuts some table cells in two. All else is there, in order. What is missing today is pinned down here, so
+    /// that it shows when it changes.
+    /// </summary>
+    [Fact]
+    public void A_list_in_a_pdf_keeps_its_words_but_not_yet_its_marks()
+    {
+        var read = Read(Path.Combine(AppContext.BaseDirectory, "documents", "work-steps.pdf"));
+
+        Assert.Null(read.Reason);
+        var lines = SampleDocuments.Lines("work-steps", marked: true);
+        string[] marks = ["1. ", "2. ", "3) ", "① ", "- ", "※ "];
+        Assert.Equal(Bare(lines.Select(l => marks.FirstOrDefault(m => l.StartsWith(m, StringComparison.Ordinal)) is { } mark ? l[mark.Length..] : l)), Bare([read.Text]));
+
+        static string Bare(IEnumerable<string> lines) => string.Concat(lines.SelectMany(l => l).Where(c => c != '|' && !char.IsWhiteSpace(c)));
+    }
+
+    [Fact]
+    public void Words_in_html_are_kept_and_tags_are_not()
+    {
+        var read = FileReaders.For("a.md").Read(Encoding.UTF8.GetBytes("""
+            <div class="a>b">
+            <p>5 < 7 이고 9 > 8 이며 R&amp;D <b>굵</b>게</p><p>다음</p>
+            <!-- 숨은 말 -->
+            <style>p { color: red }</style>
+            </div>
+            """));
+
+        Assert.Equal("5 < 7 이고 9 > 8 이며 R&D 굵게 다음", string.Join(' ', read.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
     [Fact]

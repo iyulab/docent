@@ -32,7 +32,7 @@ internal static class HangulReader
             return e.Kind == UnhwpErrorKind.Encrypted
                 ? Extraction.Unreadable(DocumentReason.Encrypted, "a password is needed to open it")
                 : e.Kind == UnhwpErrorKind.UnsupportedFormat ? Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this version of Hangul's format")
-                : Extraction.Unreadable(DocumentReason.Damaged, $"it cannot be read as a Hangul document ({e.Kind})");
+                : Extraction.Unreadable(DocumentReason.Damaged, "it cannot be read as a Hangul document");
         }
     }
 

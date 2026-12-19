@@ -235,6 +235,9 @@ def main():
     (GOOD / "parking-notice.txt").write_bytes((HERE / "manuscripts/parking-notice.txt").read_bytes())
     (GOOD / "old-notice.txt").write_bytes((HERE / "manuscripts/old-notice.txt").read_text("utf-8").replace("\n", "\r\n").encode("cp949"))
 
+    # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
+    pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))
+
     raw_pdf(BAD / "line-scan.pdf", [None, None])
     raw_pdf(BAD / "half-scanned.pdf", [b"The pump valve is inspected every Monday.", None, b"Replace the gasket after 2000 hours."])
     raw_pdf(BAD / "contract.pdf", [b"This contract is secret."], password=b"open-sesame")

@@ -8,6 +8,9 @@ namespace Docent.Readers;
 /// <summary>Word documents, new (DOCX) and old (DOC).</summary>
 internal static class WordReader
 {
+    /// <summary>How the container of Word 97 files begins. Word's older formats have none, so what fails within it is a broken file or no Word file.</summary>
+    private static ReadOnlySpan<byte> Compound => [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
     public static Extraction Read(byte[] content)
     {
         try
@@ -27,8 +30,8 @@ internal static class WordReader
         {
             return e.Kind == UndocErrorKind.Encrypted
                 ? Extraction.Unreadable(DocumentReason.Encrypted, "a password is needed to open it")
-                : e.Kind == UndocErrorKind.UnsupportedFormat ? Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this version of Word's format")
-                : Extraction.Unreadable(DocumentReason.Damaged, $"it cannot be read as a Word document ({e.Kind})");
+                : e.Kind == UndocErrorKind.UnsupportedFormat && !content.AsSpan().StartsWith(Compound) ? Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this version of Word's format")
+                : Extraction.Unreadable(DocumentReason.Damaged, "it cannot be read as a Word document");
         }
     }
 

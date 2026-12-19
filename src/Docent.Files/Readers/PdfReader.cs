@@ -13,6 +13,12 @@ internal static class PdfReader
         try
         {
             using var document = UnpdfDocument.ParseBytes(content);
+
+            // The end of a PDF file says where its parts are. When it is gone and parts are lost with it, letters come out
+            // as other letters, often without a trace of it; nothing of that may be quoted.
+            var quality = document.GetExtractionQuality();
+            if (quality.XrefReconstructed && (quality.SkippedObjectCount > 0 || quality.SuppressedTextRuns > 0 || quality.UndecodableContentStreams > 0))
+                return Extraction.Unreadable(DocumentReason.Damaged, "parts of the file are missing, so its letters cannot be told");
             using var json = Json.Parse(document.ToJson(false));
             return Read(json.RootElement);
         }
@@ -21,7 +27,7 @@ internal static class PdfReader
             return e.Kind is UnpdfErrorKind.Encrypted or UnpdfErrorKind.InvalidPassword
                 ? Extraction.Unreadable(DocumentReason.Encrypted, "a password is needed to open it")
                 : e.Kind == UnpdfErrorKind.UnsupportedVersion ? Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this version of PDF")
-                : Extraction.Unreadable(DocumentReason.Damaged, $"it cannot be read as a PDF document ({e.Kind})");
+                : Extraction.Unreadable(DocumentReason.Damaged, "it cannot be read as a PDF document");
         }
     }
 
@@ -29,6 +35,7 @@ internal static class PdfReader
     {
         var builder = new ExtractionBuilder();
         var missing = new List<int>();
+        var undecoded = false;
         foreach (var page in document.Each("pages"))
         {
             var number = (int)page.Number("number");
@@ -50,9 +57,12 @@ internal static class PdfReader
             // A page with pictures and no words is one whose words nobody read; a blank page misses nothing. Neither does
             // a page whose words were read, but not all of them.
             var silent = builder.Count == before && page.Number("image_op_count") > 0;
-            if (silent || page.Number("suppressed_text_runs") > 0 || page.Number("undecodable_content_streams") > 0) missing.Add(number);
+            var lost = page.Number("suppressed_text_runs") > 0 || page.Number("undecodable_content_streams") > 0;
+            if (silent || lost) missing.Add(number);
+            undecoded |= lost;
         }
 
+        if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: the fonts do not say what they stand for");
         return missing.Count == 0
             ? builder.Build()
             : builder.Build(DocumentReason.Partial, $"{(missing.Count == 1 ? "page" : "pages")} {string.Join(", ", missing.Take(20))}{(missing.Count > 20 ? $" and {missing.Count - 20} more" : "")} could not be read, or not wholly");

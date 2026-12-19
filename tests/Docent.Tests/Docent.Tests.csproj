@@ -19,4 +19,8 @@
     <Compile Include="..\..\samples\Docent.Quickstart\MockEmbeddingServer.cs" Link="MockEmbeddingServer.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="documents\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
