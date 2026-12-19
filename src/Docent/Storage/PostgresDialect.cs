@@ -52,8 +52,10 @@ internal sealed class PostgresDialect : SqlDialect
     /// <summary>Makes an empty place for the index.</summary>
     public async Task PrepareIndexAsync(CancellationToken ct)
     {
+        // The extension belongs to the whole database, so instances created side by side take turns: PostgreSQL's
+        // IF NOT EXISTS fails when two sessions create it at once. The statements run as one transaction.
         await using var command = _source.CreateCommand(
-            $"CREATE EXTENSION IF NOT EXISTS vector SCHEMA public; DROP SCHEMA IF EXISTS {IndexSchema} CASCADE; CREATE SCHEMA {IndexSchema}");
+            $"SELECT pg_advisory_xact_lock(hashtextextended('docent:extension', 0)); CREATE EXTENSION IF NOT EXISTS vector SCHEMA public; DROP SCHEMA IF EXISTS {IndexSchema} CASCADE; CREATE SCHEMA {IndexSchema}");
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
