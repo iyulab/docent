@@ -8,7 +8,13 @@ namespace Docent;
 /// <summary>Opens or creates the instance a connection names. This is the one place that picks implementations.</summary>
 internal static class InstanceOpener
 {
-    public static async Task<RecordCore> OpenAsync(ConnectionInfo connection, CancellationToken ct)
+    public static Task<RecordCore> OpenAsync(ConnectionInfo connection, CancellationToken ct) =>
+        OpenAsync(connection, (recorded, location) => EmbedderFactory.CreateAsync(connection, recorded, location, ct), ct);
+
+    /// <param name="connection">What the caller asked for.</param>
+    /// <param name="embedderFor">Gives the embedder, from the space the instance recorded (null when it is new) and the instance's location.</param>
+    /// <param name="ct">Cancels the opening.</param>
+    internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct)
     {
         SqlDialect dialect = connection.IsPostgres ? new PostgresDialect(connection.DriverItems, connection.SchemaName) : new SqliteDialect(connection.Folder!);
         var store = new SqlRecordStore(dialect);
@@ -20,8 +26,7 @@ internal static class InstanceOpener
 
             // Before anything is created, so that a wrong connection string leaves nothing behind.
             var recorded = facts is { State: InstanceFacts.Ready } ? facts.Space : null;
-            embedder = await EmbedderFactory.CreateAsync(connection, recorded, store.Location, ct).ConfigureAwait(false);
-            index = new FluxIndexSearch(dialect, embedder.Space);
+            embedder = await embedderFor(recorded, store.Location).ConfigureAwait(false);
             if (recorded is null)
             {
                 await using (await store.LockCreationAsync(ct).ConfigureAwait(false))
@@ -31,6 +36,7 @@ internal static class InstanceOpener
                     {
                         facts = new InstanceFacts(InstanceFacts.CurrentFormat, InstanceFacts.Creating, embedder.Space, connection.LimitsForCreation());
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
+                        index = new FluxIndexSearch(dialect, facts.Space);
                         await index.ProvisionAsync(ct).ConfigureAwait(false);
                         facts = facts with { State = InstanceFacts.Ready };
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
@@ -41,6 +47,10 @@ internal static class InstanceOpener
 
             if (!facts!.Space.IsSameSpaceAs(embedder.Space)) throw EmbedderFactory.SpaceMismatch(store.Location, facts.Space, embedder.Space.ToString());
             connection.CheckLimits(facts.Limits);
+
+            // The index keeps its vectors under the space's recorded name. The embedder may name the same space otherwise:
+            // a local model is called after its folder, and a folder can be renamed.
+            index = new FluxIndexSearch(dialect, facts.Space);
             await index.OpenAsync(ct).ConfigureAwait(false);
             return new RecordCore(store, index, embedder, facts);
         }

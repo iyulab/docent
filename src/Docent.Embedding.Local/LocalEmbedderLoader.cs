@@ -21,8 +21,11 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
 
         try
         {
+            var weights = await ModelFiles.FingerprintAsync(file, ct).ConfigureAwait(false);
             var model = await LocalEmbedder.LoadAsync(file, new EmbedderOptions { DisableAutoDownload = true }, null, ct).ConfigureAwait(false);
-            if (model.RetrievalVectorSpaceRevision is { } revision) return new LocalModelEmbedder(model, new EmbeddingSpace("local", NameOf(file), model.Dimensions, revision));
+
+            // The library's revision covers the tokenizer, pooling and prefixes, but not the weights.
+            if (model.RetrievalVectorSpaceRevision is { } settings) return new LocalModelEmbedder(model, new EmbeddingSpace("local", NameOf(file), model.Dimensions, $"{settings}-{weights}"));
             await model.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)

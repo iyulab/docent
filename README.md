@@ -79,7 +79,7 @@ and name it in the connection string:
 Data Source=./docent-data-e5; Embedding=local; Model=./models/multilingual-e5-small
 ```
 
-The data folder is a new one because an instance keeps the model it was created with: vectors of two models cannot be compared, so docent refuses to mix them. Nothing but `PrepareAsync` ever downloads anything; on a machine without a network, copy the model folder and the runtime cache (`PrepareAsync` fills both) from one that has it.
+The data folder is a new one because an instance keeps the model it was created with: vectors of two models cannot be compared, so docent refuses to mix them. It knows a local model by its weights, so the model's folder may be moved or renamed. Nothing but `PrepareAsync` ever downloads anything; on a machine without a network, copy the model folder and the runtime cache (`PrepareAsync` fills both) from one that has it.
 
 ## Connection strings
 
