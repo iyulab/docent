@@ -121,6 +121,8 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 
 `FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64; elsewhere, PDF, Word and Hangul files are `unsupported`.
 
+Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a component developed with reference to Hancom's published file format: 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+
 ## Connection strings
 
 | Item | Meaning |
