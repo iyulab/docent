@@ -11,6 +11,15 @@ Document knowledge layer for .NET: put files in, index them, and get answers bac
 - **Search engine** — [FluxIndex](https://github.com/iyulab/FluxIndex), consumed as an SDK.
 - **Two deliveries from one code base** — an in-process SDK and a container image you run on your own infrastructure.
 
+## Building
+
+Requires the .NET SDK pinned in `global.json`.
+
+```sh
+dotnet build Docent.slnx
+dotnet test Docent.slnx
+```
+
 ## License
 
 GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).

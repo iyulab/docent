@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <!-- Every package version in this repository is declared here, once. -->
+  <ItemGroup>
+  </ItemGroup>
+</Project>
