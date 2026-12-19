@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Docent.Embedding.Local</PackageId>
+    <Description>Runs docent's embedding model inside your process, without a server or a network: add it and write Embedding=local in the connection string.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LMSupply.Embedder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Docent\Docent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
