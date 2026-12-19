@@ -115,7 +115,9 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
 | `damaged` | It is not what its name says, or is broken or cut short. |
-| `unreadable_folder` | The operating system did not let docent look at it. |
+| `too_large` | It is larger than docent can read, about 2 GB. |
+| `unreadable_file` | The operating system did not let docent open it. |
+| `unreadable_folder` | The operating system did not let docent look into the folder. What lay in it has this reason too. |
 
 `FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64; elsewhere, PDF, Word and Hangul files are `unsupported`.
 

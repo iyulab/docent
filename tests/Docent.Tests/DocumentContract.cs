@@ -179,6 +179,36 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_that_cannot_be_opened_is_told_from_a_folder_that_cannot()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+        _folder.Write("known.txt", "금형 온도는 175도");
+        await Documents.SyncFolderAsync(_folder.Path);
+        _folder.Write("known.txt", "금형 온도는 이제 180도"); // One that did not change is not opened, so nobody would know.
+        _folder.Write("new.txt", "처음 보는 문서");
+        foreach (var name in new[] { "known.txt", "new.txt" }) File.SetUnixFileMode(_folder.At(name), UnixFileMode.None);
+
+        var closed = await Documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal(["known.txt unreadable_file", "new.txt unreadable_file"], closed.NotCovered.Select(d => $"{d.Name} {d.Reason}"));
+        Assert.Empty((await Documents.SearchAsync("금형 온도")).Passages);
+        foreach (var name in new[] { "known.txt", "new.txt" }) File.SetUnixFileMode(_folder.At(name), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.Equal((0, 2), ((await Documents.SyncFolderAsync(_folder.Path)).NotCovered.Count, (await Documents.ListAsync()).Count(d => d.IsReadable)));
+    }
+
+    [Fact]
+    public async Task A_file_too_large_to_read_is_named_without_reading_it()
+    {
+        _folder.Write("small.txt", "금형 온도는 175도");
+        using (var large = File.Create(_folder.At("large.txt"))) large.SetLength(1L << 31);
+
+        var synced = await Documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal("large.txt too_large", Assert.Single(synced.NotCovered) is var d ? $"{d.Name} {d.Reason}" : "");
+        Assert.Equal((1, 1), (synced.FilesRead, synced.Counts.Searchable));
+    }
+
+    [Fact]
     public async Task A_closed_folder_withholds_what_is_in_it_and_gives_it_back()
     {
         if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;

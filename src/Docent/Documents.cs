@@ -24,7 +24,13 @@ public static class DocumentReason
     /// <summary>The content is not what the name says, or is broken.</summary>
     public const string Damaged = "damaged";
 
-    /// <summary>The operating system did not let docent look at it, so what is there is not known.</summary>
+    /// <summary>The file is larger than docent can read, about 2 GB.</summary>
+    public const string TooLarge = "too_large";
+
+    /// <summary>The operating system did not let docent open the file.</summary>
+    public const string UnreadableFile = "unreadable_file";
+
+    /// <summary>The operating system did not let docent look into the folder, so what is there is not known. What lay in it has this reason too.</summary>
     public const string UnreadableFolder = "unreadable_folder";
 
     /// <summary>Some of its pages could not be read. The others are found.</summary>

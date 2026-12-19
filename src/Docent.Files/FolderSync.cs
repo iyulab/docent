@@ -71,7 +71,7 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
 
         // What lies in a folder that cannot be listed may have changed or be gone, so it is not quoted.
         foreach (var row in known.Values.Where(d => d.FromFolder && scan.IsInClosed(d.Name) && !scan.Closed.ContainsKey(d.Name)))
-            yield return c => WithholdAsync(row, "its folder cannot be listed", c);
+            yield return c => WithholdAsync(row, DocumentReason.UnreadableFolder, "its folder cannot be listed", c);
 
         foreach (var file in scan.Files.Values)
         {
@@ -86,11 +86,11 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
         var seen = new FileFacts(null, file.Size, Trusted(file), reader.Version);
 
         // What was withheld shows its content again only after a look at the file.
-        var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason != DocumentReason.UnreadableFolder
+        var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason is not (DocumentReason.UnreadableFolder or DocumentReason.UnreadableFile)
             && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)); // What another machine has read stays.
         if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return await KeepAsync(row, null, ct).ConfigureAwait(false);
         if (file.Modified is not null && ReferenceEquals(reader, FileReaders.None)) return await StoreAsync(file.Name, seen, reader.Read([]), ct).ConfigureAwait(false);
-        if (file.Size > Array.MaxLength) return await StoreAsync(file.Name, seen, Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read files this large"), ct).ConfigureAwait(false);
+        if (file.Size > Array.MaxLength) return await StoreAsync(file.Name, seen, Extraction.Unreadable(DocumentReason.TooLarge, "docent does not read files larger than 2 GB"), ct).ConfigureAwait(false);
 
         byte[] content;
         try
@@ -109,8 +109,8 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
 
             var why = $"the file cannot be opened: {FolderScan.Why(e)}";
             return row is { Passages: > 0 }
-                ? c => WithholdAsync(row, why, c)
-                : await StoreAsync(file.Name, seen with { Modified = 0 }, Extraction.Unreadable(DocumentReason.UnreadableFolder, why), ct).ConfigureAwait(false);
+                ? c => WithholdAsync(row, DocumentReason.UnreadableFile, why, c)
+                : await StoreAsync(file.Name, seen with { Modified = 0 }, Extraction.Unreadable(DocumentReason.UnreadableFile, why), ct).ConfigureAwait(false);
         }
 
         if (content.Length > 0) _filesRead++;
@@ -162,9 +162,9 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
         if (await core.Store.FindAsync(collection.Uid, row.Name, ct).ConfigureAwait(false) is { } left) await RemoveAsync(left, ct).ConfigureAwait(false);
     }
 
-    private async Task WithholdAsync(DocumentRow row, string why, CancellationToken ct)
+    private async Task WithholdAsync(DocumentRow row, string reason, string why, CancellationToken ct)
     {
-        await core.Store.WithholdAsync(collection.Uid, row.Id, DocumentReason.UnreadableFolder, why, ct).ConfigureAwait(false);
+        await core.Store.WithholdAsync(collection.Uid, row.Id, reason, why, ct).ConfigureAwait(false);
         _outcomes[row.Id] = (row.State == DocumentRow.Withheld ? DocumentOutcome.Unchanged : DocumentOutcome.Changed, null);
     }
 
