@@ -129,15 +129,68 @@ public sealed class ReaderTests
     [InlineData("/Type /ObjStm /N 3 /Filter /FlateDecode", false)]
     [InlineData("/N 3 /Alternate /DeviceRGB /Filter /FlateDecode", true)]
     [InlineData("/Subtype /Image /Filter /FlateDecode", true)]
+    [InlineData("/Subtype /Form /Resources << /ProcSet [/PDF /Text /ImageC] >> /Filter /FlateDecode", false)]
+    [InlineData("/Filter [ /ASCII85Decode /FlateDecode ]", false)]
     public void Only_parts_that_letters_depend_on_must_be_whole(string keys, bool whole)
     {
         using var packed = new MemoryStream();
         using (var deflate = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, true)) deflate.Write("BT (a) Tj ET"u8);
-        byte[] File(byte[] part) => [.. Encoding.ASCII.GetBytes($"1 0 obj\n<< {keys} >>\nstream\n"), .. part, .. "\nendstream\nendobj\n"u8];
+        byte[] File(byte[] bytes) => Around(keys.Contains("85") ? Ascii85(bytes) : bytes);
+        byte[] Around(byte[] part) => [.. Encoding.ASCII.GetBytes($"1 0 obj\n<< {keys} >>\nstream\n"), .. part, .. "\nendstream\nendobj\n"u8];
 
         Assert.True(PdfStreams.AreWhole(File(packed.ToArray())));
         packed.GetBuffer()[packed.Length - 1] ^= 0xFF;
         Assert.Equal(whole, PdfStreams.AreWhole(File(packed.ToArray())));
+    }
+
+    private static byte[] Ascii85(byte[] bytes)
+    {
+        var text = new StringBuilder();
+        foreach (var four in bytes.Chunk(4))
+        {
+            var group = four.Concat(new byte[4 - four.Length]).Aggregate(0u, (g, b) => (g << 8) | b);
+            var five = new char[5];
+            for (var i = 4; i >= 0; i--, group /= 85) five[i] = (char)('!' + (group % 85));
+            text.Append(four.Length == 4 && five.All(c => c == '!') ? "z" : new string(five, 0, four.Length + 1));
+        }
+
+        return Encoding.ASCII.GetBytes(text + "~>");
+    }
+
+    [Fact]
+    public void A_pdf_cut_short_has_no_end()
+    {
+        foreach (var file in Directory.GetFiles(SampleDocuments.Readable, "*.pdf", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllBytes(file);
+            Assert.True(PdfStreams.HaveEnd(content), file);
+            Assert.False(PdfStreams.HaveEnd(content[..(content.Length * 9 / 10)]), file);
+        }
+    }
+
+    [Fact]
+    public void Markdown_keeps_lines_that_look_like_targets_of_links()
+    {
+        var read = FileReaders.For("a.md").Read(Encoding.UTF8.GetBytes("""
+            # 안전 규정
+
+            법에 따른다[^1]. 점검은 매월 한다[^2]. [양식][f]을 쓴다.
+
+            [^1]: 산업안전보건법
+            [^2]: 제5조를 본다.
+
+            [담당]: 설비팀
+
+            [//]: # (주석)
+            [f]: https://example.com/form
+
+            ## 다음
+
+            끝
+            """));
+
+        Assert.Equal(["안전 규정", "법에 따른다[^1]. 점검은 매월 한다[^2]. 양식을 쓴다.", "[^1]: 산업안전보건법", "[^2]: 제5조를 본다.", "[담당]: 설비팀", "다음", "끝"],
+            read.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Theory]

@@ -22,6 +22,7 @@ internal static partial class MarkdownReader
         try
         {
             document = Markdown.Parse(text, Pipeline);
+            if (Spoken(document, text) is { } kept) document = Markdown.Parse(kept, Pipeline);
         }
         catch (ArgumentException)
         {
@@ -30,6 +31,26 @@ internal static partial class MarkdownReader
 
         foreach (var block in document) Add(builder, block, "");
         return builder.Build();
+    }
+
+    /// <summary>
+    /// The text with a «\» in front of those lines of the form «[name]: word» that no link of the document needs, or null when
+    /// there are none. Markdown takes them for the targets of links and shows nothing: a footnote of one word, or «[담당]: 설비팀».
+    /// </summary>
+    private static string? Spoken(MarkdownDocument document, string text)
+    {
+        if (document.OfType<LinkReferenceDefinitionGroup>().SelectMany(g => g).OfType<LinkReferenceDefinition>().ToList() is not { Count: > 0 } definitions) return null;
+        var needed = document.Descendants<LinkInline>().Select(l => l.Reference).OfType<LinkReferenceDefinition>().ToHashSet();
+        var kept = new StringBuilder(text);
+        foreach (var definition in definitions.OrderByDescending(d => d.Span.Start))
+        {
+            // «[//]: #» is how comments are written.
+            var isTarget = definition.Url is "#" || (needed.Contains(definition) && definition.Label is not ['^', ..] && definition.Url?.IndexOfAny(['/', '.', '#', ':']) >= 0);
+            var at = definition.Span.Start;
+            if (!isTarget && at >= 0 && at < text.Length && text[at] == '[') kept.Insert(at, '\\');
+        }
+
+        return kept.Length == text.Length ? null : kept.ToString();
     }
 
     private static void Add(ExtractionBuilder builder, Markdig.Syntax.Block block, string lead)
