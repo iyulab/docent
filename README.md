@@ -102,7 +102,7 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 ```
 
 - **Passages are the source's own words.** Nothing is rewritten, and no marks are added. Each passage has the document's name, its page (PDF) or the path of headings above it, and its range of characters in the text docent keeps. `ReadAsync` gives a passage again with those around it, without the file.
-- **PDF and Word have gaps, for now.** A PDF file holds placed letters, not sentences. List items come without the number or bullet they begin with, a word broken over two lines can get a space in the middle, and a table cell can come out as two. Use the original where you have it. Word's automatic numbers are missing too: only what is typed into the text is there.
+- **PDF and Word have gaps, for now.** A PDF file holds placed letters, not sentences. List items come without the number or bullet they begin with, a word broken over two lines can get a space in the middle, and a table cell can come out as two. Use the document the PDF was made from where you have it. From Word files, automatic numbers, equations and symbols of symbol fonts are missing: only what is typed into the text is there.
 - **`SyncFolderAsync` keeps a collection in step with a folder.** Run it whenever the folder may have changed: only new and changed files are read, renamed ones follow, and what is gone from the folder is gone from the collection. The folder itself is only read. A run that was interrupted is finished by the next one.
 - **What could not be read is said, not hidden.** A scan without text, a password, a damaged file or a kind docent does not read is kept by name with its reason, and every search says so: «nothing found» is never the whole answer when something was left out.
 
