@@ -1,4 +1,5 @@
 using System.Text;
+using Docent.Core;
 
 namespace Docent;
 
@@ -39,15 +40,14 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
-            Closed[prefix.Length == 0 ? "/" : prefix] = Why(e);
+            Closed[prefix.Length == 0 ? "/" : Rules.UsableDocumentName(prefix.TrimEnd('/')) + "/"] = Why(e);
             return;
         }
 
         foreach (var entry in entries.OrderBy(e => e.Name, StringComparer.Ordinal))
         {
             if (IsIgnored(entry)) continue;
-            var name = prefix + entry.Name.Normalize(NormalizationForm.FormC);
-            if (Files.ContainsKey(name)) name = prefix + entry.Name;
+            var name = NameOf(prefix, entry.Name);
             try
             {
                 var target = entry.LinkTarget is null ? entry : entry.ResolveLinkTarget(returnFinalTarget: true) ?? entry;
@@ -56,7 +56,7 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
                     // A link may lead back to where it is.
                     var real = RealPath(inner);
                     if (above.Contains(real)) continue;
-                    Walk(new DirectoryInfo(entry.FullName), name + "/", [.. above, real]);
+                    Walk(new DirectoryInfo(entry.FullName), prefix + Composed(entry.Name) + "/", [.. above, real]);
                 }
                 else
                 {
@@ -70,6 +70,18 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
             }
         }
     }
+
+    /// <summary>A name no other file has and every rule allows.</summary>
+    private string NameOf(string prefix, string entry)
+    {
+        var name = Rules.UsableDocumentName(prefix + Composed(entry));
+        if (Files.ContainsKey(name)) name = Rules.UsableDocumentName(prefix + entry);
+        for (var n = 2; Files.ContainsKey(name); n++) name = Rules.UsableDocumentName($"{prefix}{Path.GetFileNameWithoutExtension(entry)} ({n}){Path.GetExtension(entry)}");
+        return name;
+    }
+
+    /// <summary>The name in composed characters: some systems give the same name in two ways. A name that is no valid Unicode stays as it is.</summary>
+    private static string Composed(string name) => Rules.HasLoneSurrogate(name) ? name : name.Normalize(NormalizationForm.FormC);
 
     public static string Why(Exception e) => e switch
     {

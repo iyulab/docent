@@ -86,7 +86,8 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
         var seen = new FileFacts(null, file.Size, Trusted(file), reader.Version);
 
         // What was withheld shows its content again only after a look at the file.
-        var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason != DocumentReason.UnreadableFolder && row.File.Reader == reader.Version;
+        var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason != DocumentReason.UnreadableFolder
+            && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)); // What another machine has read stays.
         if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return await KeepAsync(row, null, ct).ConfigureAwait(false);
         if (file.Modified is not null && ReferenceEquals(reader, FileReaders.None)) return await StoreAsync(file.Name, seen, reader.Read([]), ct).ConfigureAwait(false);
         if (file.Size > Array.MaxLength) return await StoreAsync(file.Name, seen, Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read files this large"), ct).ConfigureAwait(false);
@@ -94,7 +95,8 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
         byte[] content;
         try
         {
-            content = await File.ReadAllBytesAsync(file.Path, ct).ConfigureAwait(false);
+            // Something without a size may be no file at all but a pipe, and opening that waits forever.
+            content = file is { Size: 0, Modified: not null } ? [] : await File.ReadAllBytesAsync(file.Path, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
@@ -111,7 +113,7 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
                 : await StoreAsync(file.Name, seen with { Modified = 0 }, Extraction.Unreadable(DocumentReason.UnreadableFolder, why), ct).ConfigureAwait(false);
         }
 
-        _filesRead++;
+        if (content.Length > 0) _filesRead++;
         seen = seen with { Hash = Convert.ToHexStringLower(SHA256.HashData(content)), Size = content.LongLength };
         if (settled && row!.File.Hash == seen.Hash) return await KeepAsync(row, seen, ct).ConfigureAwait(false);
         if (row is null && gone.Values.FirstOrDefault(d => d.File.Hash == seen.Hash && d.File.Reader == seen.Reader && d.State != DocumentRow.Withheld) is { } before)

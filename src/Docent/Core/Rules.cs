@@ -37,6 +37,25 @@ internal static partial class Rules
             throw DocentException.Invalid("invalid_document_name", $"The document name {Quote(name)} is not usable. Use 1 to {DocentLimits.MaxDocumentNameLength} characters, without control characters and without '/' at the end.", "name");
     }
 
+    /// <summary>
+    /// A file's path as a document name that breaks no rule, so that one oddly named file never stops its folder. What a
+    /// name cannot have shows as «\uFFFD».
+    /// </summary>
+    public static string UsableDocumentName(string path)
+    {
+        var text = new System.Text.StringBuilder(path.Length);
+        foreach (var rune in path.EnumerateRunes()) text.Append(rune.Value < char.MaxValue && char.IsControl((char)rune.Value) ? "\uFFFD" : rune.ToString());
+        var name = text.ToString();
+        if (string.IsNullOrWhiteSpace(name)) return "\uFFFD";
+        if (name.Length <= DocentLimits.MaxDocumentNameLength) return name;
+        var mark = "…" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name)))[..16] + "…";
+        var kept = DocentLimits.MaxDocumentNameLength - mark.Length;
+        var (head, tail) = (kept / 2, name.Length - (kept - kept / 2));
+        if (char.IsLowSurrogate(name[head])) head--;
+        if (char.IsLowSurrogate(name[tail])) tail++;
+        return name[..head] + mark + name[tail..];
+    }
+
     public static void Search(SearchRequest request, InstanceLimits limits)
     {
         if (string.IsNullOrWhiteSpace(request.Query)) throw DocentException.Invalid("empty_query", "The query is empty.", "query");

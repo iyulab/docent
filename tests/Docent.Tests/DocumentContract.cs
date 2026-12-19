@@ -217,6 +217,39 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_oddly_named_file_stops_nothing_and_is_not_passed_over()
+    {
+        if (OperatingSystem.IsWindows()) return; // Windows has no such names.
+        _folder.Write("a.txt", "첫 문서는 사과");
+        _folder.Write("line\nbreak.txt", "둘째 문서는 바나나");
+        _folder.Write("in\tner/b.txt", "셋째 문서는 포도");
+        _folder.Write(" ", "이름이 빈칸");
+        _folder.Write("z.txt", "마지막 문서는 수박");
+        using (var pipe = System.Diagnostics.Process.Start("mkfifo", [_folder.At("pipe.txt")])) await pipe.WaitForExitAsync();
+
+        var synced = await Documents.SyncFolderAsync(_folder.Path).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(["a.txt", "in\uFFFDner/b.txt", "line\uFFFDbreak.txt", "pipe.txt", "z.txt", "\uFFFD"], synced.Changes.Select(c => c.Document.Name));
+        Assert.Equal([("pipe.txt", DocumentReason.Empty), ("\uFFFD", DocumentReason.Unsupported)], synced.NotCovered.Select(d => (d.Name, d.Reason)));
+        Assert.Equal((4, false), (synced.Counts.Searchable, synced.Counts.Folder!.IsUnfinished));
+        Assert.Equal("line\uFFFDbreak.txt", (await Documents.SearchAsync("바나나", 1)).Passages[0].Document.Name);
+        Assert.Equal((6, 0), ((await Documents.SyncFolderAsync(_folder.Path)).Unchanged, (await Documents.SyncFolderAsync(_folder.Path)).FilesRead));
+    }
+
+    [Fact]
+    public async Task Names_too_long_or_alike_stay_apart()
+    {
+        Assert.Equal(DocentLimits.MaxDocumentNameLength, Rules.UsableDocumentName(new string('가', 3000) + ".pdf").Length);
+        Assert.EndsWith(".pdf", Rules.UsableDocumentName(new string('가', 3000) + ".pdf"));
+        Assert.NotEqual(Rules.UsableDocumentName(new string('가', 3000) + "a" + new string('가', 3000)), Rules.UsableDocumentName(new string('가', 3000) + "b" + new string('가', 3000)));
+        if (OperatingSystem.IsWindows()) return;
+        _folder.Write("x\n.txt", "하나");
+        _folder.Write("x\t.txt", "둘");
+
+        Assert.Equal(2, (await Documents.SyncFolderAsync(_folder.Path)).Counts.Searchable);
+    }
+
+    [Fact]
     public async Task Attributes_come_from_a_function_and_filter()
     {
         _folder.Write("hr/a.txt", "휴가 규정");
