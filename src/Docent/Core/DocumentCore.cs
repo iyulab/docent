@@ -9,6 +9,10 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
 
     public IDocumentStore Store => store;
 
+    public InstanceLimits Limits => limits;
+
+    public TokenMeter? Tokens => embedder.Tokens;
+
     /// <summary>Checks a document and cuts it, without storing anything.</summary>
     /// <param name="collection">The collection it goes into.</param>
     /// <param name="name">Its name.</param>

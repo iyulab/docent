@@ -48,7 +48,7 @@ internal sealed class ExtractionBuilder
 
     /// <summary>The extraction; without any text it counts as one that holds none.</summary>
     public Extraction Build(string? reason = null, string? detail = null) => _blocks.Count == 0
-        ? Extraction.Unreadable(reason is null or DocumentReason.Partial ? DocumentReason.NoText : reason, detail ?? "it holds no text; docent does not read text out of pictures")
+        ? Extraction.Unreadable(reason is null or DocumentReason.Partial ? DocumentReason.NoText : reason, (reason is null or DocumentReason.Partial ? null : detail) ?? "it holds no text; docent does not read text out of pictures")
         : new Extraction(_text.ToString(), _blocks, reason, detail);
 
     /// <summary>Replaces what no store can keep: NUL and halves of surrogate pairs.</summary>

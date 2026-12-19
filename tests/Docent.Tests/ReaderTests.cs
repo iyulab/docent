@@ -87,6 +87,14 @@ public sealed class ReaderTests
     }
 
     [Fact]
+    public void A_reader_this_machine_lacks_is_no_fault_of_the_file()
+    {
+        var reader = FileReaders.With<ReaderTests>("somelib", _ => throw new DllNotFoundException());
+        var refusal = Assert.Throws<DocentException>(() => reader.Read([1]));
+        Assert.Equal((DocentErrorKind.Unavailable, "reader_not_available", "somelib"), (refusal.Kind, refusal.Rule, refusal.Subject));
+    }
+
+    [Fact]
     public void Text_is_kept_to_the_character()
     {
         var text = "\uFEFF첫 줄 \r\n\r\n  둘째 줄\t끝\r\n";

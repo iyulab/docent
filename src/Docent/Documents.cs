@@ -198,7 +198,11 @@ public sealed record DocumentSearchExplanation(
 /// <summary>A found passage with its score.</summary>
 /// <param name="Passage">The passage, read from the source of truth.</param>
 /// <param name="Score">The fused rank score: comparable within one result list only.</param>
-public sealed record PassageHit(Passage Passage, double Score);
+public sealed record PassageHit(Passage Passage, double Score)
+{
+    /// <summary>The passage with its place in front.</summary>
+    public override string ToString() => Passage.ToString();
+}
 
 /// <summary>Found passages and an account of how they came about.</summary>
 /// <param name="Hits">Passages with their scores, best first.</param>

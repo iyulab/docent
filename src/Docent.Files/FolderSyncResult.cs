@@ -101,7 +101,7 @@ public sealed record FolderSyncResult(
     {
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"""
             synced {Folder}
-              added {Added} · changed {Changed} · renamed {Renamed} · removed {Removed} · unchanged {Unchanged} — {FilesRead} files read, {PassagesEmbedded} passages embedded
+              added {Added} · changed {Changed} · renamed {Renamed} · removed {Removed} · unchanged {Unchanged} — {FilesRead} {(FilesRead == 1 ? "file" : "files")} read, {PassagesEmbedded} {(PassagesEmbedded == 1 ? "passage" : "passages")} embedded
               {Counts.Searchable} of {Counts.Documents} documents searchable, in {Counts.Passages} passages
             """));
         if (Counts.Lagging > 0) text.Append(CultureInfo.InvariantCulture, $"\n  stored, not searchable yet {Counts.Lagging}{(Problem is null ? "" : $" — {Problem}")}");

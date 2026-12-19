@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Docent.Core;
 
 namespace Docent.Readers;
@@ -32,11 +33,21 @@ internal static class FileReaders
         _ => None,
     };
 
-    private static FileReader With<T>(string library, Func<byte[], Extraction> read)
+    internal static FileReader With<T>(string library, Func<byte[], Extraction> read)
     {
         var version = typeof(T).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
-        return new FileReader($"{library} {version ?? typeof(T).Assembly.GetName().Version?.ToString()}/{Own}", content => content.Length == 0
-            ? Extraction.Unreadable(DocumentReason.Empty, "the file is empty")
-            : read(content));
+        return new FileReader($"{library} {version ?? typeof(T).Assembly.GetName().Version?.ToString()}/{Own}", content =>
+        {
+            if (content.Length == 0) return Extraction.Unreadable(DocumentReason.Empty, "the file is empty");
+            try
+            {
+                return read(content);
+            }
+            catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
+            {
+                // No fault of the file: on another machine it can be read, so it is not recorded as unreadable.
+                throw DocentException.NotAvailable("reader_not_available", $"The library '{library}' that reads this kind of file is not there for {RuntimeInformation.RuntimeIdentifier}. Windows and macOS are covered, and Linux on x64.", e, library);
+            }
+        });
     }
 }

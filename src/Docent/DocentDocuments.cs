@@ -14,6 +14,12 @@ public sealed class DocentDocuments
 
     internal CollectionRow Collection { get; }
 
+    /// <summary>The longest passage documents are cut into, in characters.</summary>
+    public int MaxPassageLength => Core.Limits.MaxPassageLength;
+
+    /// <summary>The longest passage in tokens, which is all the instance's model takes; null when the model does not say.</summary>
+    public int? MaxPassageTokens => Core.Tokens?.Limit;
+
     /// <summary>Finds passages by meaning and by words.</summary>
     /// <param name="query">What to look for.</param>
     /// <param name="top">How many passages to return at most.</param>
