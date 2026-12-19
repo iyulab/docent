@@ -102,6 +102,7 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 ```
 
 - **Passages are the source's own words.** Nothing is rewritten, and no marks are added. Each passage has the document's name, its page (PDF) or the path of headings above it, and its range of characters in the text docent keeps. `ReadAsync` gives a passage again with those around it, without the file.
+- **PDF is the exception, for now.** A PDF file holds placed letters, not sentences. List items come without the number or bullet they begin with, a word broken over two lines can get a space in the middle, and a table cell can come out as two. Use the Word, Hangul or Markdown original where you have it.
 - **`SyncFolderAsync` keeps a collection in step with a folder.** Run it whenever the folder may have changed: only new and changed files are read, renamed ones follow, and what is gone from the folder is gone from the collection. The folder itself is only read. A run that was interrupted is finished by the next one.
 - **What could not be read is said, not hidden.** A scan without text, a password, a damaged file or a kind docent does not read is kept by name with its reason, and every search says so: «nothing found» is never the whole answer when something was left out.
 
@@ -113,10 +114,10 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 | `partial` | Some pages could not be read. The others are found. |
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
-| `damaged` | It is not what its name says, or is broken. |
+| `damaged` | It is not what its name says, or is broken or cut short. |
 | `unreadable_folder` | The operating system did not let docent look at it. |
 
-`FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64.
+`FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64; elsewhere, PDF, Word and Hangul files are `unsupported`.
 
 ## Connection strings
 

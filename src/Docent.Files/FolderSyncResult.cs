@@ -102,11 +102,11 @@ public sealed record FolderSyncResult(
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"""
             synced {Folder}
               added {Added} · changed {Changed} · renamed {Renamed} · removed {Removed} · unchanged {Unchanged} — {FilesRead} {(FilesRead == 1 ? "file" : "files")} read, {PassagesEmbedded} {(PassagesEmbedded == 1 ? "passage" : "passages")} embedded
-              {Counts.Searchable} of {Counts.Documents} documents searchable, in {Counts.Passages} passages
+              {Counts.Searchable} of {Counts.Documents} {(Counts.Documents == 1 ? "document" : "documents")} searchable, in {Counts.Passages} {(Counts.Passages == 1 ? "passage" : "passages")}
             """));
         if (Counts.Lagging > 0) text.Append(CultureInfo.InvariantCulture, $"\n  stored, not searchable yet {Counts.Lagging}{(Problem is null ? "" : $" — {Problem}")}");
         if (NotCovered.Count == 0) return text.ToString();
-        text.Append(CultureInfo.InvariantCulture, $"\n  not readable {NotCovered.Count}");
+        text.Append(CultureInfo.InvariantCulture, $"\n  not readable, or only in part: {NotCovered.Count}");
         foreach (var document in NotCovered.Take(Listed)) text.Append($"\n    {document.Name}  {document.Reason}  {document.Detail}");
         if (NotCovered.Count > Listed) text.Append(CultureInfo.InvariantCulture, $"\n    and {NotCovered.Count - Listed} more");
         return text.ToString();

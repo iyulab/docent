@@ -178,6 +178,7 @@ public sealed record DocumentSearchExplanation(
         {
             EmptyReason.None => "",
             EmptyReason.EmptyCollection => " · empty: the collection has no documents",
+            EmptyReason.NothingIndexed when LaggingDocuments == 0 => " · empty: no document could be read",
             EmptyReason.NothingIndexed => " · empty: no document is searchable yet",
             EmptyReason.NothingMeetsConditions => " · empty: no document meets the conditions",
             _ => " · empty: the index returned no candidates",
@@ -186,7 +187,7 @@ public sealed record DocumentSearchExplanation(
             text.Append(CultureInfo.InvariantCulture, $"\nnot searchable yet: {LaggingDocuments} {(LaggingDocuments == 1 ? "document" : "documents")}");
         if (NotCoveredCount > 0)
         {
-            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name} ({d.Reason})"));
+            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read, or only in part — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name} ({d.Reason})"));
             if (NotCoveredCount > Named) text.Append(CultureInfo.InvariantCulture, $" and {NotCoveredCount - Math.Min(Named, NotCovered.Count)} more");
         }
 
@@ -228,7 +229,7 @@ public sealed record DocumentCounts(long Documents, long Searchable, long Laggin
     public override string ToString()
     {
         var line = string.Create(CultureInfo.InvariantCulture,
-            $"{Documents} {(Documents == 1 ? "document" : "documents")} · {Passages} passages searchable · {Lagging} not searchable yet · {NotCovered} not readable");
+            $"{Documents} {(Documents == 1 ? "document" : "documents")} · {Passages} {(Passages == 1 ? "passage" : "passages")} searchable · {Lagging} not searchable yet · {NotCovered} not readable, or only in part");
         return Folder is null ? line : $"{line} · {Folder}";
     }
 }
