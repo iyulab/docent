@@ -1,0 +1,449 @@
+using System.Text.Json;
+using Docent.Quickstart;
+using Xunit;
+
+namespace Docent.Tests;
+
+public sealed class SqliteRecordContract : RecordContract
+{
+    protected override Store Store { get; } = new SqliteStore();
+}
+
+public sealed class PostgresRecordContract(PostgresServer server) : RecordContract
+{
+    protected override Store Store { get; } = new PostgresStore(server);
+}
+
+/// <summary>What docent promises, through its public API only. Every store runs the same tests.</summary>
+public abstract class RecordContract : IAsyncLifetime
+{
+    protected abstract Store Store { get; }
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public ValueTask DisposeAsync() => Store.DisposeAsync();
+
+    [Theory]
+    [InlineData("""{"kind":"time","start":723,"end":2461}""")]
+    [InlineData("""{"end":2461.50,"kind":"time","start":7.23e2}""")]
+    [InlineData("""{ "kind" : "page", "page" : 7, "note" : "원문" }""")]
+    public async Task Anchors_come_back_exactly_as_sent(string anchor)
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(new DocentRecord("a", "budget review") { Anchor = Anchor.Parse(anchor) });
+
+        Assert.Equal(anchor, (await notes.GetAsync("a"))!.Anchor!.Json);
+        Assert.Equal(anchor, Assert.Single((await notes.SearchAsync("budget")).Hits).Anchor!.Json);
+    }
+
+    [Theory]
+    [InlineData("  spaces and a trailing newline \n")]
+    [InlineData("CRLF\r\nand\ttab, 'quotes' \"too\" and a backslash \\")]
+    [InlineData("한국어와 日本語, emoji 👩‍👩‍👧 and combining e\u0301")]
+    public async Task Texts_and_attributes_come_back_exactly_as_sent(string text)
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(new DocentRecord("a", text) { Attributes = { ["who"] = text } });
+
+        var stored = await notes.GetAsync("a");
+
+        Assert.Equal(text, stored!.Text);
+        Assert.Equal(text, stored.Attributes["who"]);
+        Assert.Equal("a", Assert.Single((await notes.SearchAsync("anything", where: Where("who", text))).Hits).Id);
+    }
+
+    [Fact]
+    public async Task Attribute_values_keep_their_types()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(new DocentRecord("a", "text")
+        {
+            Attributes = { ["who"] = "kim", ["when"] = "2026-04-12T09:00:00+09:00", ["size"] = 1.50, ["open"] = true, ["tags"] = new[] { "x", "y", "x" } },
+        });
+
+        var attributes = (await notes.GetAsync("a"))!.Attributes;
+
+        Assert.Equal("kim", attributes["who"]);
+        Assert.Equal(new DateTimeOffset(2026, 4, 12, 0, 0, 0, TimeSpan.Zero), attributes["when"]);
+        Assert.Equal(1.5m, attributes["size"]);
+        Assert.Equal(true, attributes["open"]);
+        Assert.Equal(new[] { "x", "y" }, attributes["tags"]);
+    }
+
+    [Fact]
+    public async Task Changed_content_raises_the_version_and_identical_content_does_not()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        var record = new DocentRecord("a", "first text") { Attributes = { ["who"] = "kim", ["size"] = 1 }, Anchor = Anchor.Page(1) };
+
+        var results = new List<(long, PutOutcome)>();
+        foreach (var put in new[]
+                 {
+                     record,
+                     record,
+                     new DocentRecord("a", "first text") { Attributes = { ["size"] = 1.0, ["who"] = "kim" }, Anchor = Anchor.Page(1) },
+                     record with { Text = "second text" },
+                     record with { Text = "second text", Anchor = Anchor.Page(2) },
+                     record with { Text = "second text", Anchor = Anchor.Page(2), Attributes = new Dictionary<string, object> { ["who"] = "lee" } },
+                 })
+        {
+            var result = await notes.PutAsync(put);
+            Assert.Equal(IndexState.Current, result.Index);
+            results.Add((result.Version, result.Outcome));
+        }
+
+        Assert.Equal([(1, PutOutcome.Created), (1, PutOutcome.Unchanged), (1, PutOutcome.Unchanged), (2, PutOutcome.Replaced), (3, PutOutcome.Replaced), (4, PutOutcome.Replaced)], results);
+        Assert.Empty((await notes.SearchAsync("text", where: Where("who", "kim"))).Hits);
+        Assert.Equal(4, Assert.Single((await notes.SearchAsync("text", where: Where("who", "lee"))).Hits).Version);
+    }
+
+    [Fact]
+    public async Task Conditions_combine_with_and_over_attributes_and_over_values()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(
+        [
+            new DocentRecord("a", "alpha") { Attributes = { ["who"] = "kim", ["tags"] = new[] { "x", "y" }, ["size"] = 1, ["open"] = true } },
+            new DocentRecord("b", "beta") { Attributes = { ["who"] = "kim", ["tags"] = new[] { "x" }, ["size"] = 2, ["open"] = false } },
+            new DocentRecord("c", "gamma") { Attributes = { ["who"] = "lee", ["tags"] = new[] { "y" } } },
+            new DocentRecord("d", "delta"),
+        ]);
+
+        async Task<string> Ids(Dictionary<string, object> where) => string.Concat((await notes.SearchAsync("alpha", where: where)).Hits.Select(h => h.Id).Order());
+
+        Assert.Equal("ab", await Ids(Where("who", "kim")));
+        Assert.Equal("ac", await Ids(Where("tags", "y")));
+        Assert.Equal("a", await Ids(Where("tags", new[] { "y", "x" })));
+        Assert.Equal("b", await Ids(Where("size", 2.0m)));
+        Assert.Equal("b", await Ids(Where("open", false)));
+        Assert.Equal("b", await Ids(new() { ["who"] = "kim", ["size"] = 2 }));
+        Assert.Equal("", await Ids(new() { ["who"] = "lee", ["size"] = 2 }));
+        Assert.Equal("abcd", await Ids([]));
+    }
+
+    [Fact]
+    public async Task Conditions_reach_a_record_behind_hundreds_of_nearer_ones()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(Enumerable.Range(0, 400).Select(i => new DocentRecord($"n{i}", $"budget review {i}") { Attributes = { ["who"] = "kim" } }));
+        await notes.PutAsync(new DocentRecord("far", "unrelated words") { Attributes = { ["who"] = "lee" } });
+
+        Assert.Equal("far", Assert.Single((await notes.SearchAsync("budget review", top: 1, where: Where("who", "lee"))).Hits).Id);
+        Assert.Equal(100, (await notes.SearchAsync("budget review", top: 100)).Hits.Count);
+    }
+
+    [Fact]
+    public async Task A_batch_with_one_bad_record_stores_nothing()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        var good = new DocentRecord("good", "text");
+        foreach (var (bad, rule) in new (DocentRecord, string)[]
+                 {
+                     (new("b", "text") { Attributes = { ["room"] = "3F" } }, "unknown_attribute"),
+                     (new("b", "text") { Attributes = { ["when"] = "2026-04-12T09:00:00" } }, "date_without_offset"),
+                     (new("b", "text") { Attributes = { ["when"] = new DateTime(2026, 4, 12) } }, "date_without_offset"),
+                     (new("b", "text") { Attributes = { ["size"] = "large" } }, "attribute_type_mismatch"),
+                     (new("b", "text") { Attributes = { ["who"] = new[] { "kim", "lee" } } }, "attribute_not_multi"),
+                     (new("b", "text") { Attributes = { ["tags"] = Array.Empty<string>() } }, "empty_attribute"),
+                     (new("b", " "), "empty_text"),
+                     (new("b", "broken \ud83d pair"), "invalid_text"),
+                     (new("b", new string('x', DocentLimits.DefaultMaxTextLength + 1)), "text_too_long"),
+                     (new("../b", "text"), "invalid_record_id"),
+                     (new("good", "other text"), "duplicate_id"),
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(() => notes.PutAsync([good, bad]));
+            Assert.Equal((rule, DocentErrorKind.InvalidInput, 1), (refusal.Rule, refusal.Kind, refusal.Index!.Value));
+        }
+
+        Assert.Null(await notes.GetAsync("good"));
+        Assert.Equal(EmptyReason.EmptyCollection, (await notes.SearchAsync("text")).Explanation.EmptyReason);
+    }
+
+    [Fact]
+    public async Task Searches_are_refused_by_rule_rather_than_bent()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+
+        async Task<string> Rule(SearchRequest request) => (await Assert.ThrowsAsync<DocentException>(() => notes.SearchAsync(request))).Rule;
+
+        Assert.Equal("empty_query", await Rule(new(" ")));
+        Assert.Equal("invalid_top", await Rule(new("q") { Top = 0 }));
+        Assert.Equal("invalid_top", await Rule(new("q") { Top = DocentLimits.DefaultMaxResults + 1 }));
+        Assert.Equal("query_too_long", await Rule(new(new string('q', DocentLimits.DefaultMaxQueryLength + 1))));
+        Assert.Equal("unknown_attribute", await Rule(new("q") { Where = Where("room", 1) }));
+        Assert.Equal("date_without_offset", await Rule(new("q") { Where = Where("when", "2026-04-12") }));
+    }
+
+    [Fact]
+    public async Task Namespaces_do_not_see_each_other()
+    {
+        await using var docent = await Store.OpenAsync();
+        var one = await Notes(docent.Namespace("t1"));
+        var two = await Notes(docent.Namespace("t2"));
+        await one.PutAsync(new DocentRecord("a", "budget of one"));
+        await two.PutAsync(new DocentRecord("a", "budget of two"));
+
+        Assert.Equal("budget of one", Assert.Single((await one.SearchAsync("budget")).Hits).Text);
+        Assert.Equal("budget of two", Assert.Single((await two.SearchAsync("budget")).Hits).Text);
+        await docent.Namespace("t1").DeleteAsync("notes", "notes");
+        Assert.Empty(await docent.Namespace("t1").ListAsync());
+        Assert.Equal("budget of two", Assert.Single((await two.SearchAsync("budget")).Hits).Text);
+    }
+
+    [Fact]
+    public async Task A_deleted_collection_does_not_come_back()
+    {
+        await using var docent = await Store.OpenAsync();
+        var old = await Notes(docent);
+        await old.PutAsync(new DocentRecord("a", "budget"));
+
+        foreach (var confirm in new[] { null, "", "Notes" })
+            Assert.Equal("confirmation_required", (await Assert.ThrowsAsync<DocentException>(() => docent.Collections.DeleteAsync("notes", confirm))).Rule);
+        await docent.Collections.DeleteAsync("notes", "notes");
+        var fresh = await Notes(docent);
+
+        Assert.True(fresh.WasCreated);
+        Assert.Empty((await fresh.SearchAsync("budget")).Hits);
+        Assert.Null(await fresh.GetAsync("a"));
+        foreach (var use in new Func<Task>[] { () => old.PutAsync(new DocentRecord("b", "x")), () => old.SearchAsync("budget"), () => old.GetAsync("a"), () => old.DeleteAsync("a"), () => old.SyncStatusAsync() })
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(use);
+            Assert.Equal((DocentErrorKind.NotFound, "collection_not_found"), (refusal.Kind, refusal.Rule));
+        }
+
+        Assert.DoesNotContain("budget", await Store.DumpAsync().ContinueWith(d => Store is PostgresStore ? d.Result : ""));
+        Assert.True((await docent.SyncStatusAsync()).IsInSync);
+    }
+
+    [Fact]
+    public async Task A_deleted_record_is_gone_and_its_ID_can_be_used_again()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync([new DocentRecord("a", "budget one"), new DocentRecord("b", "budget two")]);
+
+        Assert.True(await notes.DeleteAsync("a"));
+        Assert.False(await notes.DeleteAsync("a"));
+
+        Assert.Null(await notes.GetAsync("a"));
+        Assert.Equal("b", Assert.Single((await notes.SearchAsync("budget")).Hits).Id);
+        var again = await notes.PutAsync(new DocentRecord("a", "lunch menu"));
+        Assert.Equal((1, PutOutcome.Created, IndexState.Current), (again.Version, again.Outcome, again.Index));
+        Assert.Equal("lunch menu", (await notes.SearchAsync("lunch", top: 1)).Hits[0].Text);
+    }
+
+    [Fact]
+    public async Task Declaring_again_is_harmless_and_declaring_differently_is_a_conflict()
+    {
+        await using var docent = await Store.OpenAsync();
+        var first = await docent.Collections.EnsureAsync("c", c => c.Description("one").Attribute("x", AttributeType.String).Attribute("y", AttributeType.Bool));
+        var second = await docent.Collections.EnsureAsync("c", c => c.Description("two").Attribute("y", AttributeType.Bool).Attribute("x", AttributeType.String));
+
+        Assert.True(first.WasCreated);
+        Assert.False(second.WasCreated);
+        Assert.Equal("two", Assert.Single(await docent.Collections.ListAsync()).Description);
+        var refusal = await Assert.ThrowsAsync<DocentException>(() => docent.Collections.EnsureAsync("c", c => c.Description("three").Attribute("x", AttributeType.String, multi: true)));
+        Assert.Equal((DocentErrorKind.Conflict, "collection_declared_differently"), (refusal.Kind, refusal.Rule));
+        Assert.Equal("two", Assert.Single(await docent.Collections.ListAsync()).Description);
+    }
+
+    [Fact]
+    public async Task Another_client_sees_collections_space_and_records_from_the_connection_string_alone()
+    {
+        await using var writer = await Store.OpenAsync();
+        var notes = await Notes(writer);
+        await notes.PutAsync(new DocentRecord("a", "budget one"));
+        await using var reader = await Store.OpenAsync();
+        var seen = await reader.Collections.GetAsync("notes");
+        Assert.Equal("budget one", Assert.Single((await seen.SearchAsync("budget")).Hits).Text);
+
+        await notes.PutAsync(new DocentRecord("a", "budget two"));
+
+        var hit = Assert.Single((await seen.SearchAsync("budget")).Hits);
+        Assert.Equal(("budget two", 2, false), (hit.Text, hit.Version, hit.IsLagging));
+        Assert.Equal(notes.Attributes, seen.Attributes);
+        Assert.Equal(writer.EmbeddingSpace, reader.EmbeddingSpace);
+        Assert.Contains("notes · 1 records · 0 lagging", (await reader.DescribeAsync()).ToString());
+    }
+
+    [Fact]
+    public async Task Writers_of_the_same_record_converge()
+    {
+        await using var one = await Store.OpenAsync();
+        await using var two = await Store.OpenAsync();
+        await Notes(one);
+        var handles = new[] { await one.Collections.GetAsync("notes"), await two.Collections.GetAsync("notes") };
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(w => Task.Run(async () =>
+        {
+            for (var i = 0; i < 10; i++) await handles[w % 2].PutAsync([new DocentRecord("a", $"writer {w} text {i}"), new DocentRecord($"own-{w}", $"own {i}")]);
+        })));
+
+        var stored = (await handles[0].GetAsync("a"))!;
+        Assert.Equal((80, IndexState.Current), (stored.Version, stored.Index));
+        Assert.True((await one.SyncStatusAsync()).IsInSync);
+
+        // The index must hold the last text, not merely claim to: its own words find it first.
+        var hit = (await handles[1].SearchAsync(stored.Text, top: 1)).Hits[0];
+        Assert.Equal(stored.Text, hit.Text);
+    }
+
+    [Fact]
+    public async Task Records_put_and_deleted_at_the_same_time_leave_nothing_half_done()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(w => Task.Run(async () =>
+        {
+            for (var i = 0; i < 10; i++)
+                if (w % 2 == 0) await notes.PutAsync(new DocentRecord("a", $"budget {w} {i}"));
+                else await notes.DeleteAsync("a");
+        })));
+        await notes.PutAsync(new DocentRecord("a", "final words"));
+
+        Assert.True((await docent.SyncStatusAsync()).IsInSync);
+        Assert.Equal("final words", Assert.Single((await notes.SearchAsync("final words")).Hits).Text);
+    }
+
+    [Fact]
+    public async Task Clients_that_create_the_same_instance_at_once_get_one_instance()
+    {
+        var clients = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() => Store.OpenAsync())));
+
+        var created = await Task.WhenAll(clients.Select(c => Notes(c)));
+
+        Assert.Single(created, c => c.WasCreated);
+        foreach (var client in clients) await client.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_refused_text_is_stored_and_catches_up_without_a_new_version()
+    {
+        await using var server = MockEmbeddingServer.Start();
+        await using var docent = await Store.OpenAsync(Remote(server));
+        var notes = await Notes(docent);
+        await notes.PutAsync([new DocentRecord("old", "budget review") { Attributes = { ["who"] = "kim" } }, new DocentRecord("other", "lunch")]);
+        server.Refuse = "poison";
+        var edited = new DocentRecord("old", "budget poison") { Attributes = { ["who"] = "lee" } };
+        var fresh = new DocentRecord("new", "fresh poison");
+
+        var behind = await notes.PutAsync([edited, fresh, new DocentRecord("fine", "fine text")]);
+
+        Assert.Equal([(2, IndexState.Lagging), (1, IndexState.NotIndexed), (1, IndexState.Current)], behind.Select(p => (p.Version, p.Index)));
+        Assert.Equal(2, (await notes.SyncStatusAsync()).LaggingRecords);
+        var hit = (await notes.SearchAsync("budget", top: 1)).Hits[0];
+        Assert.Equal(("old", "budget poison", true), (hit.Id, hit.Text, hit.IsLagging));
+
+        // Conditions are judged on what is stored, even before the index knows about it.
+        Assert.Equal("old", Assert.Single((await notes.SearchAsync("budget", where: Where("who", "lee"))).Hits).Id);
+        Assert.Empty((await notes.SearchAsync("budget", where: Where("who", "kim"))).Hits);
+
+        server.Refuse = null;
+        var caughtUp = await notes.PutAsync([edited, fresh]);
+        Assert.Equal([(2, PutOutcome.Unchanged, IndexState.Current), (1, PutOutcome.Unchanged, IndexState.Current)], caughtUp.Select(p => (p.Version, p.Outcome, p.Index)));
+        Assert.True((await notes.SyncStatusAsync()).IsInSync);
+        Assert.Equal("new", (await notes.SearchAsync("fresh poison", top: 1)).Hits[0].Id);
+    }
+
+    [Fact]
+    public async Task Reconciling_finishes_what_was_left_behind()
+    {
+        await using var server = MockEmbeddingServer.Start(refuse: "poison");
+        await using var docent = await Store.OpenAsync(Remote(server));
+        var notes = await Notes(docent);
+        await notes.PutAsync([new DocentRecord("a", "poison one"), new DocentRecord("b", "poison two")]);
+
+        var stuck = await docent.ReconcileAsync();
+        server.Refuse = null;
+        var done = await docent.ReconcileAsync();
+
+        Assert.Equal(2, stuck.Status.LaggingRecords);
+        Assert.Contains("refused", stuck.Problem);
+        Assert.True(done.Status.IsInSync);
+        Assert.Null(done.Problem);
+        Assert.Equal(2, (await notes.SearchAsync("poison")).Hits.Count);
+    }
+
+    [Fact]
+    public async Task With_the_embedding_server_down_records_are_kept_and_searches_are_unavailable()
+    {
+        const string key = "sk-test-0123456789-secret";
+        var server = MockEmbeddingServer.Start();
+        await using var docent = await Store.OpenAsync($"{Remote(server)};Embedding Key={key}");
+        var notes = await Notes(docent);
+        await notes.PutAsync(new DocentRecord("a", "budget"));
+        Assert.Equal($"Bearer {key}", server.LastAuthorization);
+        await server.DisposeAsync();
+
+        var put = await notes.PutAsync(Enumerable.Range(0, 100).Select(i => new DocentRecord($"d{i}", $"budget {i}")));
+        var refusal = await Assert.ThrowsAsync<DocentException>(() => notes.SearchAsync("budget"));
+
+        Assert.All(put, p => Assert.Equal((IndexState.NotIndexed, true), (p.Index, p.IsRetryable)));
+        Assert.Equal((DocentErrorKind.Unavailable, "embedding_unavailable", true), (refusal.Kind, refusal.Rule, refusal.IsRetryable));
+        Assert.Equal("budget 7", (await notes.GetAsync("d7"))!.Text);
+        foreach (var text in new[] { refusal.ToString(), put[0].ToString(), (await docent.DescribeAsync()).ToString(), await Store.DumpAsync() }) Assert.DoesNotContain(key, text);
+    }
+
+    [Fact]
+    public async Task An_instance_refuses_another_embedding_space()
+    {
+        await using (var docent = await Store.OpenAsync()) await Notes(docent);
+
+        foreach (var other in new[] { "Embedding=deterministic;Dimensions=128", "Embedding=openai;Embedding Endpoint=http://localhost:1/v1;Model=other;Dimensions=256" })
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync(other));
+            Assert.Equal((DocentErrorKind.Conflict, "embedding_space_mismatch"), (refusal.Kind, refusal.Rule));
+            Assert.Contains("deterministic char-ngrams · 256 dims", refusal.Message);
+        }
+
+        Assert.Equal("missing_connection_item", (await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync(""))).Rule);
+    }
+
+    [Fact]
+    public async Task Limits_are_set_at_creation_and_kept_by_the_instance()
+    {
+        await using (var docent = await Store.OpenAsync("Embedding=deterministic;Max Text Length=10;Max Batch Size=2")) await Notes(docent);
+
+        await using var again = await Store.OpenAsync();
+        var notes = await again.Collections.GetAsync("notes");
+        Assert.Equal("text_too_long", (await Assert.ThrowsAsync<DocentException>(() => notes.PutAsync(new DocentRecord("a", "eleven char")))).Rule);
+        Assert.Equal("batch_too_large", (await Assert.ThrowsAsync<DocentException>(() => notes.PutAsync([new("a", "a"), new("b", "b"), new("c", "c")]))).Rule);
+        Assert.Equal("instance_limit_mismatch", (await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync("Embedding=deterministic;Max Text Length=20"))).Rule);
+    }
+
+    [Fact]
+    public async Task Attributes_may_come_as_JSON()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        var attributes = JsonSerializer.Deserialize<Dictionary<string, object>>("""{"who":"kim","size":3,"open":true,"tags":["x"],"when":"2026-04-12T00:00:00Z"}""")!;
+
+        await notes.PutAsync(new DocentRecord("a", "text") { Attributes = attributes });
+
+        Assert.Equal("a", Assert.Single((await notes.SearchAsync("text", where: attributes)).Hits).Id);
+    }
+
+    private static Task<DocentCollection> Notes(DocentClient docent) => Notes(docent.Collections);
+
+    private static Task<DocentCollection> Notes(DocentCollections collections) => collections.EnsureAsync("notes", c => c
+        .Attribute("who", AttributeType.String)
+        .Attribute("when", AttributeType.Date)
+        .Attribute("size", AttributeType.Number)
+        .Attribute("open", AttributeType.Bool)
+        .Attribute("tags", AttributeType.String, multi: true));
+
+    private static Dictionary<string, object> Where(string name, object value) => new() { [name] = value };
+
+    private static string Remote(MockEmbeddingServer server) =>
+        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockEmbeddingServer.Model};Dimensions={MockEmbeddingServer.Dimensions}";
+}

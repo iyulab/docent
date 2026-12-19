@@ -1,5 +1,12 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Docent.Quickstart/Docent.Quickstart.csproj" />
+  </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Docent.Embedding.Local/Docent.Embedding.Local.csproj" />
     <Project Path="src/Docent/Docent.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Docent.Tests/Docent.Tests.csproj" />
   </Folder>
 </Solution>

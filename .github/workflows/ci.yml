@@ -34,7 +34,7 @@ jobs:
         with:
           # The repository is still small; raise this floor as it grows so that a scan that
           # resolved the wrong root cannot pass by reading nothing.
-          min-files: '5'
+          min-files: '40'
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -48,7 +48,7 @@ jobs:
         run: dotnet build Docent.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test Docent.slnx --configuration Release --no-build
+        run: dotnet test --solution Docent.slnx --configuration Release --no-build
 
       # The package must be producible on every commit, long before anything is published.
       - name: Pack
