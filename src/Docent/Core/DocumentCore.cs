@@ -61,7 +61,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
 
     public async Task<bool> DeleteByNameAsync(CollectionRow collection, string name, CancellationToken ct)
     {
-        Rules.DocumentName(name);
+        Rules.ListedName(name);
         return await store.FindAsync(collection.Uid, name, ct).ConfigureAwait(false) is { } row && await DeleteAsync(collection, row.Id, ct).ConfigureAwait(false);
     }
 
@@ -125,7 +125,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
 
     public async Task<StoredDocument?> GetAsync(CollectionRow collection, string name, CancellationToken ct)
     {
-        Rules.DocumentName(name.EndsWith('/') ? name[..^1] : name); // A folder that cannot be listed is listed by name, with '/'.
+        Rules.ListedName(name);
         if (await store.FindAsync(collection.Uid, name, ct).ConfigureAwait(false) is not { } found || await store.ReadTextAsync(collection.Uid, found.Id, ct).ConfigureAwait(false) is not var (row, text)) return null;
         var document = Present(collection, row);
         if (row.State != DocumentRow.Readable) return new StoredDocument(document, "", []);

@@ -31,6 +31,9 @@ internal static partial class Rules
             throw DocentException.Invalid("invalid_record_id", $"{At(index)}The record ID {Quote(id)} is not usable. Use 1 to {DocentLimits.MaxIdLength} characters, without control characters, without spaces at either end and without '.' or '..' as a path segment.", "id", index);
     }
 
+    /// <summary>The name of a document, or of a folder that could not be looked into: such a one is listed as «name/».</summary>
+    public static void ListedName(string name) => DocumentName(name is [.. var folder, '/'] ? folder : name);
+
     public static void DocumentName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > DocentLimits.MaxDocumentNameLength || name[^1] == '/' || HasForbidden(name))
