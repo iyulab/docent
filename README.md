@@ -136,6 +136,10 @@ The tests run the same suite on SQLite and on PostgreSQL, and need Docker for th
 
 The search engine is [FluxIndex](https://github.com/iyulab/FluxIndex); local models run on [LMSupply](https://github.com/iyulab/lm-supply).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). A pull request needs its author's signature on the [contributor license agreement](CLA.md), which is one file in the pull request itself.
+
 ## License
 
 GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
