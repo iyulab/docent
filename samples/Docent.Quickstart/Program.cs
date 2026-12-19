@@ -6,6 +6,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var options = Options.Parse(args);
 var app = new Scenarios(options);
+var files = new FileScenarios(options);
 try
 {
     switch (options.Command)
@@ -21,6 +22,16 @@ try
         case "rewriter": await app.Rewriter(); break;
         case "misconfigured": await app.Misconfigured(); break;
         case "openai": await app.OpenAi(); break;
+        case "files-find": await files.Find(); break;
+        case "files-reread": await files.Reread(); break;
+        case "files-sync": await files.Sync(); break;
+        case "files-unreadable": await files.Unreadable(); break;
+        case "files-attributes": await files.Attributes(); break;
+        case "files-interrupt": await files.Interrupt(); break;
+        case "files-long": await files.Long(); break;
+        case "files-engine-fault": await files.EngineFault(); break;
+        case "files-loader": await files.Loader(); break;
+        case "files-reader": await files.Reader(); break;
         case "describe": await app.Describe(); break;
         case "all":
             await app.PutFind();
@@ -31,6 +42,14 @@ try
             await app.TwoProcesses();
             await app.Misconfigured();
             await app.OpenAi();
+            await files.Find();
+            await files.Reread();
+            await files.Sync();
+            await files.Unreadable();
+            await files.Attributes();
+            await files.Interrupt();
+            await files.Long();
+            await files.EngineFault();
             break;
         case "prepare-model":
             Console.WriteLine($"Downloading {Options.ModelRepository} to {options.ModelFolder} (about 500 MB)…");

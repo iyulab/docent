@@ -20,6 +20,15 @@ internal sealed class Options
           misconfigured     wrong connection strings stop at opening, by name
           openai            the same program with an OpenAI-compatible embedding server, and with that server down
 
+          files-find        a folder of PDF, Word, Hangul, Markdown and text files; a question for each
+          files-reread      read a found passage again with its neighbours, even when the folder is gone
+          files-sync        only what changed is read; what was edited, renamed or deleted is followed
+          files-unreadable  files that cannot be read have a reason, and every search says so
+          files-attributes  a function gives documents their attributes; a wrong one changes nothing
+          files-interrupt   killed half-way, run twice at once, read while writing: the result is the same
+          files-long        hundreds of pages, cut to what the model takes
+          files-engine-fault  the embedding server is down: files are kept, and not read again later
+
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals
           prepare-model     download the local model (once); without it the sample uses vectors that know no meaning
@@ -28,6 +37,9 @@ internal sealed class Options
         Without --connection the sample keeps a SQLite instance beside its binaries. For PostgreSQL (with pgvector):
           --connection "Store=postgres; Host=localhost; Database=postgres; Username=postgres; Password=…; Embedding=deterministic"
         """;
+
+    /// <summary>Where files are kept that the sample had to download.</summary>
+    public static string Downloads { get; } = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(FindModelFolder()))!, "models", "samples");
 
     public required string Command { get; init; }
 
@@ -42,6 +54,8 @@ internal sealed class Options
     public bool Step { get; init; }
 
     public string Name { get; init; } = "A";
+
+    public string? Folder { get; init; }
 
     public static Options Parse(string[] args)
     {
@@ -68,6 +82,7 @@ internal sealed class Options
             Refuse = Value("--refuse"),
             Step = args.Contains("--step"),
             Name = Value("--name") ?? "A",
+            Folder = Value("--folder"),
         };
     }
 

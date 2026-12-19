@@ -21,6 +21,13 @@ internal static class Output
         Show(result.Explanation);
     }
 
+    public static void Show(DocumentSearchResult result)
+    {
+        foreach (var passage in result.Passages) Show(passage);
+        if (result.Passages.Count == 0) Show("(no passages)");
+        Show(result.Explanation);
+    }
+
     public static void Check(string expectation, bool holds)
     {
         _checks++;

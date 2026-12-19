@@ -16,6 +16,7 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
 
     private readonly HttpListener _listener = new();
     private readonly Task _loop;
+    private int _requests;
 
     private MockEmbeddingServer(int port, string? refuse)
     {
@@ -34,8 +35,11 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
     /// <summary>When set, every request is answered with this status, as a server in trouble does.</summary>
     public int? Trouble { get; set; }
 
+    /// <summary>How long every answer takes.</summary>
+    public TimeSpan Delay { get; set; }
+
     /// <summary>How many requests have arrived.</summary>
-    public int Requests { get; private set; }
+    public int Requests => _requests;
 
     /// <summary>The last Authorization header seen, to show that the key travels only to the server.</summary>
     public string? LastAuthorization { get; private set; }
@@ -72,24 +76,30 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
                 return;
             }
 
-            try
-            {
-                await AnswerAsync(context);
-            }
-            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or IOException)
-            {
-                // The caller went away.
-            }
+            _ = AnswerAsync(context);
         }
     }
 
     private async Task AnswerAsync(HttpListenerContext context)
     {
-        Requests++;
+        try
+        {
+            await AnswerOneAsync(context);
+        }
+        catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or IOException)
+        {
+            // The caller went away.
+        }
+    }
+
+    private async Task AnswerOneAsync(HttpListenerContext context)
+    {
+        Interlocked.Increment(ref _requests);
         LastAuthorization = context.Request.Headers["Authorization"];
         using var request = await JsonDocument.ParseAsync(context.Request.InputStream);
         var input = request.RootElement.GetProperty("input");
         string[] texts = input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray().Select(t => t.GetString()!)] : [input.GetString()!];
+        if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
         object answer;
         if (Trouble is { } status)
         {

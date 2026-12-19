@@ -41,6 +41,13 @@ internal sealed class ChildProcess : IDisposable
         return _seen.ToString();
     }
 
+    /// <summary>Ends the process the hard way, as a power cut would.</summary>
+    public async Task Kill()
+    {
+        _process.Kill();
+        await _process.WaitForExitAsync();
+    }
+
     public void Dispose()
     {
         if (!_process.HasExited) _process.Kill();

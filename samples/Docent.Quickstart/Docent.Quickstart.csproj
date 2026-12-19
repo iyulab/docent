@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Docent\Docent.csproj" />
     <ProjectReference Include="..\..\src\Docent.Embedding.Local\Docent.Embedding.Local.csproj" />
+    <ProjectReference Include="..\..\src\Docent.Files\Docent.Files.csproj" />
   </ItemGroup>
 
 </Project>

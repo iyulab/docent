@@ -392,7 +392,7 @@ internal sealed class Scenarios(Options options)
         return await Meetings(collections);
     }
 
-    private static string RemoteEmbedding(MockEmbeddingServer server) =>
+    internal static string RemoteEmbedding(MockEmbeddingServer server) =>
         $"Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockEmbeddingServer.Model}; Dimensions={MockEmbeddingServer.Dimensions}";
 
     private ChildProcess Child(string command, params string[] more) => new(command, [command, "--connection", options.Connection, .. more]);
