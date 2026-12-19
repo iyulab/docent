@@ -1,6 +1,6 @@
 # docent
 
-A document knowledge layer for .NET. Put records in, and find them again together with their grounds: the text as it is stored, its version, and the place in the source it came from.
+A document knowledge layer for .NET. Put a folder of files or your own records in, and find them again together with their grounds: the text as it stands in the source, and the place it came from.
 
 docent works like a database. You open an instance with a connection string, declare your own collections, and use it. The instance keeps its own configuration, so any other program with the connection string sees the same thing. Your code wires up no storage, no search engine and no embedding model.
 
@@ -81,6 +81,43 @@ Data Source=./docent-data-e5; Embedding=local; Model=./models/multilingual-e5-sm
 
 The data folder is a new one because an instance keeps the model it was created with: vectors of two models cannot be compared, so docent refuses to mix them. It knows a local model by its weights, so the model's folder may be moved or renamed. Nothing but `PrepareAsync` ever downloads anything; on a machine without a network, copy the model folder and the runtime cache (`PrepareAsync` fills both) from one that has it.
 
+## Files
+
+The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
+
+```sh
+dotnet add hello-docent reference docent/src/Docent.Files/Docent.Files.csproj
+```
+
+```csharp
+var manuals = await docent.Collections.EnsureAsync("manuals", c => c.Attribute("team", AttributeType.String));
+
+Console.WriteLine(await manuals.Documents.SyncFolderAsync("docent/samples/documents/readable"));
+
+var found = await manuals.Documents.SearchAsync("금형 온도", top: 2);
+foreach (var hit in found.Hits) Console.WriteLine(hit);
+Console.WriteLine(found.Explanation);
+
+var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, before: 1, after: 1);
+```
+
+- **Passages are the source's own words.** Nothing is rewritten, and no marks are added. Each passage has the document's name, its page (PDF) or the path of headings above it, and its range of characters in the text docent keeps. `ReadAsync` gives a passage again with those around it, without the file.
+- **`SyncFolderAsync` keeps a collection in step with a folder.** Run it whenever the folder may have changed: only new and changed files are read, renamed ones follow, and what is gone from the folder is gone from the collection. The folder itself is only read. A run that was interrupted is finished by the next one.
+- **What could not be read is said, not hidden.** A scan without text, a password, a damaged file or a kind docent does not read is kept by name with its reason, and every search says so: «nothing found» is never the whole answer when something was left out.
+
+| Reason | Meaning |
+|---|---|
+| `unsupported` | docent does not read this kind of file. Spreadsheets, slides and HTML are among them. |
+| `empty` | The file has no content. |
+| `no_text` | There is no text in it, only pictures or nothing. docent does not read text out of pictures. |
+| `partial` | Some pages could not be read. The others are found. |
+| `encrypted` | A password is needed to open it. |
+| `restricted` | Its author locked the text away from other programs. |
+| `damaged` | It is not what its name says, or is broken. |
+| `unreadable_folder` | The operating system did not let docent look at it. |
+
+`FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64.
+
 ## Connection strings
 
 | Item | Meaning |
@@ -91,7 +128,7 @@ The data folder is a new one because an instance keeps the model it was created 
 | `Embedding` | `local`, `openai` (any server that speaks the OpenAI embeddings protocol) or `deterministic`. |
 | `Model` | `local`: a `.onnx` or `.gguf` file, or a folder that holds one. `openai`: the model's name. |
 | `Embedding Endpoint`, `Embedding Key`, `Dimensions` | `openai`: the server's base address, its key if it needs one, and the length of the model's vectors. |
-| `Max Text Length`, `Max Batch Size`, `Max Results`, `Max Query Length` | Limits, fixed when the instance is created. |
+| `Max Text Length`, `Max Batch Size`, `Max Results`, `Max Query Length`, `Max Passage Length` | Limits, fixed when the instance is created. Documents are cut into passages of at most `Max Passage Length` characters (1000 by default), and never longer than the model reads. |
 
 ```
 Store=postgres; Host=localhost; Database=app; Username=app; Password=…; Embedding=openai; Embedding Endpoint=http://localhost:8080/v1; Model=bge-m3; Dimensions=1024
