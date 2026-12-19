@@ -395,6 +395,21 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_server_in_trouble_is_an_outage_not_a_refusal_of_each_text()
+    {
+        await using var server = MockEmbeddingServer.Start();
+        await using var docent = await Store.OpenAsync(Remote(server));
+        var notes = await Notes(docent);
+        server.Trouble = 503;
+
+        var put = await notes.PutAsync(Enumerable.Range(0, 100).Select(i => new DocentRecord($"d{i}", $"budget {i}")));
+
+        Assert.All(put, p => Assert.Contains("HTTP 503", p.Problem));
+        Assert.InRange(server.Requests, 1, 10);
+        Assert.Equal("embedding_unavailable", (await Assert.ThrowsAsync<DocentException>(() => notes.SearchAsync("budget"))).Rule);
+    }
+
+    [Fact]
     public async Task An_instance_refuses_another_embedding_space()
     {
         await using (var docent = await Store.OpenAsync()) await Notes(docent);

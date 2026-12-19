@@ -31,6 +31,12 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
     /// <summary>Texts that contain this are refused with HTTP 400.</summary>
     public string? Refuse { get; set; }
 
+    /// <summary>When set, every request is answered with this status, as a server in trouble does.</summary>
+    public int? Trouble { get; set; }
+
+    /// <summary>How many requests have arrived.</summary>
+    public int Requests { get; private set; }
+
     /// <summary>The last Authorization header seen, to show that the key travels only to the server.</summary>
     public string? LastAuthorization { get; private set; }
 
@@ -79,12 +85,18 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
 
     private async Task AnswerAsync(HttpListenerContext context)
     {
+        Requests++;
         LastAuthorization = context.Request.Headers["Authorization"];
         using var request = await JsonDocument.ParseAsync(context.Request.InputStream);
         var input = request.RootElement.GetProperty("input");
         string[] texts = input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray().Select(t => t.GetString()!)] : [input.GetString()!];
         object answer;
-        if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal)))
+        if (Trouble is { } status)
+        {
+            context.Response.StatusCode = status;
+            answer = new { error = new { message = "The server is in trouble.", type = "server_error" } };
+        }
+        else if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal)))
         {
             context.Response.StatusCode = 400;
             answer = new { error = new { message = "This input is refused.", type = "invalid_request_error" } };

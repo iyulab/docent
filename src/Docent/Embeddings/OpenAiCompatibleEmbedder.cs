@@ -45,7 +45,7 @@ internal sealed class OpenAiCompatibleEmbedder : IEmbedder
         {
             // The provider's message can quote the request, so only its kind is passed on.
             var code = (int?)(e as HttpRequestException ?? e.GetBaseException() as HttpRequestException)?.StatusCode;
-            if (code is not (null or 401 or 403 or 404 or 408 or 429))
+            if (code is 400 or 413 or 422)
                 throw DocentException.NotAvailable(IndexLoader.EmbeddingRefused, $"The embedding server refused the text (HTTP {code}) for the model '{Space.Model}'.", subject: "Embedding Endpoint");
             var status = code is not null ? $"answered HTTP {code}" : e is OperationCanceledException ? "did not answer in time" : "did not answer";
             throw DocentException.NotAvailable("embedding_unavailable", $"The embedding server {status} for the model '{Space.Model}'. docent does not switch to another model by itself.", subject: "Embedding Endpoint");
