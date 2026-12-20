@@ -57,8 +57,8 @@ m-0412 v1 created · searchable
 m-0388 v1 created · searchable
 m-0395 v1 created · searchable
 m-0412 (v1) time 00:12:03–00:41:01 — 3분기 예산 검토는 다음 주로 미루고 먼저 인건비 항목을 확인한다.
-m-0388 (v1) page 7 — 예산 초안을 정리한 결과를 공유했다.
 m-0395 (v1) no anchor — 점심은 구내식당에서 먹기로 했다.
+m-0388 (v1) page 7 — 예산 초안을 정리한 결과를 공유했다.
 ran: hybrid (vector + keyword) · no rerank · no relevance floor · 3 candidates → 3 after checking against the store · 0 lagging
 {"kind":"time","start":723,"end":2461}
 ```
