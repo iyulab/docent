@@ -4,16 +4,16 @@ A document knowledge layer for .NET. Put a folder of files or your own records i
 
 docent works like a database. You open an instance with a connection string, declare your own collections, and use it. The instance keeps its own configuration, so any other program with the connection string sees the same thing. Your code wires up no storage, no search engine and no embedding model.
 
-> Status: early. Nothing is published yet, and the API can still change.
+> Status: early. The API can still change between 0.x versions.
 
 ## Quick start
 
-You need the .NET 10 SDK. Until packages are published, reference the source:
+You need the .NET 10 SDK.
 
 ```sh
-git clone https://github.com/iyulab/docent
 dotnet new console -o hello-docent
-dotnet add hello-docent reference docent/src/Docent/Docent.csproj docent/src/Docent.Embedding.Local/Docent.Embedding.Local.csproj
+dotnet add hello-docent package Docent
+dotnet add hello-docent package Docent.Embedding.Local
 ```
 
 Replace `hello-docent/Program.cs` with:
@@ -86,7 +86,8 @@ The data folder is a new one because an instance keeps the model it was created 
 The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
 
 ```sh
-dotnet add hello-docent reference docent/src/Docent.Files/Docent.Files.csproj
+dotnet add hello-docent package Docent.Files
+git clone https://github.com/iyulab/docent   # only for the sample documents read below
 ```
 
 ```csharp
