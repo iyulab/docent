@@ -145,7 +145,7 @@ A missing or wrong item stops `OpenAsync` with an error that names it. Secrets s
 
 ### PostgreSQL: connections and roles
 
-**An instance opens two connection pools**, one for the store and one for its index, and the driver's `Maximum Pool Size` applies to each. With `Maximum Pool Size=3` a client under load holds six connections, so give the role a connection limit of twice the pool size.
+**An instance opens two connection pools**, one for the store and one for its index, and the driver's `Maximum Pool Size` applies to each. With `Maximum Pool Size=3` a client under load holds six connections. A connection limit on the role has to leave room for both pools.
 
 **The role that opens an instance day to day does not have to own it.** `OpenAsync` creates an instance that is not there yet, and that takes rights an application's role often lacks. To keep the two apart:
 
