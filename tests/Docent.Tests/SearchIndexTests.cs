@@ -1,6 +1,7 @@
 using Docent.Core;
 using Docent.Engine;
 using Docent.Storage;
+using Npgsql;
 using Xunit;
 
 namespace Docent.Tests;
@@ -23,6 +24,13 @@ public sealed class PostgresSearchIndex(PostgresServer server) : SearchIndexTest
 {
     private readonly PostgresStore _store = new(server);
 
+    private protected override async Task SettleAsync()
+    {
+        await using var source = NpgsqlDataSource.Create(await server.ConnectionStringAsync());
+        await using var analyze = source.CreateCommand("ANALYZE");
+        await analyze.ExecuteNonQueryAsync();
+    }
+
     private protected override async Task<SqlDialect> DialectAsync()
     {
         var connection = ConnectionInfo.Parse(await _store.PlaceAsync());
@@ -38,6 +46,9 @@ public abstract class SearchIndexTests : IAsyncDisposable
     private static readonly float[] Vector = [1, 0, 0, 0];
 
     private protected abstract Task<SqlDialect> DialectAsync();
+
+    /// <summary>Lets the store see what it holds, as it would by itself in time: a planner without statistics may skip the vector index.</summary>
+    private protected virtual Task SettleAsync() => Task.CompletedTask;
 
     public abstract ValueTask DisposeAsync();
 
@@ -86,9 +97,41 @@ public abstract class SearchIndexTests : IAsyncDisposable
         Assert.Empty(legs.Vector.Concat(legs.Keyword));
     }
 
-    private async Task<FluxIndexSearch> OpenAsync()
+    /// <summary>An approximate index may miss a few, but not one in ten of the nearest.</summary>
+    [Fact]
+    public async Task The_vector_leg_finds_nearly_all_of_the_nearest_among_many()
     {
-        var index = new FluxIndexSearch(await DialectAsync(), new EmbeddingSpace("test", "test", Vector.Length, "1"));
+        const int items = 3000, dimensions = 64, asked = 50, questions = 20;
+        var random = new Random(1);
+        float[] Unit()
+        {
+            var v = Enumerable.Range(0, dimensions).Select(_ => (float)(random.NextDouble() - 0.5)).ToArray();
+            var length = MathF.Sqrt(v.Sum(x => x * x));
+            return [.. v.Select(x => x / length)];
+        }
+
+        var vectors = Enumerable.Range(0, items).Select(_ => Unit()).ToArray();
+        await using var index = await OpenAsync(dimensions);
+        await index.ReplaceAsync([.. vectors.Index().Chunk(100).Select(parts => new IndexEntry(new ItemKey(ItemKind.Record, "c", $"{parts[0].Index}"),
+            [.. parts.Select(p => (new ItemPart($"{p.Index}", "온도"), p.Item))], new Dictionary<string, string[]>()))], default);
+        await SettleAsync();
+
+        var found = 0;
+        for (var i = 0; i < questions; i++)
+        {
+            var question = Unit();
+            var legs = await index.SearchAsync(ItemKind.Record, "c", "온도", question, null, null, asked, default);
+            var nearest = vectors.Index().OrderByDescending(v => v.Item.Zip(question, (a, b) => a * b).Sum()).Take(asked).Select(v => $"{v.Index}");
+            found += nearest.Intersect(legs.Vector.Select(c => c.Id)).Count();
+            Assert.Equal(legs.Vector.OrderByDescending(c => c.Score).Select(c => c.Score), legs.Vector.Select(c => c.Score));
+        }
+
+        Assert.True(found >= 0.92 * questions * asked, $"{found} of {questions * asked}");
+    }
+
+    private async Task<FluxIndexSearch> OpenAsync(int dimensions = 4)
+    {
+        var index = new FluxIndexSearch(await DialectAsync(), new EmbeddingSpace("test", "test", dimensions, "1"));
         await index.ProvisionAsync(default);
         return index;
     }

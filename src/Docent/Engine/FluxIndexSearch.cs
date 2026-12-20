@@ -114,7 +114,14 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         {
             case PostgresDialect postgres:
                 var connectionString = await postgres.IndexConnectionStringAsync(ct).ConfigureAwait(false);
-                services.AddPostgreSQLVectorStore(connectionString, space.Dimensions, create);
+                services.AddPostgreSQLVectorStore(o =>
+                {
+                    o.ConnectionString = connectionString;
+                    o.EmbeddingDimensions = space.Dimensions;
+                    o.AutoMigrate = create;
+                    // Strict order drops every nearer row the scan meets late. Relaxed keeps them, and the store sorts what it read.
+                    o.HnswIterativeScan = HnswIterativeScan.RelaxedOrder;
+                });
                 services.AddPostgreSQLKeywordSearch(connectionString, create);
                 break;
             case SqliteDialect sqlite:
