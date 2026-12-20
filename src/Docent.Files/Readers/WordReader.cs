@@ -67,9 +67,11 @@ internal static class WordReader
         }
     }
 
+    /// <summary>The words of a paragraph, after the number Word counts for it: «제3조» is how others refer to it. A bullet only says that this is a list.</summary>
     private static string Words(JsonElement paragraph)
     {
         var text = new StringBuilder();
+        if (paragraph.Part("list_info") is { } list && list.Word("list_type") == "numbered" && list.Word("marker_text") is { Length: > 0 } number) text.Append(number).Append(' ');
         foreach (var run in paragraph.Each("runs"))
         {
             // What the author struck out with tracked changes is not in the document any more.

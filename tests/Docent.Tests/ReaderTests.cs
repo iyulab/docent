@@ -234,22 +234,45 @@ public sealed class ReaderTests
     }
 
     /// <summary>
-    /// The reader of PDF files gives list items without the mark they begin with, puts a space where a line breaks inside
-    /// a word, and cuts some table cells in two. All else is there, in order. What is missing today is pinned down here, so
-    /// that it shows when it changes.
+    /// The reader of PDF files puts a space where a line breaks inside a word, and runs the cells of a table without
+    /// lines together. All else is there, in order. What is wrong today is pinned down here, so that it shows when it
+    /// changes.
     /// </summary>
     [Fact]
-    public void A_list_in_a_pdf_keeps_its_words_but_not_yet_its_marks()
+    public void A_list_in_a_pdf_keeps_its_marks_and_its_words()
     {
-        var read = Read(Path.Combine(AppContext.BaseDirectory, "documents", "work-steps.pdf"));
+        var read = Read(Own("work-steps.pdf"));
 
         Assert.Null(read.Reason);
         var lines = SampleDocuments.Lines("work-steps", marked: true);
-        string[] marks = ["1. ", "2. ", "3) ", "① ", "- ", "※ "];
-        Assert.Equal(Bare(lines.Select(l => marks.FirstOrDefault(m => l.StartsWith(m, StringComparison.Ordinal)) is { } mark ? l[mark.Length..] : l)), Bare([read.Text]));
+        Assert.All(lines.Where(l => l.Length < 20 && !l.Contains('|')), l => Assert.Contains(l, Blocks(read)));
+        Assert.Equal(Bare(lines), Bare([read.Text]));
+        Assert.Contains("유효 기간이 지 난 장비", read.Text);
+        Assert.Contains("항목 기준 주기", read.Text);
 
         static string Bare(IEnumerable<string> lines) => string.Concat(lines.SelectMany(l => l).Where(c => c != '|' && !char.IsWhiteSpace(c)));
     }
+
+    [Fact]
+    public void Short_headings_and_a_table_with_long_cells_in_a_pdf_stay_what_they_are()
+    {
+        var read = Read(Own("short-headings.pdf"));
+
+        Assert.Equal(["비상 대응 지침", "제1장 총칙", "제2장 조치", "비상 조치 표", "보고"], read.Blocks.Where(b => b.Heading > 0).Select(b => read.Text[b.Start..b.End]));
+        var blocks = Blocks(read);
+        Assert.Equal(["온도가 범위를 벗어나면 다음 표를 따른다.", "설비 | 조치 | 담당"], blocks[(blocks.IndexOf("비상 조치 표") + 1)..][..2]);
+        Assert.Contains("금형 | 냉각수를 잠그고 압력을 뺀다 | 생산팀", blocks);
+        Assert.Contains("가열로|175℃를넘으면전원을내리고문을연뒤온도가내려갈때까지설비앞을지키며기록한다|설비팀야간근무자와안전담당자가함께", read.Text.Replace(" ", ""));
+        Assert.Equal("조치를 마치면 반장에게 알린다.", blocks[^1]);
+    }
+
+    [Fact]
+    public void Automatic_numbers_in_word_are_part_of_the_text_and_bullets_are_not() =>
+        Assert.Equal(["제1조 목적", "가) 가 항목", "나) 나 항목", "제2조 범위", "모자를 쓴다.", "예외는 없다.", "다음은 →", "남은 말x", "제3조 칸 하나 | 칸 둘"], Blocks(Read(Own("numbered.docx"))));
+
+    private static string Own(string name) => Path.Combine(AppContext.BaseDirectory, "documents", name);
+
+    private static List<string> Blocks(Extraction read) => [.. read.Blocks.Select(b => read.Text[b.Start..b.End])];
 
     [Fact]
     public void Words_in_html_are_kept_and_tags_are_not()

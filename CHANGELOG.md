@@ -4,6 +4,10 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- PDF files: list items keep the number or sign they begin with; short headings and paragraphs are no longer taken for the cells of a table, and a table whose cells run over several lines keeps its order and the heading above it.
+- Word files: the numbers Word counts by itself, equations and the symbols of symbol fonts are now in the text. Text that was moved away with tracked changes is no longer there twice.
+- PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+
 ## 0.1.1
 
 - Fixed: when only a few records held a word of the query, the weakest of them scored as if it held none, and could come after a record that matched nothing. This showed in small collections and in searches narrowed by attributes. Scores of such searches change; the order of the first result does not.

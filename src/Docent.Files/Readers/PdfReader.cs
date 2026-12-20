@@ -69,9 +69,11 @@ internal static class PdfReader
             : builder.Build(DocumentReason.Partial, $"{(missing.Count == 1 ? "page" : "pages")} {string.Join(", ", missing.Take(20))}{(missing.Count > 20 ? $" and {missing.Count - 20} more" : "")} could not be read, or not wholly");
     }
 
+    /// <summary>The words of a paragraph. The number or sign a list item begins with stands on the page like any other letter, and the reader gives it apart.</summary>
     private static string Words(JsonElement paragraph)
     {
         var text = new StringBuilder();
+        if (paragraph.Part("style")?.Part("list_info")?.Word("marker_text") is { Length: > 0 } mark) text.Append(mark).Append(' ');
         foreach (var item in paragraph.Each("content"))
             text.Append(item.Word("type") switch { "text" or "link" => item.Word("text"), "line_break" => "\n", _ => "" });
         return text.ToString();
