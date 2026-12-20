@@ -1,4 +1,5 @@
 using Docent.Core;
+using Docent.Quickstart;
 using Xunit;
 
 namespace Docent.Tests;
@@ -6,11 +7,15 @@ namespace Docent.Tests;
 public sealed class SqliteDocuments : DocumentContract
 {
     private protected override Store Store { get; } = new SqliteStore();
+
+    private protected override Store Fresh() => new SqliteStore();
 }
 
 public sealed class PostgresDocuments(PostgresServer server) : DocumentContract
 {
     private protected override Store Store { get; } = new PostgresStore(server);
+
+    private protected override Store Fresh() => new PostgresStore(server);
 }
 
 /// <summary>What documents and folders promise, whatever the store.</summary>
@@ -21,6 +26,9 @@ public abstract class DocumentContract : IAsyncLifetime
     private DocentCollection _manuals = null!;
 
     private protected abstract Store Store { get; }
+
+    /// <summary>Another instance, for a test that needs its own embedding server.</summary>
+    private protected abstract Store Fresh();
 
     private DocentDocuments Documents => _manuals.Documents;
 
@@ -399,12 +407,21 @@ public abstract class DocumentContract : IAsyncLifetime
     {
         for (var i = 0; i < 80; i++) _folder.Write($"{i:00}.txt", $"{i}번 문서의 글");
         using var stop = new CancellationTokenSource();
-        var running = Documents.SyncFolderAsync(_folder.Path, null, stop.Token);
-        while ((await Documents.CountAsync()).Searchable == 0) await Task.Delay(5);
+
+        // A server that takes its time keeps the synchronization going long enough to be stopped halfway; without it
+        // eighty small files can be done before anyone looks.
+        await using var server = MockEmbeddingServer.Start();
+        server.Delay = TimeSpan.FromMilliseconds(50);
+        await using var store = Fresh();
+        await using var docent = await store.OpenAsync(Remote(server));
+        var documents = (await docent.Collections.EnsureAsync("manuals")).Documents;
+        var running = documents.SyncFolderAsync(_folder.Path, null, stop.Token);
+        while ((await documents.CountAsync()).Searchable == 0) await Task.Delay(5);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        server.Delay = TimeSpan.Zero;
 
-        await using (var other = await Store.OpenAsync())
+        await using (var other = await store.OpenAsync(Remote(server)))
         {
             var info = Assert.Single((await other.DescribeAsync()).Collections);
             Assert.True(info.Documents.Folder!.IsUnfinished);
@@ -412,9 +429,12 @@ public abstract class DocumentContract : IAsyncLifetime
             Assert.Contains("unfinished", info.ToString());
         }
 
-        var synced = await Documents.SyncFolderAsync(_folder.Path);
+        var synced = await documents.SyncFolderAsync(_folder.Path);
         Assert.Equal((80, 0, false), (synced.Counts.Searchable, synced.Counts.Lagging, synced.Counts.Folder!.IsUnfinished));
     }
+
+    private static string Remote(MockEmbeddingServer server) =>
+        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockEmbeddingServer.Model};Dimensions={MockEmbeddingServer.Dimensions}";
 
     [Fact]
     public async Task Deleting_the_collection_takes_its_documents_with_it()
