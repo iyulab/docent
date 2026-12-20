@@ -143,6 +143,24 @@ Store=postgres; Host=localhost; Database=app; Username=app; Password=…; Embedd
 
 A missing or wrong item stops `OpenAsync` with an error that names it. Secrets stay in the connection string: they are not stored in the instance and do not appear in descriptions or errors.
 
+### PostgreSQL: connections and roles
+
+**An instance opens two connection pools**, one for the store and one for its index, and the driver's `Maximum Pool Size` applies to each. With `Maximum Pool Size=3` a client under load holds six connections, so give the role a connection limit of twice the pool size.
+
+**The role that opens an instance day to day does not have to own it.** `OpenAsync` creates an instance that is not there yet, and that takes rights an application's role often lacks. To keep the two apart:
+
+1. Have the `vector` extension in the database. A role that may not create extensions cannot add it.
+2. Open the instance once with a role that may create schemas in the database. This creates `<schema>` and `<schema>_engine` and everything in them.
+3. Grant the application's role what it needs on both schemas:
+
+   ```sql
+   GRANT USAGE ON SCHEMA docent, docent_engine TO app;
+   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA docent, docent_engine TO app;
+   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA docent, docent_engine TO app;
+   ```
+
+With these the application's role opens the instance, declares collections, puts records and searches; none of that changes the database's structure. Where the instance has not been prepared, or the grants are missing, `OpenAsync` stops with the rule `store_refused` and PostgreSQL's code `42501`.
+
 ## What you can rely on
 
 - **Identity and versions.** The same ID replaces a record and raises its version; identical content does not.
