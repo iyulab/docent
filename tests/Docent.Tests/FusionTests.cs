@@ -6,8 +6,14 @@ namespace Docent.Tests;
 public sealed class FusionTests
 {
     [Fact]
-    public void Equal_fused_scores_put_the_record_with_the_query_words_first() =>
-        Assert.Equal(["b", "a"], Order(new Legs([new("a", 0.9), new("b", 0.8)], [new("b", 5), new("a", 4)]), "three english words"));
+    public void Equal_fused_scores_put_the_record_with_the_query_words_first()
+    {
+        // Each is the best of one leg and the fiftieth of the other, so their sums are equal.
+        List<Candidate> Leg(string first, string last, double top, double step) =>
+            [new(first, top), .. Enumerable.Range(1, 48).Select(i => new Candidate($"{first}{i:00}", top - i * step)), new(last, top - 49 * step)];
+
+        Assert.Equal(["b", "a"], Order(new Legs(Leg("a", "b", 0.9, 0.001), Leg("b", "a", 50, 1)), "three english words").Take(2));
+    }
 
     [Fact]
     public void Reading_the_legs_further_only_adds_to_the_end()
@@ -39,6 +45,26 @@ public sealed class FusionTests
         Assert.Equal(["a", "b"], Order(new Legs([new("a", 0.9), new("b", 0.8)], []), "budget"));
         Assert.Equal(["a"], Order(new Legs([], [new("a", 3)]), "budget"));
         Assert.Empty(Order(new Legs([], []), "budget"));
+    }
+
+    [Fact]
+    public void The_last_of_a_few_keyword_matches_still_counts_as_a_match()
+    {
+        var fused = Fusion.Fuse(new Legs([new("both", 0.9), new("none", 0.6), new("one", 0.5)], [new("both", 4), new("one", 2)]), "budget review");
+
+        Assert.Equal(["both", "one", "none"], fused.Select(c => c.Id));
+        Assert.True(fused[1].Score > 0.25);
+    }
+
+    [Fact]
+    public void A_keyword_leg_that_ends_just_short_of_its_head_scores_like_one_that_reaches_it()
+    {
+        Legs Matches(int count) => new([], [.. Enumerable.Range(0, count).Select(i => new Candidate($"r{i:00}", 100 - i))]);
+
+        var (short_, full) = (Fusion.Fuse(Matches(49), "budget"), Fusion.Fuse(Matches(50), "budget"));
+
+        Assert.All(short_.Zip(full), pair => Assert.Equal(pair.First.Score, pair.Second.Score, 0.03));
+        Assert.True(short_[^1].Score > 0);
     }
 
     private static List<string> Order(Legs legs, string query) => [.. Fusion.Fuse(legs, query).Select(c => c.Id)];

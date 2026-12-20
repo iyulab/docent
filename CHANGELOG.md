@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- Fixed: when only a few records held a word of the query, the weakest of them scored as if it held none, and could come after a record that matched nothing. This showed in small collections and in searches narrowed by attributes. Scores of such searches change; the order of the first result does not.
+
 ## 0.1.0
 
 The first version.

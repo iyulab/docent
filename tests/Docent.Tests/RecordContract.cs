@@ -139,6 +139,24 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task In_a_small_collection_a_record_with_a_word_of_the_query_comes_before_one_with_none()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(
+        [
+            new DocentRecord("both", "3분기 예산 검토는 다음 주로 미루고 먼저 인건비 항목을 확인한다."),
+            new DocentRecord("one", "예산 초안을 정리한 결과를 공유했다."),
+            new DocentRecord("none", "점심은 구내식당에서 먹기로 했다."),
+        ]);
+
+        var hits = (await notes.SearchAsync("예산 검토", top: 3)).Hits;
+
+        Assert.Equal(["both", "one", "none"], hits.Select(h => h.Id));
+        Assert.True(hits[1].Score > hits[2].Score);
+    }
+
+    [Fact]
     public async Task Asking_for_more_results_does_not_reorder_the_first_ones()
     {
         await using var docent = await Store.OpenAsync();

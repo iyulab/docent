@@ -13,19 +13,27 @@ internal static class Fusion
     /// fiftieth and everything after. So the scale does not move with how far a leg was read. How much each leg counts
     /// follows from the query. Candidates with equal sums, such as those neither leg has among its first, keep the
     /// order their ranks give.
+    /// <para>
+    /// The keyword leg holds only what matched a word, so being in it means something even for its last candidate.
+    /// When it ends before its fiftieth, its zero lies below that last one: at no match at all for a single
+    /// candidate, and nearer to the last score the closer the leg came to fifty, where the two rules meet. The vector
+    /// leg holds whatever is nearest, so its last candidate is simply the farthest one and stays at 0.
+    /// </para>
     /// </summary>
     public static List<Candidate> Fuse(Legs legs, string query)
     {
         var vector = VectorWeight(query);
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
-        Add(legs.Vector, vector);
-        Add(legs.Keyword, 1 - vector);
+        Add(legs.Vector, vector, matchesOnly: false);
+        Add(legs.Keyword, 1 - vector, matchesOnly: true);
         return [.. ByRank(legs).Select(id => new Candidate(id, scores[id])).OrderByDescending(c => c.Score)];
 
-        void Add(IReadOnlyList<Candidate> leg, double weight)
+        void Add(IReadOnlyList<Candidate> leg, double weight, bool matchesOnly)
         {
             if (leg.Count == 0) return;
-            var (top, low) = (leg[0].Score, leg[Math.Min(leg.Count, Head) - 1].Score);
+            var head = Math.Min(leg.Count, Head);
+            var (top, low) = (leg[0].Score, leg[head - 1].Score);
+            if (matchesOnly && low > 0) low *= (head - 1.0) / (Head - 1);
             for (var i = 0; i < leg.Count; i++)
             {
                 var scaled = top > low ? Math.Clamp((leg[i].Score - low) / (top - low), 0, 1) : i < Head ? 1 : 0;
