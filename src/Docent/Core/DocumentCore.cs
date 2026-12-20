@@ -74,7 +74,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         {
             var legs = await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
-            var fused = Fusion.Fuse(legs);
+            var fused = Fusion.Fuse(legs, request.Query);
 
             // The index proposes, the store decides: what it proposes from earlier versions, from deleted documents and
             // from documents that cannot be read any more drops out here.

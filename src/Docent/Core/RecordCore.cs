@@ -123,7 +123,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
             var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
             if (latecomers is not null) legs = new Legs(Merge(legs.Vector, latecomers.Vector), Merge(legs.Keyword, latecomers.Keyword));
-            var fused = Fusion.Fuse(legs);
+            var fused = Fusion.Fuse(legs, request.Query);
 
             // The index proposes, the store decides: deleted records drop out, conditions are judged on current values.
             var rows = new Dictionary<string, RecordRow>(StringComparer.Ordinal);

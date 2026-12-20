@@ -101,7 +101,7 @@ public sealed record SearchRequest(string Query)
 
 /// <summary>One search result. Everything but the score comes from the source of truth.</summary>
 /// <param name="Record">The record as it is stored now.</param>
-/// <param name="Score">The fused rank score: comparable within one result list only.</param>
+/// <param name="Score">The fused score of both legs, 0 to 1: comparable within one result list only.</param>
 public sealed record SearchHit(StoredRecord Record, double Score)
 {
     /// <summary>The record's ID.</summary>

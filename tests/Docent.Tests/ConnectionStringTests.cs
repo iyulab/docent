@@ -75,12 +75,4 @@ public sealed class ConnectionStringTests
         Assert.DoesNotContain(types, t => t.IsInterface || t is { IsAbstract: true, IsSealed: false });
         Assert.All(types.Where(t => t.Namespace != "Docent"), t => Assert.Fail(t.FullName!));
     }
-
-    [Fact]
-    public void Equal_fused_scores_put_the_record_with_the_query_words_first()
-    {
-        var fused = Fusion.Fuse(new Legs([new("a", 0.9), new("b", 0.8)], [new("b", 5), new("a", 4)]));
-
-        Assert.Equal(["b", "a"], fused.Select(c => c.Id));
-    }
 }

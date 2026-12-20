@@ -5,11 +5,52 @@ internal static class Fusion
 {
     private const int FusionConstant = 60;
 
+    /// <summary>How many of a leg's first candidates set its scale. Past them a leg adds nothing to a candidate.</summary>
+    private const int Head = 50;
+
     /// <summary>
-    /// Reciprocal rank fusion: the legs' scores have different scales, their orders do not. When two legs disagree
-    /// symmetrically the fused scores tie, and the candidate that holds the query's own words goes first.
+    /// Adds the two legs' scores, each brought to a scale of its own first: 1 for the leg's best candidate, 0 for its
+    /// fiftieth and everything after. So the scale does not move with how far a leg was read. How much each leg counts
+    /// follows from the query. Candidates with equal sums, such as those neither leg has among its first, keep the
+    /// order their ranks give.
     /// </summary>
-    public static List<Candidate> Fuse(Legs legs)
+    public static List<Candidate> Fuse(Legs legs, string query)
+    {
+        var vector = VectorWeight(query);
+        var scores = new Dictionary<string, double>(StringComparer.Ordinal);
+        Add(legs.Vector, vector);
+        Add(legs.Keyword, 1 - vector);
+        return [.. ByRank(legs).Select(id => new Candidate(id, scores[id])).OrderByDescending(c => c.Score)];
+
+        void Add(IReadOnlyList<Candidate> leg, double weight)
+        {
+            if (leg.Count == 0) return;
+            var (top, low) = (leg[0].Score, leg[Math.Min(leg.Count, Head) - 1].Score);
+            for (var i = 0; i < leg.Count; i++)
+            {
+                var scaled = top > low ? Math.Clamp((leg[i].Score - low) / (top - low), 0, 1) : i < Head ? 1 : 0;
+                scores[leg[i].Id] = scores.GetValueOrDefault(leg[i].Id) + weight * scaled;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The vector leg's share. One or two words are most often a name or an identifier, which the words find; more are
+    /// a question, which the meaning finds better.
+    /// </summary>
+    private static double VectorWeight(string query)
+    {
+        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        if (words <= 2) return 0.4;
+        if (query.Any(c => c is >= '\uAC00' and <= '\uD7A3')) return 0.6;
+        return words <= 5 ? 0.5 : 0.6;
+    }
+
+    /// <summary>
+    /// Reciprocal rank fusion, which settles ties. When two legs disagree symmetrically its scores tie as well, and the
+    /// candidate that holds the query's own words goes first.
+    /// </summary>
+    private static IEnumerable<string> ByRank(Legs legs)
     {
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         var words = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -17,9 +58,9 @@ internal static class Fusion
         foreach (var leg in new[] { legs.Vector, legs.Keyword })
             for (var i = 0; i < leg.Count; i++)
                 scores[leg[i].Id] = scores.GetValueOrDefault(leg[i].Id) + 1.0 / (FusionConstant + i + 1);
-        return [.. scores.Select(s => new Candidate(s.Key, s.Value))
-            .OrderByDescending(c => c.Score)
-            .ThenBy(c => words.GetValueOrDefault(c.Id, int.MaxValue))
-            .ThenBy(c => c.Id, StringComparer.Ordinal)];
+        return scores.OrderByDescending(s => s.Value)
+            .ThenBy(s => words.GetValueOrDefault(s.Key, int.MaxValue))
+            .ThenBy(s => s.Key, StringComparer.Ordinal)
+            .Select(s => s.Key);
     }
 }
