@@ -70,7 +70,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         Rules.Search(request, limits);
         var conditions = Rules.Attributes(collection, request.Where, null);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
-        for (var depth = Math.Max(request.Top * 4, 50); ; depth *= 4)
+        for (var depth = RecordCore.FirstDepth(limits); ; depth *= 4)
         {
             var legs = await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;

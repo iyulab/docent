@@ -4,6 +4,14 @@ namespace Docent.Core;
 internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, LoaderTiming? timing = null) : IAsyncDisposable
 {
     internal const int MaxDepth = 3200;
+
+    /// <summary>
+    /// How far each leg is read. It follows from the most results the instance gives, not from how many this search
+    /// asks for: the fused order depends on how far the legs were read, and asking for more must not reorder the
+    /// results a smaller request gets. The legs are read further only when the store drops so many candidates that
+    /// the request cannot be filled.
+    /// </summary>
+    internal static int FirstDepth(InstanceLimits limits) => Math.Clamp(limits.MaxResults * 4, 50, MaxDepth);
     private const int MaxLaggingChecked = 1000;
     private readonly IndexLoader _loader = new(store.Records, index, embedder, timing ?? LoaderTiming.Default);
 
@@ -110,7 +118,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         var late = conditions.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, ct).ConfigureAwait(false) : [];
         var latecomers = late.Count > 0 ? await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, null, late, late.Count, ct).ConfigureAwait(false) : null;
 
-        for (var depth = Math.Max(request.Top * 4, 50); ; depth *= 4)
+        for (var depth = FirstDepth(facts.Limits); ; depth *= 4)
         {
             var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;

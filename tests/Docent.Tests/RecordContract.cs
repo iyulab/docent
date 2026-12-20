@@ -139,6 +139,24 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Asking_for_more_results_does_not_reorder_the_first_ones()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        // Sixty records near the query in letters that hold none of its words, eighty that hold its words among many
+        // others: each leg finds its own kind first, and the other kind only further down.
+        await notes.PutAsync(Enumerable.Range(0, 60).Select(i => new DocentRecord($"near{i:D2}", $"budgetreview{(char)('a' + i % 26)}{(char)('a' + i / 26)}")));
+        await notes.PutAsync(Enumerable.Range(0, 80).Select(i => new DocentRecord($"word{i:D2}",
+            $"budget {string.Join(' ', Enumerable.Range(0, 30).Select(k => $"filler{i}x{k}"))} review")));
+
+        var few = await notes.SearchAsync("budget review", top: 5);
+        var many = await notes.SearchAsync("budget review", top: 60);
+
+        Assert.Equal(few.Hits.Select(h => h.Id), many.Hits.Take(5).Select(h => h.Id));
+        Assert.Equal(few.Hits.Select(h => h.Score), many.Hits.Take(5).Select(h => h.Score));
+    }
+
+    [Fact]
     public async Task A_batch_with_one_bad_record_stores_nothing()
     {
         await using var docent = await Store.OpenAsync();
