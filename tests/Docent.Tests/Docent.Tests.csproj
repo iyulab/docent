@@ -23,4 +23,20 @@
     <None Include="documents\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Every published version whose instances this one must open. Add each version here once it is published. -->
+  <ItemGroup>
+    <EarlierVersion Include="0.1.0" />
+    <EarlierVersion Include="0.1.1" />
+    <AssemblyMetadata Include="EarlierVersions" Value="@(EarlierVersion)" />
+  </ItemGroup>
+
+  <Target Name="BuildEarlierVersions" AfterTargets="Build" Inputs="$(MSBuildProjectFullPath);..\EarlierVersion\Program.cs;..\EarlierVersion\EarlierVersion.csproj" Outputs="$(OutDir)earlier\%(EarlierVersion.Identity)\EarlierVersion.dll">
+    <PropertyGroup>
+      <_Earlier>EarlierVersion=%(EarlierVersion.Identity);Configuration=$(Configuration);OutDir=$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)', 'earlier', '%(EarlierVersion.Identity)'))</_Earlier>
+    </PropertyGroup>
+    <!-- The restore writes files the build imports, so the two need different global properties to be read apart. -->
+    <MSBuild Projects="..\EarlierVersion\EarlierVersion.csproj" Targets="Restore" Properties="$(_Earlier);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="..\EarlierVersion\EarlierVersion.csproj" Targets="Build" Properties="$(_Earlier)" />
+  </Target>
+
 </Project>

@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- Set before the SDK reads it, so that two versions never share an assets file. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj/$(EarlierVersion)/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

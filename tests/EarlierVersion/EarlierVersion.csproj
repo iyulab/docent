@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Makes an instance with a published version of docent. It is not in the solution: Docent.Tests builds it once for
+    every version it lists, each in folders of its own.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The default pattern would also take the files generated for the other versions. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Docent.Files" VersionOverride="[$(EarlierVersion)]" />
+  </ItemGroup>
+
+</Project>
