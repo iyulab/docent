@@ -168,7 +168,7 @@ def rc4(key, data):
 
 
 def raw_pdf(path, pages, password=None):
-    """pages: bytes drawn in Helvetica, or None for a page that is one picture."""
+    """pages: bytes drawn in Helvetica, None for a page that is one picture, or (bytes, height) for such a page with text typed over it."""
     ident, objects = hashlib.md5(b"docent sample").digest(), {1: b"<< /Type /Catalog /Pages 2 0 R >>", 3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
     key = None
     if password is not None:
@@ -184,9 +184,11 @@ def raw_pdf(path, pages, password=None):
     kids, number = [], 4
     for text in pages:
         kids.append(b"%d 0 R" % number)
-        if text is None:
-            resources = b"/XObject << /Im0 %d 0 R >>" % (number + 2)
+        if text is None or isinstance(text, tuple):
+            resources = b"/XObject << /Im0 %d 0 R >> /Font << /F1 3 0 R >>" % (number + 2) if text else b"/XObject << /Im0 %d 0 R >>" % (number + 2)
             drawing = b"q 612 0 0 792 0 0 cm /Im0 Do Q"
+            if text:
+                drawing += b" BT /F1 10 Tf 288 %d Td (" % text[1] + text[0] + b") Tj ET"
             picture = zlib.compress(bytes((x * y) % 200 + 40 for y in range(200) for x in range(160)))
             objects[number + 2] = stream(number + 2, picture, b"/Type /XObject /Subtype /Image /Width 160 /Height 200 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode ")
         else:
@@ -237,6 +239,9 @@ def main():
 
     # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
     pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))
+
+    # Scanned pages with a page number or a running head typed by the scanner; the third has a sentence of its own.
+    raw_pdf(HERE.parents[1] / "tests/Docent.Tests/documents/numbered-scan.pdf", [(b"- 1 -", 50), (b"Pump manual, page 2 of 3", 750), (b"Oven 3 is checked every Monday.", 400)])
 
     raw_pdf(BAD / "line-scan.pdf", [None, None])
     raw_pdf(BAD / "half-scanned.pdf", [b"The pump valve is inspected every Monday.", None, b"Replace the gasket after 2000 hours."])

@@ -137,6 +137,33 @@ public sealed class ReaderTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_pdf_that_lost_a_page_is_damaged_not_quoted(int page)
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "공정/oven-manual.pdf"));
+        var at = -1;
+        for (var i = 0; i <= page; i++) at += 1 + bytes.AsSpan(at + 1).IndexOf("/Type /Page\n"u8);
+        "/Typo"u8.CopyTo(bytes.AsSpan(at));
+
+        var read = FileReaders.For("a.pdf").Read(bytes);
+
+        Assert.Equal(DocumentReason.Damaged, read.Reason);
+        Assert.Empty(read.Text);
+    }
+
+    [Fact]
+    public void A_scanned_page_with_nothing_typed_but_its_number_or_head_is_told()
+    {
+        var read = Read(Own("numbered-scan.pdf"));
+
+        Assert.Equal(DocumentReason.Partial, read.Reason);
+        Assert.StartsWith("pages 1, 2 could not be read", read.Detail);
+        Assert.Contains("Oven 3 is checked every Monday.", read.Text);
+    }
+
+    [Theory]
     [InlineData("/Length 20 /Filter /FlateDecode", false)]
     [InlineData("/Type /ObjStm /N 3 /Filter /FlateDecode", false)]
     [InlineData("/N 3 /Alternate /DeviceRGB /Filter /FlateDecode", true)]
