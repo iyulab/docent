@@ -119,8 +119,6 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
                     o.ConnectionString = connectionString;
                     o.EmbeddingDimensions = space.Dimensions;
                     o.AutoMigrate = create;
-                    // Strict order drops every nearer row the scan meets late. Relaxed keeps them, and the store sorts what it read.
-                    o.HnswIterativeScan = HnswIterativeScan.RelaxedOrder;
                 });
                 services.AddPostgreSQLKeywordSearch(connectionString, create);
                 break;
