@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- PDF files: the level of a heading is its place among the headings of the whole document, so the path of headings is no longer cut short from the second page on. A heading on the last line of a page is known as one.
+- PDF files: a page with a broken part is named as unreadable and nothing of it is quoted, also in files that are locked against copying.
 - Fixed: in a PostgreSQL database where another program had tables named `vectors` and `fluxindex_vector_identity` in the schema of the `vector` extension, a new instance wrote its vectors into those tables. Creating it is now refused with the rule `index_tables_taken`. An instance made that way by 0.1.0 or 0.1.1 has no table `vectors` in its `<schema>_engine`; make it again in another database.
 - FluxIndex 0.114.0.
 - PDF files: list items keep the number or sign they begin with; short headings and paragraphs are no longer taken for the cells of a table, and a table whose cells run over several lines keeps its order and the heading above it.

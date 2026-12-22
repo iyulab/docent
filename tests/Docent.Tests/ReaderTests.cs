@@ -36,13 +36,13 @@ public sealed class ReaderTests
     [InlineData("인사/travel-cost.doc")]
     [InlineData("인사/leave-rule.hwpx")]
     [InlineData("안전/protective-gear.md")]
-    public void Headings_are_known_as_such(string name)
+    public void Headings_are_known_with_their_levels(string name)
     {
         var read = Read(Path.Combine(SampleDocuments.Readable, name));
 
-        var expected = File.ReadAllLines(Path.Combine(SampleDocuments.Root, "manuscripts", Path.GetFileNameWithoutExtension(name) + ".txt")).Where(l => l.StartsWith('#')).Select(l => l.TrimStart('#').Trim()).ToArray();
+        var expected = File.ReadAllLines(Path.Combine(SampleDocuments.Root, "manuscripts", Path.GetFileNameWithoutExtension(name) + ".txt")).Where(l => l.StartsWith('#')).ToArray();
         Assert.NotEmpty(expected);
-        Assert.Equal(expected, read.Blocks.Where(b => b.Heading > 0).Select(b => read.Text[b.Start..b.End]));
+        Assert.Equal(expected, read.Blocks.Where(b => b.Heading > 0).Select(b => $"{new string('#', b.Heading)} {read.Text[b.Start..b.End]}"));
     }
 
     [Fact]
@@ -122,6 +122,18 @@ public sealed class ReaderTests
         var read = FileReaders.For("a.pdf").Read(content);
 
         Assert.Equal((DocumentReason.Damaged, ""), (read.Reason, read.Text));
+    }
+
+    /// <summary>A PDF that opens without a password but is locked against copying, with sixteen bytes changed in what its second page holds.</summary>
+    [Fact]
+    public void A_broken_page_of_a_locked_pdf_is_told_and_not_quoted()
+    {
+        var read = Read(Own("locked-broken.pdf"));
+
+        Assert.Equal(DocumentReason.Partial, read.Reason);
+        Assert.StartsWith("page 2 ", read.Detail);
+        var whole = Read(Path.Combine(SampleDocuments.Readable, "공정/oven-manual.pdf"));
+        Assert.Equal(whole.Blocks.Where(b => b.Page != 2).Select(b => (b.Page, whole.Text[b.Start..b.End])), read.Blocks.Select(b => (b.Page, read.Text[b.Start..b.End])));
     }
 
     [Theory]

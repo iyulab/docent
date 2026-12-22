@@ -41,7 +41,10 @@ internal static class PdfReader
         {
             var number = (int)page.Number("number");
             var before = builder.Count;
-            foreach (var element in page.Each("elements"))
+
+            // From a broken part come words that are cut off, and letters that were never written. Which ones, nothing says.
+            var broken = page.Number("undecodable_content_streams") > 0;
+            foreach (var element in broken ? [] : page.Each("elements"))
             {
                 switch (element.Word("type"))
                 {
@@ -58,12 +61,12 @@ internal static class PdfReader
             // A page with pictures and no words is one whose words nobody read; a blank page misses nothing. Neither does
             // a page whose words were read, but not all of them.
             var silent = builder.Count == before && page.Number("image_op_count") > 0;
-            var lost = page.Number("suppressed_text_runs") > 0 || page.Number("undecodable_content_streams") > 0;
+            var lost = broken || page.Number("suppressed_text_runs") > 0;
             if (silent || lost) missing.Add(number);
             undecoded |= lost;
         }
 
-        if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: the fonts do not say what they stand for");
+        if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for");
         return missing.Count == 0
             ? builder.Build()
             : builder.Build(DocumentReason.Partial, $"{(missing.Count == 1 ? "page" : "pages")} {string.Join(", ", missing.Take(20))}{(missing.Count > 20 ? $" and {missing.Count - 20} more" : "")} could not be read, or not wholly");

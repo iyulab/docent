@@ -54,7 +54,7 @@ public abstract class DocumentContract : IAsyncLifetime
         Assert.Empty(synced.NotCovered);
         foreach (var (question, name, place) in new[]
                  {
-                     ("경화 오븐 온도 4시간 유지", "공정/oven-manual.pdf", "page 2, 2. 경화"),
+                     ("경화 오븐 온도 4시간 유지", "공정/oven-manual.pdf", "page 2, 경화 오븐 작업 표준 > 2. 경화"),
                      ("국내 출장 숙박비 하룻밤 한도", "인사/travel-cost.doc", "출장비 지급 기준 > 숙박비"),
                  })
         {

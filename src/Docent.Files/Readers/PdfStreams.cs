@@ -10,7 +10,7 @@ namespace Docent.Readers;
 /// Looks whether the compressed parts of a PDF file are whole. Each carries a checksum; the reader goes on without it and
 /// gives letters that were never written, with no sign of it.
 /// </summary>
-/// <remarks>TODO(upstream: unpdf should count such parts as undecodable): then this goes away.</remarks>
+/// <remarks>TODO(upstream: unpdf counts the broken content of pages, but not that of fonts): once it does, this goes away.</remarks>
 internal static partial class PdfStreams
 {
     private const int HeadLength = 8192;

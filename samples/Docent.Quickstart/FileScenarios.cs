@@ -20,24 +20,24 @@ internal sealed class FileScenarios(Options options)
         foreach (var change in synced.Changes) Show($"  {change}");
         Check("all 8 documents were added and are searchable", synced is { Added: 8, Counts.Searchable: 8, NotCovered.Count: 0 });
 
-        foreach (var (question, name, page, heading, words) in new (string, string, int?, string?, string)[]
+        foreach (var (question, name, page, headings, words) in new (string, string, int?, string, string)[]
                  {
-                     ("경화 오븐은 몇 도에서 몇 시간 유지하나요?", "공정/oven-manual.pdf", 2, "2. 경화", "오븐 온도는 150 ℃에서 4시간 유지한다."),
-                     ("금형 온도는 몇 도로 관리하나요?", "공정/mold-check.docx", null, "1.1 온도와 압력", "금형 온도는 175 ℃ ± 5 ℃로 관리한다."),
-                     ("출장 가면 숙박비는 하룻밤에 얼마까지 나오나요?", "인사/travel-cost.doc", null, "숙박비", "국내 출장의 숙박비는 하룻밤 9만원을 한도로 실비를 지급한다."),
-                     ("연차휴가는 며칠 전까지 신청해야 하나요?", "인사/leave-rule.hwpx", null, "제5조(연차의 사용)", "연차휴가는 시작일 사흘 전까지 부서장에게 신청한다."),
-                     ("원본 HWP 파일의 내용", "source.hwp", null, null, "이것은 원본 HWP 파일의 내용입니다."),
-                     ("에폭시 수지를 다룰 때 어떤 장갑을 끼나요?", "안전/protective-gear.md", null, "화학물질 취급", "에폭시 수지를 다룰 때는 니트릴 장갑을 끼고, 두 시간마다 새것으로 바꾼다."),
-                     ("지하 주차장은 언제까지 공사하나요?", "parking-notice.txt", null, null, "지하 2층 주차장은 5월 11일부터 22일까지 바닥 도장 공사로 닫는다."),
-                     ("저녁 배식은 몇 시에 끝나나요?", "old-notice.txt", null, null, "구내식당 저녁 배식은 오후 5시 40분에 시작해 7시에 끝난다."),
+                     ("경화 오븐은 몇 도에서 몇 시간 유지하나요?", "공정/oven-manual.pdf", 2, "경화 오븐 작업 표준 > 2. 경화", "오븐 온도는 150 ℃에서 4시간 유지한다."),
+                     ("금형 온도는 몇 도로 관리하나요?", "공정/mold-check.docx", null, "금형 점검 지침 > 1. 공정 조건 > 1.1 온도와 압력", "금형 온도는 175 ℃ ± 5 ℃로 관리한다."),
+                     ("출장 가면 숙박비는 하룻밤에 얼마까지 나오나요?", "인사/travel-cost.doc", null, "출장비 지급 기준 > 숙박비", "국내 출장의 숙박비는 하룻밤 9만원을 한도로 실비를 지급한다."),
+                     ("연차휴가는 며칠 전까지 신청해야 하나요?", "인사/leave-rule.hwpx", null, "휴가 규정 > 제2장 연차휴가 > 제5조(연차의 사용)", "연차휴가는 시작일 사흘 전까지 부서장에게 신청한다."),
+                     ("원본 HWP 파일의 내용", "source.hwp", null, "", "이것은 원본 HWP 파일의 내용입니다."),
+                     ("에폭시 수지를 다룰 때 어떤 장갑을 끼나요?", "안전/protective-gear.md", null, "보호구 착용 안내 > 화학물질 취급", "에폭시 수지를 다룰 때는 니트릴 장갑을 끼고, 두 시간마다 새것으로 바꾼다."),
+                     ("지하 주차장은 언제까지 공사하나요?", "parking-notice.txt", null, "", "지하 2층 주차장은 5월 11일부터 22일까지 바닥 도장 공사로 닫는다."),
+                     ("저녁 배식은 몇 시에 끝나나요?", "old-notice.txt", null, "", "구내식당 저녁 배식은 오후 5시 40분에 시작해 7시에 끝난다."),
                  })
         {
             Say($"Ask «{question}»");
             var found = await manuals.Documents.SearchAsync(question, top: 1);
             Show(found);
             var best = found.Passages.FirstOrDefault();
-            Check($"{name} comes first{(page is null ? "" : $", page {page}")}{(heading is null ? "" : $", under «{heading}»")}, in its own words",
-                best is not null && best.Document.Name == name && best.Page == page && best.Headings.LastOrDefault() == heading && best.Text.Contains(words));
+            Check($"{name} comes first{(page is null ? "" : $", page {page}")}{(headings.Length == 0 ? "" : $", under «{headings}»")}, in its own words",
+                best is not null && best.Document.Name == name && best.Page == page && string.Join(" > ", best.Headings) == headings && best.Text.Contains(words));
         }
 
         Say("Compare every document with the manuscript it was made from:");
