@@ -44,9 +44,15 @@ internal sealed class PostgresDialect : SqlDialect
     /// <summary>The connection string of the index. It holds secrets: never show it.</summary>
     public async Task<string> IndexConnectionStringAsync(CancellationToken ct)
     {
-        await using var command = _source.CreateCommand("SELECT quote_ident(n.nspname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector'");
-        var home = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string ?? "public";
+        var home = await ExtensionSchemaAsync(ct).ConfigureAwait(false);
         return new NpgsqlConnectionStringBuilder(_index.ConnectionString) { SearchPath = $"{IndexSchema},{home}" }.ConnectionString;
+    }
+
+    /// <summary>The schema of the vector extension, quoted.</summary>
+    private async Task<string> ExtensionSchemaAsync(CancellationToken ct)
+    {
+        await using var command = _source.CreateCommand("SELECT quote_ident(n.nspname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector'");
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string ?? "public";
     }
 
     /// <summary>Makes an empty place for the index.</summary>
@@ -57,6 +63,12 @@ internal sealed class PostgresDialect : SqlDialect
         await using var command = _source.CreateCommand(
             $"SELECT pg_advisory_xact_lock(hashtextextended('docent:extension', 0)); CREATE EXTENSION IF NOT EXISTS vector SCHEMA public; DROP SCHEMA IF EXISTS {IndexSchema} CASCADE; CREATE SCHEMA {IndexSchema}");
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        // The index must see the extension's schema, and takes a table it finds there for its own instead of making one.
+        var home = await ExtensionSchemaAsync(ct).ConfigureAwait(false);
+        await using var others = _source.CreateCommand($"SELECT string_agg(t, ', ') FROM unnest(ARRAY['vectors', 'fluxindex_vector_identity']) t WHERE to_regclass('{home}.' || t) IS NOT NULL");
+        if (await others.ExecuteScalarAsync(ct).ConfigureAwait(false) is string taken)
+            throw DocentException.Conflicting("index_tables_taken", $"The schema {home} of the database at {Location} already has tables of another program with the names the index uses ({taken}), and the vector extension is in the same schema. The instance was not created and those tables were not touched. Use another database, or a database where the extension has a schema of its own.", "Database");
     }
 
     public override string Kind => "postgres";

@@ -4,6 +4,7 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- Fixed: in a PostgreSQL database where another program had tables named `vectors` and `fluxindex_vector_identity` in the schema of the `vector` extension, a new instance wrote its vectors into those tables. Creating it is now refused with the rule `index_tables_taken`. An instance made that way by 0.1.0 or 0.1.1 has no table `vectors` in its `<schema>_engine`; make it again in another database.
 - FluxIndex 0.114.0.
 - PDF files: list items keep the number or sign they begin with; short headings and paragraphs are no longer taken for the cells of a table, and a table whose cells run over several lines keeps its order and the heading above it.
 - Word files: the numbers Word counts by itself, equations and the symbols of symbol fonts are now in the text. Text that was moved away with tracked changes is no longer there twice.

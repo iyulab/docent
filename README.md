@@ -162,6 +162,8 @@ A missing or wrong item stops `OpenAsync` with an error that names it. Secrets s
 
 With these the application's role opens the instance, declares collections, puts records and searches; none of that changes the database's structure. Where the instance has not been prepared, or the grants are missing, `OpenAsync` stops with the rule `store_refused` and PostgreSQL's code `42501`.
 
+Another program may keep tables named `vectors` or `fluxindex_vector_identity` in the schema that holds the `vector` extension, usually `public`. A new instance cannot be made beside them: `OpenAsync` stops with the rule `index_tables_taken` and leaves them as they are. Use another database, or one where the extension has a schema of its own.
+
 ## What you can rely on
 
 - **Identity and versions.** The same ID replaces a record and raises its version; identical content does not.
