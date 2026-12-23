@@ -42,31 +42,22 @@ public sealed class CreationTests(PostgresServer server)
             await copy.ExecuteNonQueryAsync();
         }
 
-        var refusal = await Assert.ThrowsAsync<DocentException>(() => DocentClient.OpenAsync($"Store=postgres;Schema=mine;{place};{Store.Deterministic}"));
-
-        Assert.Equal((DocentErrorKind.Conflict, "index_tables_taken"), (refusal.Kind, refusal.Rule));
-        Assert.Contains("vectors", refusal.Message);
-
-        // An instance that was there first keeps using its own.
-        await using (var docent = await DocentClient.OpenAsync($"Store=postgres;Schema=model;{place};{Store.Deterministic}"))
+        // Neither an instance that was there first nor a new one uses them.
+        foreach (var schema in new[] { "model", "mine" })
         {
-            var notes = await docent.Collections.EnsureAsync("notes");
-            Assert.Equal(IndexState.Current, (await notes.PutAsync(new DocentRecord("a", "budget"))).Index);
-            Assert.Single((await notes.SearchAsync("budget")).Hits);
+            await using (var docent = await DocentClient.OpenAsync($"Store=postgres;Schema={schema};{place};{Store.Deterministic}"))
+            {
+                var notes = await docent.Collections.EnsureAsync("notes");
+                Assert.Equal(IndexState.Current, (await notes.PutAsync(new DocentRecord("a", "budget"))).Index);
+                Assert.Single((await notes.SearchAsync("budget")).Hits);
+            }
+
+            await using var again = await DocentClient.OpenAsync($"Store=postgres;Schema={schema};{place};{Store.Deterministic}");
+            Assert.Single((await (await again.Collections.EnsureAsync("notes")).SearchAsync("budget")).Hits);
+            Assert.Equal(["1"], await ColumnAsync(inside, $"SELECT count(*)::text FROM {schema}_engine.vectors"));
         }
 
         foreach (var table in tables) Assert.Equal(["0"], await ColumnAsync(inside, $"SELECT count(*)::text FROM public.\"{table}\""));
-
-        // Once the names are free, the same connection string makes the instance.
-        foreach (var table in tables)
-        {
-            await using var remove = inside.CreateCommand($"DROP TABLE public.\"{table}\"");
-            await remove.ExecuteNonQueryAsync();
-        }
-
-        await using (await DocentClient.OpenAsync($"Store=postgres;Schema=mine;{place};{Store.Deterministic}"))
-        {
-        }
 
         await using var drop = source.CreateCommand($"DROP DATABASE {database} WITH (FORCE)");
         await drop.ExecuteNonQueryAsync();

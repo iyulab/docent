@@ -7,8 +7,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 - PDF files: the level of a heading is its place among the headings of the whole document, so the path of headings is no longer cut short from the second page on.
 - PDF files: a page with a broken part is named as unreadable and nothing of it is quoted, also in files that are locked against copying.
 - PDF files: a scanned page whose only letters are its page number or a running head is named as unreadable, and so is a file that lacks a page it says it has.
-- Fixed: in a PostgreSQL database where another program had tables named `vectors` and `fluxindex_vector_identity` in the schema of the `vector` extension, a new instance wrote its vectors into those tables. Creating it is now refused with the rule `index_tables_taken`. An instance made that way by 0.1.0 or 0.1.1 has no table `vectors` in its `<schema>_engine`; make it again in another database.
-- FluxIndex 0.114.0.
+- Fixed: in a PostgreSQL database where another program had tables named `vectors` and `fluxindex_vector_identity` in the schema of the `vector` extension, a new instance wrote its vectors into those tables. It now makes its own and leaves those alone. An instance made that way by 0.1.0 or 0.1.1 has no table `vectors` in its `<schema>_engine`; make it again.
+- FluxIndex 0.115.0.
 - PDF files: list items keep the number or sign they begin with; short headings and paragraphs are no longer taken for the cells of a table, and a table whose cells run over several lines keeps its order and the heading above it.
 - Word files: the numbers Word counts by itself, equations and the symbols of symbol fonts are now in the text. Text that was moved away with tracked changes is no longer there twice.
 - PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
