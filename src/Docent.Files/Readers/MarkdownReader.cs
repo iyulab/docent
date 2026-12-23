@@ -39,7 +39,7 @@ internal static partial class MarkdownReader
     /// </summary>
     private static string? Spoken(MarkdownDocument document, string text)
     {
-        if (document.OfType<LinkReferenceDefinitionGroup>().SelectMany(g => g).OfType<LinkReferenceDefinition>().ToList() is not { Count: > 0 } definitions) return null;
+        if (document.GetLinkReferenceDefinitions(false)?.OfType<LinkReferenceDefinition>().ToList() is not { Count: > 0 } definitions) return null;
         var needed = document.Descendants<LinkInline>().Select(l => l.Reference).OfType<LinkReferenceDefinition>().ToHashSet();
         var kept = new StringBuilder(text);
         foreach (var definition in definitions.OrderByDescending(d => d.Span.Start))
@@ -57,8 +57,6 @@ internal static partial class MarkdownReader
     {
         switch (block)
         {
-            case LinkReferenceDefinitionGroup:
-                break;
             case HeadingBlock heading:
                 builder.Add(lead + Words(heading.Inline), heading.Level);
                 break;
