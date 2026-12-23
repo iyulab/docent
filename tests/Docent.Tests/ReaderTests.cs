@@ -305,6 +305,23 @@ public sealed class ReaderTests
         Assert.Equal("조치를 마치면 반장에게 알린다.", blocks[^1]);
     }
 
+    /// <summary>The headings of the articles are as large as the text, and one of them is the last line of a page.</summary>
+    [Fact]
+    public void Headings_as_large_as_the_text_in_a_pdf_are_known_also_at_the_end_of_a_page()
+    {
+        var read = Read(Own("last-line-heading.pdf"));
+
+        Assert.Equal(
+            ["# 전산 장비 관리 지침",
+             "## 제1장 총칙", "### 제1조(목적)", "### 제2조(적용 범위)", "### 제3조(점검)",
+             "## 제2장 관리", "### 제4조(반출)", "### 제5조(보관)", "### 제6조(폐기)",
+             "## 제3장 운영", "### 제7조(교육)", "### 제8조(보고)", "### 제9조(비상 조치)",
+             "## 제4장 보칙", "### 제10조(예외)", "### 제11조(목적)", "### 제12조(적용 범위)"],
+            read.Blocks.Where(b => b.Heading > 0).Select(b => $"{new string('#', b.Heading)} {read.Text[b.Start..b.End]}"));
+        var last = read.Blocks.ToList().FindIndex(b => read.Text[b.Start..b.End] == "제7조(교육)");
+        Assert.True(read.Blocks[last].Page < read.Blocks[last + 1].Page);
+    }
+
     [Fact]
     public void Automatic_numbers_in_word_are_part_of_the_text_and_bullets_are_not() =>
         Assert.Equal(["제1조 목적", "가) 가 항목", "나) 나 항목", "제2조 범위", "모자를 쓴다.", "예외는 없다.", "다음은 →", "남은 말x", "제3조 칸 하나 | 칸 둘"], Blocks(Read(Own("numbered.docx"))));
