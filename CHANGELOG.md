@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+## 0.2.0
+
 - Conditions of a search: several values for an attribute that holds one value now mean «is one of them», such as `["speaker"] = new[] { "Kim", "Lee" }`; they were refused as `attribute_not_multi`. For a `multi` attribute several values still mean «has all of them». One search allows at most 32 combinations of such values (`too_many_alternatives`), and each combination is looked up by itself. Existing instances need nothing.
 
 ## 0.1.2
