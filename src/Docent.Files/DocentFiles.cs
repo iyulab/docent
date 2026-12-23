@@ -56,6 +56,7 @@ public static class DocentFiles
     /// <returns>What happened to each document, and what could not be read.</returns>
     /// <exception cref="DocentException">
     /// <c>folder_not_found</c> or <c>folder_not_readable</c>; <c>other_folder</c> when the collection follows another one;
+    /// <c>folder_empty</c> when the folder holds no files any more and every document from it would be removed;
     /// or the rule an attribute breaks. The collection is then as it was.
     /// </exception>
     public static Task<FolderSyncResult> SyncFolderAsync(this DocentDocuments documents, string folder, FolderSyncOptions? options = null, CancellationToken cancellationToken = default)

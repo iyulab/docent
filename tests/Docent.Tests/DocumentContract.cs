@@ -353,6 +353,27 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_folder_that_lost_all_its_files_removes_nothing_until_told_that_they_are_gone()
+    {
+        _folder.Write("one/a.txt", "문서");
+        _folder.Write("one/sub/b.txt", "다른 문서");
+        Directory.CreateDirectory(_folder.At("two"));
+        await Documents.SyncFolderAsync(_folder.At("one"));
+        await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray());
+        File.Delete(_folder.At("one/a.txt"));
+        File.Delete(_folder.At("one/sub/b.txt"));
+
+        await RefusedAsync("folder_empty", () => Documents.SyncFolderAsync(_folder.At("one")));
+        await RefusedAsync("folder_empty", () => Documents.SyncFolderAsync(_folder.At("two"), new FolderSyncOptions { FolderMoved = true }));
+        Assert.Equal(["a.txt", "memo.txt", "sub/b.txt"], (await Documents.ListAsync()).Select(d => d.Name));
+        Assert.False((await Documents.CountAsync()).Folder!.IsUnfinished);
+
+        Assert.Equal(2, (await Documents.SyncFolderAsync(_folder.At("one"), new FolderSyncOptions { FolderEmptied = true })).Removed);
+        Assert.Equal(["memo.txt"], (await Documents.ListAsync()).Select(d => d.Name));
+        Assert.Empty((await Documents.SyncFolderAsync(_folder.At("one"))).Changes);
+    }
+
+    [Fact]
     public async Task One_document_can_be_put_by_name_and_stays_when_a_folder_is_synced()
     {
         var put = await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray(), new Dictionary<string, object> { ["team"] = "hr" });

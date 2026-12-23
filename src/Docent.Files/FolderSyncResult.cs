@@ -24,6 +24,12 @@ public sealed class FolderSyncOptions
     /// everything the new folder does not hold would be removed.
     /// </summary>
     public bool FolderMoved { get; init; }
+
+    /// <summary>
+    /// Says that a folder without files is meant to be empty. Without it such a folder is refused when the collection
+    /// holds documents from it, because all of them would be removed: a drive that is not connected leaves an empty folder.
+    /// </summary>
+    public bool FolderEmptied { get; init; }
 }
 
 /// <summary>What happened to a document.</summary>

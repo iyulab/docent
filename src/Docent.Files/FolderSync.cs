@@ -33,6 +33,12 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
 
         var known = (await core.Store.ListAsync(collection.Uid, ct).ConfigureAwait(false)).ToDictionary(d => d.Name, StringComparer.Ordinal);
         var gone = known.Values.Where(d => d.FromFolder && !scan.Files.ContainsKey(d.Name) && !scan.Closed.ContainsKey(d.Name) && !scan.IsInClosed(d.Name)).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        if (gone.Count > 0 && scan.Files.Count == 0 && scan.Closed.Count == 0 && !options.FolderEmptied)
+        {
+            throw DocentException.Conflicting("folder_empty",
+                $"The folder '{_root}' holds no files, and the collection '{collection.Name}' holds {gone.Count} from it, which would all be removed. A drive that is not connected looks like this. Nothing was changed.\nSay with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderEmptied)} that the files are really gone.", "folder");
+        }
+
         var run = 0L;
         if (options.Attributes is null)
         {
