@@ -154,12 +154,24 @@ public sealed class ReaderTests
     }
 
     [Fact]
-    public void A_scanned_page_with_nothing_typed_but_its_number_or_head_is_told()
+    public void A_page_that_a_picture_covers_is_told_whatever_is_typed_on_it()
     {
         var read = Read(Own("numbered-scan.pdf"));
 
         Assert.Equal(DocumentReason.Partial, read.Reason);
-        Assert.StartsWith("pages 1, 2 could not be read", read.Detail);
+        Assert.Equal("a picture covers most of pages 1, 2, 3, and words that are part of it are not read", read.Detail);
+        Assert.Contains("Oven 3 is checked every Monday.", read.Text);
+    }
+
+    [Fact]
+    public void A_scanned_page_with_a_typed_stamp_is_told_and_one_the_scanner_has_read_is_not()
+    {
+        var read = Read(Own("stamped-scan.pdf"));
+
+        Assert.Equal(DocumentReason.Partial, read.Reason);
+        Assert.Equal("a picture covers most of page 1, and words that are part of it are not read", read.Detail);
+        Assert.Contains("COPY", read.Text);
+        Assert.Contains("The boiler is drained every Friday.", read.Text);
         Assert.Contains("Oven 3 is checked every Monday.", read.Text);
     }
 

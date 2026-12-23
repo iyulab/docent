@@ -38,6 +38,7 @@ internal static class PdfReader
     {
         var builder = new ExtractionBuilder();
         var missing = new List<int>();
+        var pictured = new List<int>();
         var undecoded = false;
         foreach (var page in document.Each("pages"))
         {
@@ -60,23 +61,29 @@ internal static class PdfReader
                 }
             }
 
-            // A page with pictures and no words is one whose words nobody read; a blank page misses nothing. On a scanned
-            // page the scanner may have typed a number, which is not what the page says.
-            var silent = page.Number("image_op_count") > 0 && (builder.Count == before || IsPictureWithMargins(page));
+            // A page with pictures and no words is one whose words nobody read; a blank page misses nothing.
+            var silent = page.Number("image_op_count") > 0 && builder.Count == before;
             var lost = broken || page.Number("suppressed_text_runs") > 0;
             if (silent || lost) missing.Add(number);
+            else if (IsPicture(page)) pictured.Add(number);
             undecoded |= lost;
         }
 
         if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for");
-        return missing.Count == 0
-            ? builder.Build()
-            : builder.Build(DocumentReason.Partial, $"{(missing.Count == 1 ? "page" : "pages")} {string.Join(", ", missing.Take(20))}{(missing.Count > 20 ? $" and {missing.Count - 20} more" : "")} could not be read, or not wholly");
+        var details = new List<string>();
+        if (missing.Count > 0) details.Add($"{Pages(missing)} could not be read, or not wholly");
+        if (pictured.Count > 0) details.Add($"a picture covers most of {Pages(pictured)}, and words that are part of it are not read");
+        return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
     }
 
-    /// <summary>Whether a picture covers most of the page and every letter stands in the margin above or below, where page numbers and running heads do.</summary>
-    private static bool IsPictureWithMargins(JsonElement page) =>
-        page.Number("image_coverage") >= 0.5 && page.Number("invisible_text_chars") == 0 && page.Number("painted_text_chars") <= page.Number("margin_text_chars");
+    private static string Pages(List<int> numbers) =>
+        $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", numbers.Take(20))}{(numbers.Count > 20 ? $" and {numbers.Count - 20} more" : "")}";
+
+    /// <summary>
+    /// Whether a picture covers most of the page and comes without the unseen letters a scanner lays over it when it reads the page.
+    /// What stands typed on such a page, a number, a stamp or a title, does not say whether the picture holds words too.
+    /// </summary>
+    private static bool IsPicture(JsonElement page) => page.Number("image_coverage") >= 0.5 && page.Number("invisible_text_chars") == 0;
 
     /// <summary>The words of a paragraph. The number or sign a list item begins with stands on the page like any other letter, and the reader gives it apart.</summary>
     private static string Words(JsonElement paragraph)
