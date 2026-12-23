@@ -165,6 +165,7 @@ public abstract class DocumentContract : IAsyncLifetime
         Assert.Equal(["blank.docx no_text", "contract.pdf encrypted", "empty.txt empty", "half-scanned.pdf partial", "line-scan.pdf no_text", "old-report.docx damaged", "price-list.xlsx unsupported"],
             found.Explanation.NotCovered.Select(d => $"{d.Name} {d.Reason}"));
         Assert.Contains("contract.pdf (encrypted)", found.Explanation.ToString());
+        Assert.Equal(string.Join('\n', [.. found.Hits.Select(h => h.ToString()), found.Explanation.ToString()]), found.ToString());
         Assert.Equal("half-scanned.pdf", (await Documents.SearchAsync("gasket 2000 hours", 1)).Passages[0].Document.Name);
 
         var none = await Documents.SearchAsync("아무 말", where: new Dictionary<string, object> { ["team"] = "없음" });

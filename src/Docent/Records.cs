@@ -189,7 +189,11 @@ public sealed record SearchExplanation(
 /// <summary>Search results and an account of how they came about.</summary>
 /// <param name="Hits">Results, best first.</param>
 /// <param name="Explanation">How the search ran.</param>
-public sealed record SearchResult(IReadOnlyList<SearchHit> Hits, SearchExplanation Explanation);
+public sealed record SearchResult(IReadOnlyList<SearchHit> Hits, SearchExplanation Explanation)
+{
+    /// <summary>The results, one after another, and the explanation.</summary>
+    public override string ToString() => string.Join('\n', [.. Hits.Select(h => h.ToString()), Explanation.ToString()]);
+}
 
 /// <summary>How far the index has followed the source of truth.</summary>
 /// <param name="LaggingRecords">Records whose current version is not in the index.</param>

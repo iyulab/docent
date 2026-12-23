@@ -218,6 +218,9 @@ public sealed record DocumentSearchResult(IReadOnlyList<PassageHit> Hits, Docume
 {
     /// <summary>The passages, best first.</summary>
     public IReadOnlyList<Passage> Passages { get; } = [.. Hits.Select(h => h.Passage)];
+
+    /// <summary>The passages, one after another, and the explanation.</summary>
+    public override string ToString() => string.Join('\n', [.. Hits.Select(h => h.ToString()), Explanation.ToString()]);
 }
 
 /// <summary>What a collection holds in documents.</summary>

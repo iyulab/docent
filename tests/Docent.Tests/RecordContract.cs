@@ -156,7 +156,9 @@ public abstract class RecordContract : IAsyncLifetime
         await notes.PutAsync(Enumerable.Range(0, 400).Select(i => new DocentRecord($"n{i}", $"budget review {i}") { Attributes = { ["who"] = "kim" } }));
         await notes.PutAsync(new DocentRecord("far", "unrelated words") { Attributes = { ["who"] = "lee" } });
 
-        Assert.Equal("far", Assert.Single((await notes.SearchAsync("budget review", top: 1, where: Where("who", "lee"))).Hits).Id);
+        var found = await notes.SearchAsync("budget review", top: 1, where: Where("who", "lee"));
+        Assert.Equal("far", Assert.Single(found.Hits).Id);
+        Assert.Equal($"{found.Hits[0]}\n{found.Explanation}", found.ToString());
         Assert.Equal(100, (await notes.SearchAsync("budget review", top: 100)).Hits.Count);
     }
 
