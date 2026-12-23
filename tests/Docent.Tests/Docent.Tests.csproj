@@ -27,6 +27,7 @@
   <ItemGroup>
     <EarlierVersion Include="0.1.0" />
     <EarlierVersion Include="0.1.1" />
+    <EarlierVersion Include="0.1.2" />
     <AssemblyMetadata Include="EarlierVersions" Value="@(EarlierVersion)" />
   </ItemGroup>
 
