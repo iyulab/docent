@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+## 0.1.2
+
 - PDF files: the level of a heading is its place among the headings of the whole document, so the path of headings is no longer cut short from the second page on.
 - PDF files: a page with a broken part is named as unreadable and nothing of it is quoted, also in files that are locked against copying.
 - PDF files: a scanned page whose only letters are its page number or a running head is named as unreadable, and so is a file that lacks a page it says it has.
