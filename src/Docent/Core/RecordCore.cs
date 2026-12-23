@@ -109,13 +109,13 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     public async Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         Rules.Search(request, facts.Limits);
-        var conditions = Rules.Attributes(collection, request.Where, null);
+        var conditions = Rules.Conditions(collection, request.Where);
         var lagging = await LaggingAsync(collection, ct).ConfigureAwait(false);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
 
         // The index filters by the attributes it was given. A record whose new attributes are not there yet is judged
         // by the store and searched for by ID.
-        var late = conditions.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, ct).ConfigureAwait(false) : [];
+        var late = conditions.All.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, ct).ConfigureAwait(false) : [];
         var latecomers = late.Count > 0 ? await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, null, late, late.Count, ct).ConfigureAwait(false) : null;
 
         for (var depth = FirstDepth(facts.Limits); ; depth *= 4)
@@ -144,7 +144,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                 var (records, indexed) = await store.CountAsync(collection.Uid, ct).ConfigureAwait(false);
                 reason = records == 0 ? EmptyReason.EmptyCollection
                     : indexed == 0 ? EmptyReason.NothingIndexed
-                    : conditions.Count > 0 ? EmptyReason.NothingMeetsConditions
+                    : conditions.All.Count > 0 ? EmptyReason.NothingMeetsConditions
                     : EmptyReason.NoCandidates;
             }
 
@@ -194,7 +194,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     private async Task<long> LaggingAsync(CollectionRow collection, CancellationToken ct) =>
         await store.CountLaggingAsync(collection.Uid, ct).ConfigureAwait(false) ?? throw Missing(collection.Name);
 
-    private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SortedDictionary<string, string[]> conditions, CancellationToken ct)
+    private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SearchConditions conditions, CancellationToken ct)
     {
         var keys = await store.Records.ListLaggingAsync(collection.Uid, null, MaxLaggingChecked, ct).ConfigureAwait(false);
         var rows = await store.ReadAsync(collection.Uid, [.. keys.Select(k => k.Id)], ct).ConfigureAwait(false);

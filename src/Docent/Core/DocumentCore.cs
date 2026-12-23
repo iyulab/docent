@@ -68,7 +68,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     public async Task<DocumentSearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         Rules.Search(request, limits);
-        var conditions = Rules.Attributes(collection, request.Where, null);
+        var conditions = Rules.Conditions(collection, request.Where);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
         for (var depth = RecordCore.FirstDepth(limits); ; depth *= 4)
         {
@@ -94,7 +94,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
             var reason = hits.Count > 0 ? EmptyReason.None
                 : counts.Documents == 0 ? EmptyReason.EmptyCollection
                 : counts.Searchable == 0 ? EmptyReason.NothingIndexed
-                : conditions.Count > 0 ? EmptyReason.NothingMeetsConditions
+                : conditions.All.Count > 0 ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
             return new DocumentSearchResult([.. hits.Take(request.Top)], new DocumentSearchExplanation(
                 legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts.Lagging, counts.NotCovered, [.. notCovered.Select(d => Present(collection, d))], counts.Folder, reason));

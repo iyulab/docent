@@ -94,7 +94,8 @@ public sealed record SearchRequest(string Query)
     public int Top { get; init; } = 10;
 
     /// <summary>
-    /// Conditions on attributes; all must hold. Several values for a multi attribute mean «has all of them».
+    /// Conditions on attributes; all must hold. Several values for a multi attribute mean «has all of them»;
+    /// several for an attribute that holds one value mean «is one of them».
     /// </summary>
     public IDictionary<string, object> Where { get; init; } = new Dictionary<string, object>(StringComparer.Ordinal);
 }

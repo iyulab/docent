@@ -81,21 +81,33 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         return true;
     });
 
-    public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) => Guard(async () =>
+    public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SearchConditions? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) => Guard(async () =>
     {
-        var filter = new Dictionary<string, object> { [Scope(kind, collectionUid)] = Present };
-        foreach (var (name, values) in conditions ?? [])
-            foreach (var value in values)
-                filter[Condition(name, value)] = Present;
-        if (onlyIds is not null) filter["document_id"] = onlyIds.Select(id => DocumentId(new ItemKey(kind, collectionUid, id))).ToArray();
+        // Presence keys combine with «and» only, so every allowed combination is looked up by itself. A score does not
+        // depend on what a search is narrowed by, so the parts can be put together by score. One after another: a search
+        // takes no more connections than before.
+        var combinations = (conditions ?? SearchConditions.None).Combinations();
+        if (combinations.Count == 1) return await LegsAsync(combinations[0]).ConfigureAwait(false);
+        var parts = new List<Legs>();
+        foreach (var combination in combinations) parts.Add(await LegsAsync(combination).ConfigureAwait(false));
+        return new Legs(Best(parts.SelectMany(p => p.Vector)), Best(parts.SelectMany(p => p.Keyword)));
 
-        // Cosine similarity starts at -1, so nothing is cut off here.
-        var nearest = _vectors!.SearchAsync(vector, depth, -1f, filter, ct);
-        var matching = _keywords!.SearchAsync(query, new KeywordSearchOptions { MaxResults = depth, MetadataFilter = filter }, ct);
-        await Task.WhenAll(nearest, matching).ConfigureAwait(false);
-        return new Legs(
-            [.. (await nearest.ConfigureAwait(false)).Select(c => new Candidate(IdOf(c), c.Score ?? 0))],
-            [.. (await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score))]);
+        IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates) => [.. candidates.OrderByDescending(c => c.Score).Take(depth)];
+
+        async Task<Legs> LegsAsync(IReadOnlyList<(string Name, string Value)> wanted)
+        {
+            var filter = new Dictionary<string, object> { [Scope(kind, collectionUid)] = Present };
+            foreach (var (name, value) in wanted) filter[Condition(name, value)] = Present;
+            if (onlyIds is not null) filter["document_id"] = onlyIds.Select(id => DocumentId(new ItemKey(kind, collectionUid, id))).ToArray();
+
+            // Cosine similarity starts at -1, so nothing is cut off here.
+            var nearest = _vectors!.SearchAsync(vector, depth, -1f, filter, ct);
+            var matching = _keywords!.SearchAsync(query, new KeywordSearchOptions { MaxResults = depth, MetadataFilter = filter }, ct);
+            await Task.WhenAll(nearest, matching).ConfigureAwait(false);
+            return new Legs(
+                [.. (await nearest.ConfigureAwait(false)).Select(c => new Candidate(IdOf(c), c.Score ?? 0))],
+                [.. (await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score))]);
+        }
     });
 
     public async ValueTask DisposeAsync()

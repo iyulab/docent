@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- Conditions of a search: several values for an attribute that holds one value now mean «is one of them», such as `["speaker"] = new[] { "Kim", "Lee" }`; they were refused as `attribute_not_multi`. For a `multi` attribute several values still mean «has all of them». One search allows at most 32 combinations of such values (`too_many_alternatives`), and each combination is looked up by itself. Existing instances need nothing.
+
 ## 0.1.2
 
 - PDF files: the level of a heading is its place among the headings of the whole document, so the path of headings is no longer cut short from the second page on.

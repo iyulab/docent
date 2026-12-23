@@ -14,6 +14,24 @@ internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Sp
 /// <summary>A collection. <paramref name="Uid"/> is new each time the name is created, so it also names the generation.</summary>
 internal sealed record CollectionRow(string Uid, string Namespace, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt, long Records = 0, long Lagging = 0);
 
+/// <summary>One condition of a search, on normalized values: one of them is wanted (<paramref name="AnyOf"/>), or all of them.</summary>
+internal sealed record SearchCondition(string Name, IReadOnlyList<string> Values, bool AnyOf);
+
+/// <summary>The conditions of a search; all must hold.</summary>
+internal sealed record SearchConditions(IReadOnlyList<SearchCondition> All)
+{
+    public static readonly SearchConditions None = new([]);
+
+    /// <summary>The conditions without alternatives: every set of single values that meets them. There is always at least one.</summary>
+    public IReadOnlyList<IReadOnlyList<(string Name, string Value)>> Combinations()
+    {
+        List<List<(string, string)>> sets = [[.. All.Where(c => !c.AnyOf).SelectMany(c => c.Values.Select(v => (c.Name, v)))]];
+        foreach (var condition in All.Where(c => c.AnyOf))
+            sets = [.. sets.SelectMany(set => condition.Values.Select(v => new List<(string, string)>([.. set, (condition.Name, v)])))];
+        return sets;
+    }
+}
+
 /// <summary>A record as it goes into the store.</summary>
 internal sealed record RecordDraft(string Id, string Text, string Attributes, string? Anchor, string Hash);
 
@@ -171,7 +189,7 @@ internal interface ISearchIndex : IAsyncDisposable
     Task PurgeAsync(string collectionUid, CancellationToken ct);
 
     /// <summary>Searches both legs for one kind of item within a collection; <paramref name="onlyIds"/> narrows the search to those items.</summary>
-    Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct);
+    Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SearchConditions? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct);
 }
 
 /// <summary>Turns text into vectors.</summary>

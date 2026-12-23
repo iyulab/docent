@@ -15,6 +15,12 @@ public static class DocentLimits
     /// <summary>Most attributes a collection can declare.</summary>
     public const int MaxAttributes = 100;
 
+    /// <summary>
+    /// The most combinations of values the conditions of one search may allow: three speakers in two rooms are six.
+    /// Each combination is looked up by itself.
+    /// </summary>
+    public const int MaxConditionCombinations = 32;
+
     /// <summary>Longest value of a string attribute, in characters.</summary>
     public const int MaxAttributeValueLength = 1000;
 

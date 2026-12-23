@@ -65,6 +65,12 @@ ran: hybrid (vector + keyword) · no rerank · no relevance floor · 3 candidate
 
 Run it again and the records are `unchanged`: the same content never raises a version.
 
+A search can be narrowed by the declared attributes. All conditions must hold; several values mean «is one of them», and for a `multi` attribute «has all of them»:
+
+```csharp
+var narrowed = await meetings.SearchAsync("예산", where: new Dictionary<string, object> { ["speaker"] = new[] { "김대리", "이과장" }, ["tags"] = "예산" });
+```
+
 ### Use a real model
 
 `Embedding=deterministic` needs no model, and compares the characters of texts rather than their meaning. It is meant for tests and for a first try. To search by meaning inside your own process, download a model once:

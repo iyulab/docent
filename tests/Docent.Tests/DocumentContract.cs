@@ -308,6 +308,8 @@ public abstract class DocumentContract : IAsyncLifetime
         var found = await Documents.SearchAsync("휴가", where: new Dictionary<string, object> { ["team"] = "hr" });
         Assert.Equal(["hr/a.txt"], found.Passages.Select(p => p.Document.Name));
         Assert.Equal("hr", found.Passages[0].Document.Attributes["team"]);
+        var either = await Documents.SearchAsync("휴가", where: new Dictionary<string, object> { ["team"] = new[] { "hr", "line" } });
+        Assert.Equal(["hr/a.txt", "line/b.txt"], either.Passages.Select(p => p.Document.Name).Order(StringComparer.Ordinal));
 
         // Without a function attributes stay; with another one they change without the files being read.
         Assert.Equal(2, (await Documents.SyncFolderAsync(_folder.Path)).Unchanged);

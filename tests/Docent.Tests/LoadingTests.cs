@@ -415,7 +415,7 @@ public abstract class LoadingTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SortedDictionary<string, string[]>? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) =>
+        public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SearchConditions? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) =>
             Task.FromResult(kind == ItemKind.Document ? new Legs([.. Parts.Distinct().Select(id => new Candidate(id, 1))], []) : new Legs([.. Texts.Keys.Select(id => new Candidate(id, 1))], []));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

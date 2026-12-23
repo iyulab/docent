@@ -124,6 +124,28 @@ public abstract class RecordContract : IAsyncLifetime
         Assert.Equal("b", await Ids(new() { ["who"] = "kim", ["size"] = 2 }));
         Assert.Equal("", await Ids(new() { ["who"] = "lee", ["size"] = 2 }));
         Assert.Equal("abcd", await Ids([]));
+
+        // An attribute that holds one value cannot be two things at once, so several values are alternatives.
+        Assert.Equal("abc", await Ids(Where("who", new[] { "kim", "lee" })));
+        Assert.Equal("c", await Ids(Where("who", new[] { "lee", "nobody", "lee" })));
+        Assert.Equal("ab", await Ids(Where("size", new[] { 1, 2, 3 })));
+        Assert.Equal("ac", await Ids(new() { ["who"] = new[] { "kim", "lee" }, ["tags"] = new[] { "y" } }));
+        Assert.Equal("b", await Ids(new() { ["who"] = new[] { "kim", "lee" }, ["size"] = new[] { 2, 3 }, ["tags"] = "x" }));
+        Assert.Equal("", await Ids(Where("who", new[] { "nobody", "none" })));
+    }
+
+    [Fact]
+    public async Task Alternatives_find_what_a_search_without_them_finds_with_the_same_scores()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        string[] people = ["kim", "lee", "park"];
+        await notes.PutAsync(Enumerable.Range(0, 300).Select(i => new DocentRecord($"n{i}", $"budget {(i % 7 == 0 ? "review " : "")}{(i % 11 == 0 ? "quarter " : "")}note {i}") { Attributes = { ["who"] = people[i * i % 3] } }));
+
+        async Task<string[]> Found(Dictionary<string, object> where) =>
+            [.. (await notes.SearchAsync("budget review quarter", 40, where)).Hits.OrderByDescending(h => Math.Round(h.Score, 5)).ThenBy(h => h.Id, StringComparer.Ordinal).Select(h => $"{h.Id} {h.Score:F5}")];
+
+        Assert.Equal((await Found([])).Take(30), (await Found(Where("who", people))).Take(30));
     }
 
     [Fact]
@@ -217,6 +239,8 @@ public abstract class RecordContract : IAsyncLifetime
         Assert.Equal("query_too_long", await Rule(new(new string('q', DocentLimits.DefaultMaxQueryLength + 1))));
         Assert.Equal("unknown_attribute", await Rule(new("q") { Where = Where("room", 1) }));
         Assert.Equal("date_without_offset", await Rule(new("q") { Where = Where("when", "2026-04-12") }));
+        Assert.Equal("empty_attribute", await Rule(new("q") { Where = Where("who", Array.Empty<string>()) }));
+        Assert.Equal("too_many_alternatives", await Rule(new("q") { Where = Where("size", Enumerable.Range(0, DocentLimits.MaxConditionCombinations + 1).ToArray()) }));
     }
 
     [Fact]

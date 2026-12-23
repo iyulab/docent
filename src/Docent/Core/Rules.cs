@@ -95,7 +95,25 @@ internal static partial class Rules
     }
 
     /// <summary>Normalizes attribute values against a collection's dictionary, ordered by name.</summary>
-    public static SortedDictionary<string, string[]> Attributes(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values, int? index)
+    public static SortedDictionary<string, string[]> Attributes(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values, int? index) =>
+        Normalize(collection, values, index, severalForOne: false);
+
+    /// <summary>
+    /// Normalizes the conditions of a search. Several values for an attribute that holds one are alternatives; for a multi
+    /// attribute all of them are wanted.
+    /// </summary>
+    public static SearchConditions Conditions(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values)
+    {
+        var normalized = Normalize(collection, values, null, severalForOne: true);
+        var conditions = new SearchConditions(
+            [.. normalized.Select(c => new SearchCondition(c.Key, c.Value, AnyOf: !collection.Attributes.First(a => a.Name == c.Key).Multi))]);
+        var ways = conditions.All.Where(c => c.AnyOf).Aggregate(1L, (n, c) => Math.Min(n * c.Values.Count, int.MaxValue));
+        if (ways > DocentLimits.MaxConditionCombinations)
+            throw DocentException.Invalid("too_many_alternatives", $"The conditions allow {ways} combinations of values; the limit is {DocentLimits.MaxConditionCombinations}. Name fewer values, or search several times.", conditions.All.Where(c => c.AnyOf).MaxBy(c => c.Values.Count)!.Name);
+        return conditions;
+    }
+
+    private static SortedDictionary<string, string[]> Normalize(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values, int? index, bool severalForOne)
     {
         var result = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var (name, value) in values ?? [])
@@ -106,7 +124,7 @@ internal static partial class Rules
             var items = Items(value).ToArray();
             if (items.Length == 0)
                 throw DocentException.Invalid("empty_attribute", $"{At(index)}The attribute '{name}' has no value. Leave it out instead.", name, index);
-            if (!definition.Multi && (items.Length > 1 || IsSequence(value)))
+            if (!severalForOne && !definition.Multi && (items.Length > 1 || IsSequence(value)))
                 throw DocentException.Invalid("attribute_not_multi", $"{At(index)}The attribute '{name}' holds one value, but a list was given. Declare it as multi to hold several.", name, index);
             result[name] = [.. items.Select(item => Normalize(definition, item, index)).Distinct(StringComparer.Ordinal)];
         }
@@ -119,8 +137,9 @@ internal static partial class Rules
     public static Dictionary<string, string[]> FromJson(string json) => JsonSerializer.Deserialize<Dictionary<string, string[]>>(json) ?? [];
 
     /// <summary>Whether a record meets every condition, judged on the stored values.</summary>
-    public static bool Meets(IReadOnlyDictionary<string, string[]> stored, SortedDictionary<string, string[]> conditions) =>
-        conditions.All(c => stored.TryGetValue(c.Key, out var values) && c.Value.All(wanted => values.Contains(wanted, StringComparer.Ordinal)));
+    public static bool Meets(IReadOnlyDictionary<string, string[]> stored, SearchConditions conditions) =>
+        conditions.All.All(c => stored.TryGetValue(c.Name, out var values)
+            && (c.AnyOf ? c.Values.Any(wanted => values.Contains(wanted, StringComparer.Ordinal)) : c.Values.All(wanted => values.Contains(wanted, StringComparer.Ordinal))));
 
     /// <summary>Turns stored values back into typed ones.</summary>
     public static IReadOnlyDictionary<string, object> Typed(CollectionRow collection, IReadOnlyDictionary<string, string[]> stored)
