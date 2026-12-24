@@ -146,6 +146,12 @@ public abstract class IntakeTests : ServerProcessTests
         Assert.True(line.GetProperty("oldest_waiting_seconds").GetInt32() >= 0);
         Assert.True((await _server.SyncAsync(many)).GetProperty("queue").GetProperty("waiting").GetInt32() > 50, "the one file waited for the many");
         Assert.False((await _server.SyncAsync(one)).GetProperty("queue").TryGetProperty("oldest_waiting_seconds", out _));
+
+        // Slow enough that the calls overlap on any machine: all that are allowed are used, and never one more.
+        _model.Delay = TimeSpan.FromSeconds(1);
+        for (var i = 0; i < 300 && _model.MostAtOnce < ServerProcess.MaxModelCalls; i++) await Task.Delay(100);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        _model.Delay = TimeSpan.FromMilliseconds(60);
         await _server.SettledAsync(many);
         Assert.Equal(ServerProcess.MaxModelCalls, _model.MostAtOnce);
     }
