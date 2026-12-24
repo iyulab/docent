@@ -1,0 +1,9 @@
+# A model for a server that has no internet: an image with nothing in it but the files of the model.
+# docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .     needs the image «docent» first
+ARG DOCENT=docent
+FROM ${DOCENT} AS download
+USER 0
+RUN ["dotnet", "/app/Docent.Server.dll", "prepare-model", "intfloat/multilingual-e5-small", "/models/multilingual-e5-small"]
+
+FROM scratch
+COPY --from=download /models /models

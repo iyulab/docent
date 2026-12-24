@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Docent.Quickstart;
@@ -273,6 +274,7 @@ internal sealed class ServerProcess : IAsyncDisposable
 {
     public const int MaxModelCalls = 3;
     private const string OperatorKey = "operator-key-of-the-tests";
+    private static readonly string Server = typeof(ServerProcess).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Server").Value!;
     private readonly Process _process;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _log = new();
     private Task _reading = Task.CompletedTask;
@@ -283,7 +285,7 @@ internal sealed class ServerProcess : IAsyncDisposable
 
     public static async Task<ServerProcess> StartAsync(string connection)
     {
-        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "Docent.Server.dll")]) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo("dotnet", [Server]) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var (name, value) in new[]
                  {
                      ("DOCENT_CONNECTION", connection), ("DOCENT_OPERATOR_KEY", OperatorKey), ("DOCENT_MAX_MODEL_CALLS", $"{MaxModelCalls}"), ("DOCENT_READERS", "6"), ("ASPNETCORE_URLS", "http://127.0.0.1:0"),

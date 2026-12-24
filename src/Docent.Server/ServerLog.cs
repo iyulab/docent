@@ -59,8 +59,10 @@ internal sealed partial class ServerLog(ILogger logger)
     public void FolderFailed(string ns, string collection, string folder, Exception e) =>
         Failure($"folder {Quote(folder)} failed · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
 
-    [LoggerMessage(1, LogLevel.Warning, "store {Store} · model {Model} {Trouble}")]
-    public partial void ReadinessChanged(string store, string model, string? trouble);
+    public void ReadinessChanged(string store, string model, string? trouble) => Readiness($"store {store} · model {model}{(trouble is null ? "" : $": {trouble}")}");
+
+    [LoggerMessage(1, LogLevel.Warning, "{Line}")]
+    private partial void Readiness(string line);
 
     [LoggerMessage(2, LogLevel.Information, "{Line}")]
     private partial void Request(string line);

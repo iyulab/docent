@@ -62,10 +62,11 @@ internal sealed class Health(KeyStore keys, SharedEmbedder model, SharedReranker
         stop.CancelAfter(Patience);
         try
         {
-            await ask(stop.Token).ConfigureAwait(false);
+            // A database that hangs may also hang while it is told to stop.
+            await ask(stop.Token).WaitAsync(Patience, ct).ConfigureAwait(false);
             return true;
         }
-        catch (Exception e) when (e is DocentException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is DocentException or TimeoutException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             return false;
         }

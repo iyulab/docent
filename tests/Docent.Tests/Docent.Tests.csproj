@@ -24,6 +24,11 @@
     <None Include="documents\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The server brings the package for local models along. Here it is left out, to see what a program without it is told; the tests that start a server take it from its own folder. -->
+  <Target Name="LeaveOutLocalModels" AfterTargets="CopyFilesToOutputDirectory">
+    <Delete Files="$(OutDir)Docent.Embedding.Local.dll" />
+  </Target>
+
   <!-- Every published version whose instances this one must open. Add each version here once it is published. -->
   <ItemGroup>
     <EarlierVersion Include="0.1.0" />
@@ -32,6 +37,7 @@
     <EarlierVersion Include="0.2.0" />
     <EarlierVersion Include="0.3.0" />
     <EarlierVersion Include="0.4.0" />
+    <AssemblyMetadata Include="Server" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\src\Docent.Server\$(OutputPath)Docent.Server.dll'))" />
     <AssemblyMetadata Include="EarlierVersions" Value="@(EarlierVersion)" />
   </ItemGroup>
 
