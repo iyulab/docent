@@ -52,11 +52,13 @@ internal static class HangulReader
 
     private static void AddTable(ExtractionBuilder builder, JsonElement table)
     {
-        foreach (var row in table.Each("rows"))
-        {
-            builder.AddRow(row.Each("cells").Select(c => string.Join(' ', c.Each("content").Select(p => Words(p, out _)))));
-            foreach (var nested in row.Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested);
-        }
+        var rows = table.Each("rows").ToArray();
+        builder.AddTable(
+            rows.Select(r => r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(p => Words(p, out _))), (int)c.Number("colspan"), (int)c.Number("rowspan"))).ToArray()),
+            after: at =>
+            {
+                foreach (var nested in rows[at].Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested);
+            });
     }
 
     private static bool IsSign(string? text) =>

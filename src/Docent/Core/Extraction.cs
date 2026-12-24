@@ -42,8 +42,21 @@ internal sealed class ExtractionBuilder
         _blocks.Add(new Block(start, _text.Length, heading, page));
     }
 
+    /// <summary>Adds the rows of a table, each cell in its column.</summary>
+    /// <param name="rows">The rows, with the cells that begin in them.</param>
+    /// <param name="page">The page the table is on.</param>
+    /// <param name="after">Called after each row with its number, for what stands inside its cells and is no line of its own.</param>
+    public void AddTable(IEnumerable<IReadOnlyList<GridCell>> rows, int? page = null, Action<int>? after = null)
+    {
+        foreach (var (at, row) in TableGrid.Lay([.. rows]).Index())
+        {
+            AddRow(row, page);
+            after?.Invoke(at);
+        }
+    }
+
     /// <summary>Adds a table row, its cells side by side.</summary>
-    public void AddRow(IEnumerable<string> cells, int? page = null)
+    private void AddRow(IEnumerable<string> cells, int? page = null)
     {
         var row = cells.Select(c => c.Trim().ReplaceLineEndings(" ")).ToArray();
         if (row.Any(c => c.Length > 0)) Add(string.Join(" | ", row), 0, page);

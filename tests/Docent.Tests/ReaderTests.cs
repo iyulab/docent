@@ -465,6 +465,10 @@ public sealed class ReaderTests
         Assert.Equal(["제1조 목적", "가) 가 항목", "나) 나 항목", "제2조 범위", "모자를 쓴다.", "예외는 없다.", "다음은 →", "남은 말x", "제3조 칸 하나 | 칸 둘"], Blocks(Read(Own("numbered.docx"))));
 
     [Fact]
+    public void Merged_cells_of_a_word_table_leave_the_others_in_their_columns() =>
+        Assert.Equal(["Team | Quarter 1 |  |", "| January | February | March", "Logistics | 12 | 15 | 9", "| 3 | 4 | 5"], Blocks(Read(Own("merged-cells.docx"))));
+
+    [Fact]
     public void What_a_word_file_hides_is_left_out_and_said()
     {
         var read = Read(Own("hidden.docx"));

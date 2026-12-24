@@ -61,7 +61,7 @@ internal static partial class MarkdownReader
                 builder.Add(lead + Words(heading.Inline), heading.Level);
                 break;
             case Table table:
-                foreach (var row in table.OfType<TableRow>()) builder.AddRow(row.OfType<TableCell>().Select(Cell));
+                builder.AddTable(table.OfType<TableRow>().Select(r => r.OfType<TableCell>().Select(c => new GridCell(Cell(c))).ToArray()));
                 break;
             case HtmlBlock html:
                 builder.Add(lead + WordsOf(html.Lines.ToString()));

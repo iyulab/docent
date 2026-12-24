@@ -17,6 +17,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - A page of a PDF file that holds a picture and hardly a line of letters, such as a table pasted as an image under its title, is named among those that are mostly a picture. The picture used to have to cover half the page.
 - What is filled into a PDF form is read, and so are text boxes and stamps laid over a page. They used to be left out without a word. A value that the file holds but paints nowhere makes the document `partial`, and the detail says so.
 - All pages of a PDF file that could not be read are named, however many.
+- Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
 - Undoc 0.34.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.

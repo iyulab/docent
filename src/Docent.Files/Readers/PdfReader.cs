@@ -61,7 +61,7 @@ internal static partial class PdfReader
                         break;
                     case "table":
                         if (element.Word("caption") is { } caption) builder.Add(caption, 0, number);
-                        foreach (var row in element.Each("rows")) builder.AddRow(row.Each("cells").Select(c => string.Join(' ', c.Each("content").Select(Words))), number);
+                        builder.AddTable(element.Each("rows").Select(r => r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(Words)), (int)c.Number("colspan"), (int)c.Number("rowspan"))).ToArray()), number);
                         break;
                     case "code" or "raw":
                         builder.Add(element.Word("content") ?? "", 0, number);

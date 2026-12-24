@@ -61,19 +61,27 @@ internal static class WordReader
 
     private static void AddTable(ExtractionBuilder builder, JsonElement table, ref int hidden)
     {
-        foreach (var row in table.Each("rows"))
+        var rows = table.Each("rows").ToArray();
+        var laid = new List<IReadOnlyList<GridCell>>();
+        foreach (var row in rows)
         {
-            var cells = new List<string>();
+            var cells = new List<GridCell>();
             foreach (var cell in row.Each("cells"))
             {
                 var words = new List<string>();
                 foreach (var paragraph in cell.Each("content")) words.Add(Words(paragraph, ref hidden));
-                cells.Add(string.Join(' ', words));
+                cells.Add(new GridCell(string.Join(' ', words), (int)cell.Number("col_span"), (int)cell.Number("row_span")));
             }
 
-            builder.AddRow(cells);
-            foreach (var nested in row.Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested, ref hidden);
+            laid.Add(cells);
         }
+
+        var inside = 0;
+        builder.AddTable(laid, after: at =>
+        {
+            foreach (var nested in rows[at].Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested, ref inside);
+        });
+        hidden += inside;
     }
 
     /// <summary>The words of a paragraph, after the number Word counts for it: «제3조» is how others refer to it. A bullet only says that this is a list.</summary>
