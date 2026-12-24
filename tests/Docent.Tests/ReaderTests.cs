@@ -383,6 +383,15 @@ public sealed class ReaderTests
     public void Automatic_numbers_in_word_are_part_of_the_text_and_bullets_are_not() =>
         Assert.Equal(["제1조 목적", "가) 가 항목", "나) 나 항목", "제2조 범위", "모자를 쓴다.", "예외는 없다.", "다음은 →", "남은 말x", "제3조 칸 하나 | 칸 둘"], Blocks(Read(Own("numbered.docx"))));
 
+    [Fact]
+    public void What_a_word_file_hides_is_left_out_and_said()
+    {
+        var read = Read(Own("hidden.docx"));
+
+        Assert.Equal(["보관 규정", "1. 첫째 항목", "점 항목", "보이는 글. 뒤의 글.", "합계 | 3,520 0 0 0 17,542"], Blocks(read));
+        Assert.Equal((DocumentReason.Partial, "it holds 9 characters of hidden text, which are left out"), (read.Reason, read.Detail));
+    }
+
     private static string Own(string name) => Path.Combine(AppContext.BaseDirectory, "documents", name);
 
     private static List<string> Blocks(Extraction read) => [.. read.Blocks.Select(b => read.Text[b.Start..b.End])];

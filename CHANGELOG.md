@@ -6,6 +6,10 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 - Fixed: a paragraph of a PDF file in a fixed-width font, such as a command or a serial number, was left out without a word when the rest of the file was in another font.
 - Fixed: a page of a PDF file whose letters are drawn as shapes was taken for a blank one. It is now named among the pages that could not be read, as is any page without words that shows something. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Fixed: a paragraph in a table cell of a Word file was left out when it repeated the one before it, so that the values of a cell such as «3,520 0 0 0 17,542» no longer stood beside their labels (Undoc 0.33.0).
+- Word files: numbers that belong to a paragraph style, such as «제1장» or «1.2», are part of the text, and a paragraph that sets its own outline level is a heading.
+- Text that a Word file hides is no longer quoted, since who opens the file does not see it. The document is `partial`, and its detail says how much was left out.
+- Word files are read on Linux and Windows machines with an ARM64 processor.
 
 ## 0.4.0
 

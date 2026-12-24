@@ -33,7 +33,7 @@ public static class DocumentReason
     /// <summary>The operating system did not let docent look into the folder, so what is there is not known. What lay in it has this reason too.</summary>
     public const string UnreadableFolder = "unreadable_folder";
 
-    /// <summary>Some of its pages could not be read. The others are found.</summary>
+    /// <summary>Some of its pages could not be read, or it hides text, which is left out. The rest is found.</summary>
     public const string Partial = "partial";
 }
 

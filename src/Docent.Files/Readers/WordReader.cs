@@ -18,13 +18,14 @@ internal static class WordReader
             using var document = UndocDocument.ParseBytes(content);
             using var json = Json.Parse(document.ToJson(false));
             var builder = new ExtractionBuilder();
+            var hidden = 0;
             foreach (var section in json.RootElement.Each("sections"))
             {
-                foreach (var block in section.Each("content")) Add(builder, block);
-                foreach (var note in section.Each("notes")) AddNote(builder, note);
+                foreach (var block in section.Each("content")) Add(builder, block, ref hidden);
+                foreach (var note in section.Each("notes")) AddNote(builder, note, ref hidden);
             }
 
-            return builder.Build();
+            return hidden == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, $"it holds {hidden} characters of hidden text, which are left out");
         }
         catch (UndocException e)
         {
@@ -35,51 +36,71 @@ internal static class WordReader
         }
     }
 
-    private static void Add(ExtractionBuilder builder, JsonElement block)
+    private static void Add(ExtractionBuilder builder, JsonElement block, ref int hidden)
     {
         switch (block.Word("type"))
         {
             case "Paragraph":
-                builder.Add(Words(block), block.Word("heading") is ['H', var level] ? level - '0' : 0);
+                builder.Add(Words(block, ref hidden), block.Word("heading") is ['H', var level] ? level - '0' : 0);
                 break;
             case "Table":
-                AddTable(builder, block);
+                AddTable(builder, block, ref hidden);
                 break;
             case "Note":
-                AddNote(builder, block);
+                AddNote(builder, block, ref hidden);
                 break;
         }
     }
 
-    private static void AddNote(ExtractionBuilder builder, JsonElement note)
+    private static void AddNote(ExtractionBuilder builder, JsonElement note, ref int hidden)
     {
         foreach (var block in note.Each("content"))
-            if (block.Part("type") is null) builder.Add(Words(block));
-            else Add(builder, block);
+            if (block.Part("type") is null) builder.Add(Words(block, ref hidden));
+            else Add(builder, block, ref hidden);
     }
 
-    private static void AddTable(ExtractionBuilder builder, JsonElement table)
+    private static void AddTable(ExtractionBuilder builder, JsonElement table, ref int hidden)
     {
         foreach (var row in table.Each("rows"))
         {
-            builder.AddRow(row.Each("cells").Select(c => string.Join(' ', c.Each("content").Select(Words))));
-            foreach (var nested in row.Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested);
+            var cells = new List<string>();
+            foreach (var cell in row.Each("cells"))
+            {
+                var words = new List<string>();
+                foreach (var paragraph in cell.Each("content")) words.Add(Words(paragraph, ref hidden));
+                cells.Add(string.Join(' ', words));
+            }
+
+            builder.AddRow(cells);
+            foreach (var nested in row.Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested, ref hidden);
         }
     }
 
     /// <summary>The words of a paragraph, after the number Word counts for it: «제3조» is how others refer to it. A bullet only says that this is a list.</summary>
-    private static string Words(JsonElement paragraph)
+    /// <param name="paragraph">The paragraph.</param>
+    /// <param name="hidden">Raised by the characters that Word does not show. Who opens the document does not find them, so they are not quoted.</param>
+    private static string Words(JsonElement paragraph, ref int hidden)
     {
         var text = new StringBuilder();
-        if (paragraph.Part("list_info") is { } list && list.Word("list_type") == "numbered" && list.Word("marker_text") is { Length: > 0 } number) text.Append(number).Append(' ');
+        var shown = true;
         foreach (var run in paragraph.Each("runs"))
         {
             // What the author struck out with tracked changes is not in the document any more.
             if (run.Word("revision") == "deleted") continue;
+            if (run.Part("style") is { } style && style.Is("hidden"))
+            {
+                var length = (run.Word("text") ?? "").Count(c => !char.IsWhiteSpace(c));
+                hidden += length;
+                shown &= length == 0;
+                continue;
+            }
+
             text.Append(run.Word("text"));
             if (run.Is("line_break")) text.Append('\n');
         }
 
+        // The number of a paragraph that is hidden as a whole is not shown either.
+        if ((shown || text.ToString().Trim().Length > 0) && paragraph.Part("list_info") is { } list && list.Word("list_type") == "numbered" && list.Word("marker_text") is { Length: > 0 } number) text.Insert(0, number + " ");
         return text.ToString();
     }
 }
