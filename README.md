@@ -194,8 +194,8 @@ api -X DELETE $at/documents/oven-manual.pdf                             # delete
 api -X DELETE "$at?confirm=manuals"                                     # delete all of them
 ```
 
-- **An upload is answered as soon as the file is safe**, with 202 and the state `queued`. Then it is `reading`, and `searchable` or `not_readable` with one of the [reasons](#files) above. `partial` means that a part was left out, and says which. Add `?wait=60` to wait up to a minute for the end, or ask again.
-- **A file that was accepted is not lost** when the server stops: it goes on where it was. The bytes of a file are deleted once it has been read. Only its text is kept.
+- **An upload is answered as soon as the file is safe**, with 202 and the state `queued`. Then it is `reading`, `stored` while its text is on the way into the index, and `searchable` or `not_readable` with one of the [reasons](#files) above. `partial` means that a part was left out, and says which. Add `?wait=60` to wait up to a minute for the end, or ask again.
+- **A file that was accepted is not lost** when the server stops: it goes on where it was. When the server stopped while it read a file, that file is read in a process of its own the next time, so that a file which ends its reader is told as `damaged` and holds up no other. The bytes of a file are deleted once it has been read. Only its text is kept.
 - **The same name replaces the document.** The earlier text is found until the new one is ready.
 - **Names may hold `/`**, and other characters escaped as in any URL.
 - **Attributes** are declared when a collection is created, and do not change afterwards. Send them beside the file, as a form:
@@ -207,7 +207,7 @@ api -X DELETE "$at?confirm=manuals"                                     # delete
   api $at/documents/search --json '{"query":"연차","where":{"team":"HR"}}'
   ```
 
-A refusal has a `rule` that does not change, such as `unknown_attribute`, and a `message` that says what to do. <http://localhost:8080/openapi.json> describes every address.
+A field that docent does not know is refused too, not skipped. A refusal has a `rule` that does not change, such as `unknown_attribute`, and a `message` that says what to do. <http://localhost:8080/openapi.json> describes every address.
 
 ### The same C# code
 
@@ -255,7 +255,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 | `DOCENT_MAX_MODEL_CALLS` | The most calls to the embedding model at once, 4 by default. |
 | `DOCENT_FOLDERS` | Where the folders to follow are. None by default. |
 
-- **Plan about 1 GB of memory** for the local model, and more for large files.
+- **Give the container 2 GB of memory** with the local model, and more for large files. Below 1.5 GB it can be ended while it works, and the log says so when it starts.
 - **One server for one instance.** It is not made to run several times on the same data.
 - **There is no TLS.** Put a reverse proxy in front of it before anybody reaches it over a network, and let the proxy pass bodies as large as your files.
 - **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.

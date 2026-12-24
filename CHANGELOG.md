@@ -12,6 +12,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
 - FluxIndex 0.117.0. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
+- `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.
+- Deleting a document or a record no longer waits until all of it is embedded.
 - Fixed: a handle of a deleted collection could still put documents into a new collection of the same name.
 - A document's name may not hold `..` as a part of its path.
 
