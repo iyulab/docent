@@ -10,7 +10,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
-- PDF files (Unpdf 0.61.0): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files (Unpdf 0.61.1): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit. It could be taken for a page number and left out.
 - A PDF file with a broken part or a broken font is no longer refused as a whole. The page that needs it is left out and named, and the others are read.
 - Text in a layer of a PDF file that is turned off is no longer quoted, since who opens the file does not see it. The document is `partial`, and its detail says how much was left out.
 - A page of a PDF file that holds a picture and hardly a line of letters, such as a table pasted as an image under its title, is named among those that are mostly a picture. The picture used to have to cover half the page.
