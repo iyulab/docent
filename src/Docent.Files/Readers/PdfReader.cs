@@ -1,12 +1,14 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Docent.Core;
 using Unpdf;
 
 namespace Docent.Readers;
 
 /// <summary>PDF: paragraphs, tables and lines in a fixed-width font, page by page.</summary>
-internal static class PdfReader
+internal static partial class PdfReader
 {
     public static Extraction Read(byte[] content)
     {
@@ -17,8 +19,8 @@ internal static class PdfReader
             // The end of a PDF file says where its parts are. When it is gone and parts are lost with it, letters come out
             // as other letters, often without a trace of it; nothing of that may be quoted.
             var quality = document.GetExtractionQuality();
-            var incomplete = quality.SkippedObjectCount > 0 || ((quality.SuppressedTextRuns > 0 || quality.UndecodableContentStreams > 0) && !PdfStreams.HaveEnd(content));
-            if ((quality.XrefReconstructed && incomplete) || !PdfStreams.AreWhole(content))
+            var incomplete = quality.SkippedObjectCount > 0 || ((quality.SuppressedTextRuns > 0 || quality.UndecodableContentStreams > 0) && !HasEnd(content));
+            if (quality.XrefReconstructed && incomplete)
                 return Extraction.Unreadable(DocumentReason.Damaged, "parts of the file are missing or broken, so its letters cannot be told");
             // Without a page that the file says it has, the numbers of those after it may be wrong as well.
             if (quality.PagesIncomplete) return Extraction.Unreadable(DocumentReason.Damaged, "pages of the file are missing, so the numbers of the others cannot be told");
@@ -45,8 +47,8 @@ internal static class PdfReader
             var number = (int)page.Number("number");
             var before = builder.Count;
 
-            // From a broken part come words that are cut off, and letters that were never written. Which ones, nothing says.
-            var broken = page.Number("undecodable_content_streams") > 0;
+            // From a broken part or a broken font come words that are cut off, and letters that were never written. Which ones, nothing says.
+            var broken = page.Number("undecodable_content_streams") > 0 || page.Each("damaged_fonts").Any();
             var unknown = false;
             foreach (var element in broken ? [] : page.Each("elements"))
             {
@@ -89,6 +91,24 @@ internal static class PdfReader
         if (pictured.Count > 0) details.Add($"a picture covers most of {Pages(pictured)}, and words that are part of it are not read");
         return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
     }
+
+    /// <summary>
+    /// Whether the file has its end: the last lines of a PDF file say where the table of its parts is, and it is there.
+    /// The reader rebuilds that table for some whole files as well, so its word alone does not tell one that was cut short.
+    /// </summary>
+    internal static bool HasEnd(byte[] content)
+    {
+        var tail = Encoding.Latin1.GetString(content.AsSpan(Math.Max(0, content.Length - 2048)));
+        if (End().Match(tail) is not { Success: true } end
+            || !int.TryParse(end.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var table) || table >= content.Length) return false;
+        return Table().IsMatch(Encoding.Latin1.GetString(content.AsSpan(table, Math.Min(64, content.Length - table))));
+    }
+
+    [GeneratedRegex(@"startxref\s+(\d+)\s+%%EOF\s*$")]
+    private static partial Regex End();
+
+    [GeneratedRegex(@"^\s*(?:xref|\d+\s+\d+\s+obj)")]
+    private static partial Regex Table();
 
     private static string Pages(List<int> numbers) =>
         $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", numbers.Take(20))}{(numbers.Count > 20 ? $" and {numbers.Count - 20} more" : "")}";

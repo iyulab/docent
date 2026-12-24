@@ -113,7 +113,7 @@ public sealed class ReaderTests
     }
 
     [Fact]
-    public void A_pdf_that_is_broken_inside_is_damaged_not_quoted()
+    public void A_page_of_a_pdf_that_is_broken_inside_is_told_and_not_quoted()
     {
         var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "공정/oven-manual.pdf"));
         var at = content.AsSpan().IndexOf("stream\n"u8) + 7;
@@ -121,7 +121,81 @@ public sealed class ReaderTests
 
         var read = FileReaders.For("a.pdf").Read(content);
 
-        Assert.Equal((DocumentReason.Damaged, ""), (read.Reason, read.Text));
+        Assert.Equal((DocumentReason.Partial, "page 1 could not be read, or not wholly"), (read.Reason, read.Detail));
+        Assert.Equal([2, 3], read.Blocks.Select(b => b.Page!.Value).Distinct());
+    }
+
+    /// <summary>One bit after the other is changed in each compressed part, of a page or of a font: no page may give other words and say nothing.</summary>
+    [Fact]
+    public void Whatever_part_of_a_pdf_is_broken_no_other_words_are_quoted()
+    {
+        var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "공정/oven-manual.pdf"));
+        var whole = PagesOf(FileReaders.For("a.pdf").Read(content));
+        var told = 0;
+        for (var at = 0; content.AsSpan(at).IndexOf("stream\n"u8) is >= 0 and var found;)
+        {
+            var start = at + found + 7;
+            at = start + content.AsSpan(start).IndexOf("endstream"u8) + 10;
+            foreach (var part in new[] { 5, 3, 2 })
+            {
+                var broken = (byte[])content.Clone();
+                broken[start + ((at - 10 - start) / part)] ^= 0x10;
+                var read = FileReaders.For("a.pdf").Read(broken);
+                if (read.Reason is not null) told++;
+                foreach (var (page, words) in PagesOf(read)) Assert.Equal(whole[page], words);
+                if (read.Reason is null) Assert.Equal(whole.Keys, PagesOf(read).Keys);
+            }
+        }
+
+        Assert.True(told > 0);
+
+        static SortedDictionary<int, string> PagesOf(Extraction read) =>
+            new(read.Blocks.GroupBy(b => b.Page ?? 0).ToDictionary(g => g.Key, g => string.Join('\n', g.Select(b => read.Text[b.Start..b.End]))));
+    }
+
+    [Fact]
+    public void Lines_at_the_right_edge_stay_where_they_stand()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("""
+            BT /F1 11 Tf 450 760 Td (2 March 2026) Tj ET
+            BT /F1 11 Tf 60 730 Td (To the heads of all teams) Tj ET
+            BT /F1 11 Tf 60 700 Td (The store is locked at six, and the key stays in the drawer.) Tj ET
+            BT /F1 11 Tf 440 670 Td (Head of Logistics) Tj ET
+            BT /F1 11 Tf 60 640 Td (Copy: General Affairs) Tj ET
+            """));
+
+        Assert.Null(read.Reason);
+        string[] lines = ["2 March 2026", "To the heads of all teams", "The store is locked", "Head of Logistics", "Copy: General Affairs"];
+        var places = lines.Select(l => read.Text.IndexOf(l, StringComparison.Ordinal)).ToArray();
+        Assert.DoesNotContain(-1, places);
+        Assert.Equal(places.Order(), places);
+    }
+
+    /// <summary>A PDF of one page. The layer «L1» is off.</summary>
+    private static byte[] Pdf(string drawn)
+    {
+        string[] parts =
+        [
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] /Order [6 0 R] >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> /Properties << /L1 6 0 R >> >> >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            $"<< /Length {drawn.Length} >>\nstream\n{drawn}\nendstream",
+            "<< /Type /OCG /Name (Draft) >>",
+        ];
+        var file = new StringBuilder("%PDF-1.7\n");
+        var places = new List<int>();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            places.Add(file.Length);
+            file.Append($"{i + 1} 0 obj\n{parts[i]}\nendobj\n");
+        }
+
+        var table = file.Length;
+        file.Append($"xref\n0 {parts.Length + 1}\n0000000000 65535 f \n");
+        foreach (var place in places) file.Append($"{place:D10} 00000 n \n");
+        file.Append($"trailer\n<< /Size {parts.Length + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(file.ToString());
     }
 
     /// <summary>A PDF that opens without a password but is locked against copying, with sixteen bytes changed in what its second page holds.</summary>
@@ -197,70 +271,14 @@ public sealed class ReaderTests
         Assert.Contains("The boiler is drained every Friday.", read.Text);
     }
 
-    [Theory]
-    [InlineData("/Length 20 /Filter /FlateDecode", false)]
-    [InlineData("/Type /ObjStm /N 3 /Filter /FlateDecode", false)]
-    [InlineData("/N 3 /Alternate /DeviceRGB /Filter /FlateDecode", true)]
-    [InlineData("/Subtype /Image /Filter /FlateDecode", true)]
-    [InlineData("/Subtype /Form /Resources << /ProcSet [/PDF /Text /ImageC] >> /Filter /FlateDecode", false)]
-    [InlineData("/Filter [ /ASCII85Decode /FlateDecode ]", false)]
-    public void Only_parts_that_letters_depend_on_must_be_whole(string keys, bool whole)
-    {
-        using var packed = new MemoryStream();
-        using (var deflate = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, true)) deflate.Write("BT (a) Tj ET"u8);
-        byte[] File(byte[] bytes) => Around(keys.Contains("85") ? Ascii85(bytes) : bytes);
-        byte[] Around(byte[] part) => [.. Encoding.ASCII.GetBytes($"1 0 obj\n<< {keys} >>\nstream\n"), .. part, .. "\nendstream\nendobj\n"u8];
-
-        Assert.True(PdfStreams.AreWhole(File(packed.ToArray())));
-        packed.GetBuffer()[packed.Length - 1] ^= 0xFF;
-        Assert.Equal(whole, PdfStreams.AreWhole(File(packed.ToArray())));
-    }
-
-    [Fact]
-    public void A_part_without_content_or_without_its_checksum_is_whole()
-    {
-        var rest = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(2, 200).Select(n => $"{n} 0 obj\n<< /Type /Page /Parent {n * 31} 0 R >>\nendobj\n")));
-        byte[] Around(ReadOnlySpan<byte> part, string end = "\nendstream\nendobj\n") => [.. "1 0 obj\n<< /Length 9 /Filter /FlateDecode >>\nstream\n"u8, .. part, .. Encoding.ASCII.GetBytes(end), .. rest];
-        using var packed = new MemoryStream();
-        using (var deflate = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, true)) deflate.Write(Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(0, 200).Select(n => $"BT ({n * 7919}) Tj ET "))));
-        var bytes = packed.ToArray();
-
-        Assert.True(PdfStreams.AreWhole(Around([])));
-        Assert.True(PdfStreams.AreWhole(Around([], "endstream\nendobj\n")));
-        for (var missing = 1; missing <= 4; missing++)
-        {
-            Assert.True(PdfStreams.AreWhole(Around(bytes.AsSpan(..^missing))), $"{missing} bytes of the checksum missing");
-            Assert.True(PdfStreams.AreWhole(Around(bytes.AsSpan(..^missing), "endstream\nendobj\n")), $"{missing} bytes missing, no line break");
-        }
-
-        // Letters are missing, or what is left of the checksum says that they are others.
-        foreach (var left in new[] { 3, bytes.Length / 2, bytes.Length - 8, bytes.Length - 5 }) Assert.False(PdfStreams.AreWhole(Around(bytes.AsSpan(..left))), $"cut after {left} of {bytes.Length} bytes");
-        bytes[^3] ^= 0xFF;
-        Assert.False(PdfStreams.AreWhole(Around(bytes.AsSpan(..^2))));
-    }
-
-    private static byte[] Ascii85(byte[] bytes)
-    {
-        var text = new StringBuilder();
-        foreach (var four in bytes.Chunk(4))
-        {
-            var group = four.Concat(new byte[4 - four.Length]).Aggregate(0u, (g, b) => (g << 8) | b);
-            var five = new char[5];
-            for (var i = 4; i >= 0; i--, group /= 85) five[i] = (char)('!' + (group % 85));
-            text.Append(four.Length == 4 && five.All(c => c == '!') ? "z" : new string(five, 0, four.Length + 1));
-        }
-
-        return Encoding.ASCII.GetBytes(text + "~>");
-    }
-
     [Fact]
     public void A_pdf_cut_short_has_no_end()
     {
         foreach (var file in Directory.GetFiles(SampleDocuments.Readable, "*.pdf", SearchOption.AllDirectories))
         {
             var content = File.ReadAllBytes(file);
-            Assert.True(PdfStreams.HaveEnd(content), file);
-            Assert.False(PdfStreams.HaveEnd(content[..(content.Length * 9 / 10)]), file);
+            Assert.True(PdfReader.HasEnd(content), file);
+            Assert.False(PdfReader.HasEnd(content[..(content.Length * 9 / 10)]), file);
         }
     }
 
