@@ -49,8 +49,16 @@ internal sealed class ServerContainer : IAsyncDisposable
     public static async Task<ServerContainer> StartAsync(string connection, More? more = null)
     {
         var server = await CreateAsync(connection, more);
-        await server.ReadyAsync();
-        return server;
+        try
+        {
+            await server.ReadyAsync();
+            return server;
+        }
+        catch
+        {
+            await server.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>Starts a server that is expected to give up, and returns what it says.</summary>
@@ -104,6 +112,7 @@ internal sealed class ServerContainer : IAsyncDisposable
         catch (InvalidOperationException)
         {
             await Docker.TryAsync("rm", "--force", name);
+            await Docker.TryAsync("volume", "rm", name);
             throw;
         }
 

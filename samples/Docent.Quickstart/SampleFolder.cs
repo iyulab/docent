@@ -40,10 +40,12 @@ internal sealed class SampleFolder : IDisposable
         }
     }
 
+    /// <summary>Writes a file, a little in the past: a file changed just now is read again by the next synchronization, to be sure.</summary>
     public void Write(string name, string text)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(At(name))!);
         File.WriteAllText(At(name), text);
+        File.SetLastWriteTimeUtc(At(name), DateTime.UtcNow.AddSeconds(-5));
     }
 
     /// <summary>
