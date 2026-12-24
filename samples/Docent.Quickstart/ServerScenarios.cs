@@ -71,7 +71,7 @@ internal sealed partial class ServerScenarios(Options options)
     private static string[] Comparable(string printed, bool onlyChecks) =>
         [.. printed.Split('\n').Where(l => !onlyChecks || l.Contains("[ok]") || l.Contains("[FAIL]")).Select(l => Passing().Replace(l.TrimEnd(), "…"))];
 
-    [GeneratedRegex(@"docent-quickstart-\w+|(?<=^location: |^  location: )\S+|(?<=took )[\d.]+ s|(?<=synced |finished )\d{4}-\S+( \S+)?|\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d\S*")]
+    [GeneratedRegex(@"docent-quickstart-\w+|(?<=^location: |^  location: )\S+|(?<=took )[\d.]+ s|(?<=synced |finished )\d{4}-\S+( \S+)?|\d{4}-\d\d-\d\d[T ]\d\d(:\d\d)+\S*")]
     private static partial Regex Passing();
 
     private sealed class Tee(TextWriter[] writers) : TextWriter

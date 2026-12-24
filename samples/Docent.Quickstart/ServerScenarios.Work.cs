@@ -47,7 +47,11 @@ internal sealed partial class ServerScenarios
             await Task.Delay(30);
         }
 
-        Check("they went from queued to reading to searchable", seen["공정/mold-check.docx"] is [.., "searchable"] && seen.Values.Any(s => s.Contains("queued")) && seen.Values.Any(s => s.Contains("reading")));
+        // Reading a small file takes milliseconds, so asking can miss "reading" and see "stored": read, and not in the index yet.
+        string[] way = ["queued", "reading", "stored", "searchable"];
+        var readable = seen.Where(d => d.Key != "contract.pdf").Select(d => d.Value.Select(s => Array.IndexOf(way, s)).ToArray()).ToArray();
+        Check("they went from queued over reading or stored to searchable, and never back",
+            readable.All(steps => steps[^1] == 3 && steps.Zip(steps.Skip(1)).All(p => p.First < p.Second)) && readable.Any(steps => steps.Contains(0)) && readable.Any(steps => steps.Contains(1) || steps.Contains(2)));
         Check("the file with a password is not_readable (encrypted)", seen["contract.pdf"][^1] == "not_readable (encrypted)");
 
         Say("Search:");

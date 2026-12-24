@@ -64,6 +64,21 @@ internal sealed class ServerContainer : IAsyncDisposable
     private static async Task<ServerContainer> CreateAsync(string connection, More? more)
     {
         await Built.Value;
+        for (var tries = 1; ; tries++)
+        {
+            try
+            {
+                return await CreateOnceAsync(connection, more);
+            }
+            catch (InvalidOperationException e) when (tries < 5 && e.Message.Contains("already in use", StringComparison.Ordinal))
+            {
+                // Somebody took the port after it was found free.
+            }
+        }
+    }
+
+    private static async Task<ServerContainer> CreateOnceAsync(string connection, More? more)
+    {
         int port;
         using (var probe = new TcpListener(IPAddress.Loopback, 0))
         {
@@ -82,7 +97,16 @@ internal sealed class ServerContainer : IAsyncDisposable
         if (more?.Models is { } models) arguments.AddRange(["--volume", $"{models}:/models:ro"]);
         else if (model is not null) arguments.AddRange(["--volume", $"{Path.GetFullPath(model)}:/models/{Path.GetFileName(model)}:ro"]);
         foreach (var setting in new[] { $"DOCENT_OPERATOR_KEY={OperatorKey}", $"DOCENT_CONNECTION={inside}" }.Concat(more?.Settings ?? [])) arguments.AddRange(["--env", setting]);
-        await Docker.RunAsync([.. arguments, Image]);
+        try
+        {
+            await Docker.RunAsync([.. arguments, Image]);
+        }
+        catch (InvalidOperationException)
+        {
+            await Docker.TryAsync("rm", "--force", name);
+            throw;
+        }
+
         if (more?.Network is not { } shut) return new ServerContainer(name, port);
 
         await Docker.RunAsync("run", "--detach", "--name", $"{name}-door", "--publish", $"127.0.0.1:{port}:8080", Tools, "nc", "-lk", "-p", "8080", "-e", "nc", name, "8080");
