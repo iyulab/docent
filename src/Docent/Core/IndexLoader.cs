@@ -9,6 +9,9 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     private const int GroupSize = 32;
     private const int EmbeddingBatch = 32;
 
+    /// <summary>What somebody waits to delete. Loading it further would only make them wait.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ItemKey, int> _unwanted = new();
+
     /// <summary>Loads the given items at their latest version; what remains behind is returned with the reason. <paramref name="embedded"/> hears how many texts the model was given.</summary>
     public async Task<IReadOnlyDictionary<string, string>> LoadAsync(string uid, IEnumerable<string> ids, CancellationToken ct, Action<int>? embedded = null)
     {
@@ -45,6 +48,19 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     /// </summary>
     public async Task<bool> DeleteAsync(ItemKey key, CancellationToken ct)
     {
+        _unwanted.AddOrUpdate(key, 1, (_, many) => many + 1);
+        try
+        {
+            return await DeleteUnwantedAsync(key, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (_unwanted.AddOrUpdate(key, 0, (_, many) => many - 1) == 0) _unwanted.TryRemove(new(key, 0));
+        }
+    }
+
+    private async Task<bool> DeleteUnwantedAsync(ItemKey key, CancellationToken ct)
+    {
         var owner = Guid.NewGuid().ToString("N");
         var waiting = System.Diagnostics.Stopwatch.StartNew();
         while (waiting.Elapsed <= timing.Wait)
@@ -71,7 +87,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
             await Task.Delay(timing.Poll, ct).ConfigureAwait(false);
         }
 
-        throw DocentException.NotAvailable(Noun + "_busy", $"The {Noun} '{key.Id}' is being loaded by somebody else, so it could not be deleted yet.", subject: key.Id);
+        throw DocentException.NotAvailable(Noun + "_busy", $"The {Noun} is being loaded into the index, so it could not be deleted yet. Delete it again in a moment.", subject: items.Kind == ItemKind.Record ? key.Id : null);
     }
 
     private async Task<DocentException?> LoadGroupAsync(string uid, string[] group, Dictionary<string, string> problems, Action<int>? embedded, CancellationToken ct)
@@ -84,9 +100,10 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
             var leased = await items.LeaseAsync(uid, remaining, owner, timing.Lease, ct).ConfigureAwait(false);
             if (leased.Count > 0)
             {
+                var isLeft = false;
                 try
                 {
-                    await LoadLeasedAsync(uid, owner, leased, remaining, problems, embedded, ct).ConfigureAwait(false);
+                    isLeft = await LoadLeasedAsync(uid, owner, leased, remaining, problems, embedded, ct).ConfigureAwait(false);
                 }
                 catch (DocentException e) when (e.Kind == DocentErrorKind.Unavailable)
                 {
@@ -97,7 +114,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
                 {
                     // What was loaded has given its lease back. The rest failed or was cancelled; a lease that cannot
                     // be released expires.
-                    if (leased.Any(l => remaining.Contains(l.Key.Id) || problems.ContainsKey(l.Key.Id))) await ReleaseAsync(uid, owner).ConfigureAwait(false);
+                    if (isLeft || leased.Any(l => remaining.Contains(l.Key.Id) || problems.ContainsKey(l.Key.Id))) await ReleaseAsync(uid, owner).ConfigureAwait(false);
                 }
 
                 waiting.Restart();
@@ -119,23 +136,27 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
         return null;
     }
 
-    private async Task LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedItem> leased, HashSet<string> remaining, Dictionary<string, string> problems, Action<int>? counted, CancellationToken ct)
+    /// <summary>Loads what is leased; true when some of it was left to whoever is deleting it.</summary>
+    private async Task<bool> LoadLeasedAsync(string uid, string owner, IReadOnlyList<LeasedItem> leased, HashSet<string> remaining, Dictionary<string, string> problems, Action<int>? counted, CancellationToken ct)
     {
         var parts = leased.SelectMany(item => item.Parts.Select(part => (Item: item.Key.Id, Part: part))).ToArray();
         var vectors = new Dictionary<string, float[]>(StringComparer.Ordinal);
         await using (KeepAlive(uid, [.. leased.Select(l => l.Key.Id)], owner))
-            foreach (var batch in parts.Chunk(EmbeddingBatch)) await EmbedAsync(batch, vectors, problems, ct).ConfigureAwait(false);
+            foreach (var batch in parts.Chunk(EmbeddingBatch))
+                if (batch.Where(p => !_unwanted.ContainsKey(new ItemKey(items.Kind, uid, p.Item))).ToArray() is { Length: > 0 } wanted) await EmbedAsync(wanted, vectors, problems, ct).ConfigureAwait(false);
 
         counted?.Invoke(vectors.Count);
 
         foreach (var item in leased.Where(l => problems.ContainsKey(l.Key.Id))) remaining.Remove(item.Key.Id);
-        var embedded = leased.Where(l => !problems.ContainsKey(l.Key.Id)).ToArray();
-        if (embedded.Length == 0) return;
+        var left = leased.Where(l => !problems.ContainsKey(l.Key.Id) && !l.Parts.All(p => vectors.ContainsKey(p.Id))).Select(l => l.Key.Id).ToHashSet(StringComparer.Ordinal);
+        remaining.ExceptWith(left);
+        var embedded = leased.Where(l => !problems.ContainsKey(l.Key.Id) && !left.Contains(l.Key.Id)).ToArray();
+        if (embedded.Length == 0) return left.Count > 0;
 
         // The model may have taken long. Whoever lost the lease must not touch the index.
         var held = (await items.RenewAsync(uid, [.. embedded.Select(l => l.Key.Id)], owner, timing.Lease, ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
         var ready = embedded.Where(l => held.Contains(l.Key.Id)).ToArray();
-        if (ready.Length == 0) return;
+        if (ready.Length == 0) return left.Count > 0;
         await index.ReplaceAsync([.. ready.Select(l => new IndexEntry(l.Key, [.. l.Parts.Select(p => (p, vectors[p.Id]))], Rules.FromJson(l.Attributes)))], ct).ConfigureAwait(false);
         foreach (var item in ready)
         {
@@ -152,6 +173,8 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
                     break;
             }
         }
+
+        return left.Count > 0;
     }
 
     private async Task EmbedAsync(IReadOnlyList<(string Item, ItemPart Part)> parts, Dictionary<string, float[]> vectors, Dictionary<string, string> problems, CancellationToken ct)
