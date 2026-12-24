@@ -66,13 +66,15 @@ internal abstract class SqlStore(SqlDialect dialect)
         }
         catch (Exception e) when (e is DbException or TimeoutException)
         {
-            throw DocentException.NotAvailable("store_unavailable", $"The {Dialect.Kind} store at {Dialect.Location} did not answer{(e is DbException d && Code(d) is { } code ? $" (code {code})" : "")}.", e, "Store");
+            throw DocentException.NotAvailable("store_unavailable", $"The {Dialect.Kind} store at {Dialect.Location} {(e is DbException d && Code(d) is { } code ? $"{(code is DiskFull or PostgresDiskFull ? "has no room left on its disk" : "did not answer")} (code {code})" : "did not answer")}.", e, "Store");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new DocentException(DocentErrorKind.InvalidInput, "store_refused", $"The folder {Dialect.Location} cannot be used for an instance: {e.GetType().Name}.", "Data Source", null, e);
         }
     }
+
+    private const string DiskFull = "13", PostgresDiskFull = "53100";
 
     private static string? Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : null);
 }
