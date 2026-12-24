@@ -205,7 +205,7 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         if (cause is TypeLoadException or MissingMemberException)
         {
             return DocentException.Conflicting("packages_mismatch",
-                $"The search index cannot run with the packages this program was built with ({cause.GetType().Name}: {cause.Message}).\nThe usual cause is Entity Framework Core in two versions. A program that uses EF Core 11 has to reference Microsoft.EntityFrameworkCore.Sqlite 11 as well.", inner: e);
+                $"The search index cannot run with the packages this program was built with ({cause.GetType().Name}: {cause.Message}).\nThe usual cause is Entity Framework Core in two versions. Reference every Entity Framework Core package of the program, also Microsoft.EntityFrameworkCore.Sqlite, in the same version.", inner: e);
         }
 
         var code = (e as DbException ?? cause as DbException)?.SqlState;

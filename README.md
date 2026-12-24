@@ -65,8 +65,6 @@ ran: hybrid (vector + keyword) · no rerank · no relevance floor · 3 candidate
 {"kind":"time","start":723,"end":2461}
 ```
 
-**When your program uses Entity Framework Core 11**, reference `Microsoft.EntityFrameworkCore.Sqlite` 11 in it as well. docent brings EF Core 10 along for its index, and NuGet raises only the parts your program names. Without the reference the program builds, and `OpenAsync` refuses with `packages_mismatch`.
-
 Run it again and the records are `unchanged`: the same content never raises a version.
 
 A search can be narrowed by the declared attributes. All conditions must hold; several values mean «is one of them», and for a `multi` attribute «has all of them»:
