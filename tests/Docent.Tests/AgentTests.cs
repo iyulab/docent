@@ -109,7 +109,7 @@ public abstract class AgentTests : IAsyncLifetime
         await c.Documents.PutAsync("other.txt", "다른 부품 AB-1"u8.ToArray());
         var id = Text(Passages(await CallAsync("search", new { query = "XR-7731" }))[0], "id");
 
-        var (tool, arguments) = ("find", JsonSerializer.SerializeToElement(new { id, text = "xr-7731 교체 주기" }));
+        var (tool, arguments) = ("find", JsonSerializer.SerializeToElement(new { id, text = "xr-7731 교체 주기".Normalize(NormalizationForm.FormD) }));
         var parts = new List<(int Start, int End)>();
         while (tool == "find")
         {

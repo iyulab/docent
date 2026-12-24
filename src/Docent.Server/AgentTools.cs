@@ -193,7 +193,7 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
     private async Task<AgentAnswer> FindAsync(string ns, AgentArguments given, CancellationToken ct)
     {
         var id = given.Text("id", "the id of a document, or of a passage in it, from a result");
-        var needle = given.Text("text", "the characters to look for");
+        var needle = given.Text("text", "the characters to look for").Normalize();
         var skip = given.Whole("skip", 0, 0, int.MaxValue);
         if (needle.Length > MaxNeedle) throw new AgentRefusal("too_large", $"The text to find has {needle.Length} characters; at most {MaxNeedle} are taken. A few words that stand together are enough.");
 
