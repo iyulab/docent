@@ -2,7 +2,7 @@
 
 Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding.Local` and `Docent.Files`. They share one version.
 
-## Unreleased
+## 0.4.0
 
 - Fixed: a PDF file was refused as a whole (`damaged`) when one of its compressed parts was empty or ended without its checksum, as some programs write them. Nothing is missing from such a file, and it is now read. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - PDF files (Unpdf 0.59.3): lines that begin alike are no longer read column by column, the last row of a table that runs onto the next page keeps its words together, a number in the last row of a page is no longer taken for the page number, and a table inside one of two columns stays in its place.
