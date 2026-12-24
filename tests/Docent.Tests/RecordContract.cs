@@ -14,7 +14,17 @@ public sealed class PostgresRecordContract(PostgresServer server) : RecordContra
     protected override Store Store { get; } = new PostgresStore(server);
 }
 
-/// <summary>What docent promises, through its public API only. Every store runs the same tests.</summary>
+public sealed class RemoteSqliteRecordContract : RecordContract
+{
+    protected override Store Store { get; } = new RemoteStore(new SqliteStore());
+}
+
+public sealed class RemotePostgresRecordContract(PostgresServer server) : RecordContract
+{
+    protected override Store Store { get; } = new RemoteStore(new PostgresStore(server));
+}
+
+/// <summary>What docent promises, through its public API only. Every store runs the same tests, inside the process and behind a server.</summary>
 public abstract class RecordContract : IAsyncLifetime
 {
     protected abstract Store Store { get; }
@@ -293,16 +303,17 @@ public abstract class RecordContract : IAsyncLifetime
     [Fact]
     public async Task Namespaces_do_not_see_each_other()
     {
-        await using var docent = await Store.OpenAsync();
-        var one = await Notes(docent.Namespace("t1"));
-        var two = await Notes(docent.Namespace("t2"));
+        await using var first = await Store.OpenAsync(ns: "t1");
+        await using var second = await Store.OpenAsync(ns: "t2");
+        var one = await Notes(first.Namespace("t1"));
+        var two = await Notes(second.Namespace("t2"));
         await one.PutAsync(new DocentRecord("a", "budget of one"));
         await two.PutAsync(new DocentRecord("a", "budget of two"));
 
         Assert.Equal("budget of one", Assert.Single((await one.SearchAsync("budget")).Hits).Text);
         Assert.Equal("budget of two", Assert.Single((await two.SearchAsync("budget")).Hits).Text);
-        await docent.Namespace("t1").DeleteAsync("notes", "notes");
-        Assert.Empty(await docent.Namespace("t1").ListAsync());
+        await first.Namespace("t1").DeleteAsync("notes", "notes");
+        Assert.Empty(await first.Namespace("t1").ListAsync());
         Assert.Equal("budget of two", Assert.Single((await two.SearchAsync("budget")).Hits).Text);
     }
 

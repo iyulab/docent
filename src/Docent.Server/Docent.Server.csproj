@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Docent.Server</RootNamespace>
+    <Description>docent as a server: one instance for many programs, over HTTP.</Description>
+    <!-- It is delivered as a container image, not as a package. -->
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Docent\Docent.csproj" />
+    <ProjectReference Include="..\Docent.Embedding.Local\Docent.Embedding.Local.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Docent.Files\Docent.Files.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Docent.Tests" />
+  </ItemGroup>
+
+</Project>

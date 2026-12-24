@@ -1,3 +1,4 @@
+using Docent.Server;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -36,7 +37,57 @@ public abstract class Store : IAsyncDisposable
 
     public abstract ValueTask DisposeAsync();
 
-    public async Task<DocentClient> OpenAsync(string embedding = Deterministic) => await DocentClient.OpenAsync($"{await PlaceAsync()};{embedding}");
+    /// <summary>Connects to the instance. A server lets a connection into one namespace only, so a test that uses another one says so here.</summary>
+    public virtual async Task<DocentClient> OpenAsync(string embedding = Deterministic, string ns = DocentClient.DefaultNamespace) => await DocentClient.OpenAsync($"{await PlaceAsync()};{embedding}");
+}
+
+/// <summary>An instance in the given store with a server in front of it. Only the connection string tells the difference.</summary>
+public sealed class RemoteStore(Store behind) : Store
+{
+    internal const string OperatorKey = "operator-key-of-the-tests";
+    private readonly SemaphoreSlim _starting = new(1);
+    private readonly Dictionary<string, DocentServer> _servers = [];
+
+    public override Task<string> PlaceAsync() => behind.PlaceAsync();
+
+    public override Task<string> DumpAsync() => behind.DumpAsync();
+
+    public override async Task<DocentClient> OpenAsync(string embedding = Deterministic, string ns = DocentClient.DefaultNamespace)
+    {
+        var server = await ServerAsync(embedding);
+        return await DocentClient.OpenAsync($"Endpoint={server.Address};Key={await IssueAsync(server, ns, "write")}");
+    }
+
+    internal static async Task<string> IssueAsync(DocentServer server, string ns, string access)
+    {
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", OperatorKey);
+        using var answer = await http.PostAsync($"{server.Address}/v1/keys", System.Net.Http.Json.JsonContent.Create(new { @namespace = ns, access }));
+        using var body = System.Text.Json.JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("key").GetString()!;
+    }
+
+    /// <summary>The server for this embedding; the first caller starts it.</summary>
+    internal async Task<DocentServer> ServerAsync(string embedding = Deterministic)
+    {
+        await _starting.WaitAsync();
+        try
+        {
+            if (!_servers.TryGetValue(embedding, out var server))
+                _servers[embedding] = server = await DocentServer.StartAsync(new ServerSettings { Connection = $"{await PlaceAsync()};{embedding}", OperatorKey = OperatorKey }, "http://127.0.0.1:0");
+            return server;
+        }
+        finally
+        {
+            _starting.Release();
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        foreach (var server in _servers.Values) await server.DisposeAsync();
+        await behind.DisposeAsync();
+    }
 }
 
 public sealed class SqliteStore : Store

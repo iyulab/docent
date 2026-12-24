@@ -168,6 +168,9 @@ internal static partial class Rules
         return conditions;
     }
 
+    /// <summary>Normalizes the values a search names, where an attribute that holds one value may be given several.</summary>
+    public static SortedDictionary<string, string[]> Wanted(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values) => Normalize(collection, values, null, severalForOne: true);
+
     private static SortedDictionary<string, string[]> Normalize(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values, int? index, bool severalForOne)
     {
         var result = new SortedDictionary<string, string[]>(StringComparer.Ordinal);

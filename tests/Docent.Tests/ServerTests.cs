@@ -1,0 +1,234 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Docent.Server;
+using Xunit;
+
+namespace Docent.Tests;
+
+public sealed class SqliteServerTests : ServerTests
+{
+    private protected override Store Behind { get; } = new SqliteStore();
+}
+
+public sealed class PostgresServerTests(PostgresServer server) : ServerTests
+{
+    private protected override Store Behind { get; } = new PostgresStore(server);
+}
+
+/// <summary>What the server promises beyond the API it shares with an instance inside the process: keys, namespaces and plain HTTP.</summary>
+public abstract class ServerTests : IAsyncLifetime
+{
+    private readonly HttpClient _http = new();
+    private RemoteStore _store = null!;
+    private DocentServer _server = null!;
+
+    private protected abstract Store Behind { get; }
+
+    public async ValueTask InitializeAsync()
+    {
+        _store = new RemoteStore(Behind);
+        _server = await _store.ServerAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _http.Dispose();
+        await _store.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task What_belongs_to_another_namespace_looks_as_if_it_were_not_there()
+    {
+        var mine = await KeyAsync("t1", "write");
+        var theirs = await KeyAsync("t2", "write");
+        await SendAsync(theirs, "PUT", "/v1/collections/secret", "{}");
+        await SendAsync(theirs, "PUT", "/v1/collections/secret/documents/a.txt", "비밀 문서");
+        await SendAsync(theirs, "PUT", "/v1/collections/shared", "{}");
+        await SendAsync(theirs, "PUT", "/v1/collections/shared/documents/a.txt", "비밀 문서");
+        await SendAsync(mine, "PUT", "/v1/collections/shared", "{}");
+        var id = JsonDocument.Parse((await SendAsync(theirs, "POST", "/v1/collections/shared/documents/search", """{"query":"비밀"}""")).Body).RootElement.GetProperty("passages")[0].GetProperty("id").GetString();
+
+        // Asked with my key, each of theirs is answered exactly as something that was never there.
+        foreach (var (method, theirsPath, nowhere) in new[]
+                 {
+                     ("GET", "/v1/collections/secret", "/v1/collections/nosuch"),
+                     ("DELETE", "/v1/collections/secret?confirm=secret", "/v1/collections/nosuch?confirm=nosuch"),
+                     ("GET", "/v1/collections/secret/documents/a.txt", "/v1/collections/nosuch/documents/a.txt"),
+                     ("GET", "/v1/collections/shared/documents/a.txt", "/v1/collections/shared/documents/b.txt"),
+                     ("DELETE", "/v1/collections/shared/documents/a.txt", "/v1/collections/shared/documents/b.txt"),
+                     ("GET", $"/v1/collections/shared/passages/{id}", "/v1/collections/shared/passages/0123456789abcdef0123456789abcdef/1/1"),
+                 })
+        {
+            var (status, body) = await SendAsync(mine, method, theirsPath);
+            var (absentStatus, absentBody) = await SendAsync(mine, method, nowhere);
+            Assert.Equal(HttpStatusCode.NotFound, status);
+            Assert.Equal((absentStatus, absentBody.Replace("nosuch", "secret")), (status, body));
+        }
+
+        Assert.DoesNotContain("secret", (await SendAsync(mine, "GET", "/v1/collections")).Body);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(theirs, "GET", "/v1/collections/secret/documents/a.txt")).Status);
+    }
+
+    [Fact]
+    public async Task A_read_key_changes_nothing()
+    {
+        var write = await KeyAsync("t1", "write");
+        var read = await KeyAsync("t1", "read");
+        await SendAsync(write, "PUT", "/v1/collections/c", "{}");
+        await SendAsync(write, "PUT", "/v1/collections/c/documents/a.txt", "문서");
+
+        foreach (var (method, path, body) in new[]
+                 {
+                     ("PUT", "/v1/collections/d", "{}"), ("DELETE", "/v1/collections/c?confirm=c", null), ("PUT", "/v1/collections/c/documents/b.txt", "문서"),
+                     ("DELETE", "/v1/collections/c/documents/a.txt", null), ("POST", "/v1/collections/c/records", """{"records":[{"id":"a","text":"b"}]}"""),
+                     ("DELETE", "/v1/collections/c/records/a", null), ("POST", "/v1/sync", null), ("POST", "/v1/collections/c/folder/begin", """{"folder":"/x"}"""),
+                     ("PUT", "/v1/collections/c/folder/files/a.txt", "문서"), ("POST", "/v1/collections/c/folder/delete", """{"id":"x"}"""),
+                 })
+            Refused(HttpStatusCode.Forbidden, "read_only_key", await SendAsync(read, method, path, body));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(read, "GET", "/v1/collections/c/documents/a.txt")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(read, "POST", "/v1/collections/c/documents/search", """{"query":"문서"}""")).Status);
+    }
+
+    [Fact]
+    public async Task Keys_are_issued_and_revoked_by_the_operator_and_kept_as_hashes_only()
+    {
+        var key = await KeyAsync("t1", "read");
+        Refused(HttpStatusCode.Unauthorized, "missing_key", await SendAsync(null, "GET", "/v1"));
+        Refused(HttpStatusCode.Unauthorized, "invalid_key", await SendAsync("dk_wrong", "GET", "/v1"));
+        Refused(HttpStatusCode.Forbidden, "operator_only", await SendAsync(key, "GET", "/v1/keys"));
+        Refused(HttpStatusCode.Forbidden, "operator_only", await SendAsync(key, "POST", "/v1/keys", """{"namespace":"t2","access":"write"}"""));
+        Refused(HttpStatusCode.Forbidden, "operator_key", await SendAsync(RemoteStore.OperatorKey, "GET", "/v1/collections"));
+
+        var listed = await SendAsync(RemoteStore.OperatorKey, "GET", "/v1/keys?namespace=t1");
+        var id = JsonDocument.Parse(listed.Body).RootElement.GetProperty("keys")[0].GetProperty("id").GetString();
+        Assert.DoesNotContain(key, listed.Body);
+        Assert.DoesNotContain(key[3..], await _store.DumpAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(key, "GET", "/v1")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(RemoteStore.OperatorKey, "DELETE", $"/v1/keys/{id}")).Status);
+        Refused(HttpStatusCode.Unauthorized, "invalid_key", await SendAsync(key, "GET", "/v1"));
+    }
+
+    [Fact]
+    public async Task A_namespace_goes_as_a_whole_and_leaves_the_others()
+    {
+        foreach (var ns in new[] { "t1", "t2" })
+        {
+            var key = await KeyAsync(ns, "write");
+            await SendAsync(key, "PUT", "/v1/collections/c", "{}");
+            await SendAsync(key, "PUT", "/v1/collections/c/documents/a.txt", $"문서 {ns}-marker");
+        }
+
+        Refused(HttpStatusCode.BadRequest, "confirmation_required", await SendAsync(RemoteStore.OperatorKey, "DELETE", "/v1/namespaces?namespace=t1"));
+        var (_, left) = await SendAsync(RemoteStore.OperatorKey, "DELETE", "/v1/namespaces?namespace=t1&confirm=t1");
+
+        Assert.Equal("""{"namespace":"t1","collections":0,"records":0,"documents":0,"passages":0}""", left);
+        Assert.Equal("""{"namespaces":[{"namespace":"t2","collections":1,"records":0,"documents":1,"passages":1}]}""", (await SendAsync(RemoteStore.OperatorKey, "GET", "/v1/namespaces")).Body);
+        if (Behind is PostgresStore) Assert.DoesNotContain("t1-marker", await _store.DumpAsync());
+    }
+
+    [Theory]
+    [InlineData("a/b.txt")]
+    [InlineData("a%2Fb.txt")]
+    [InlineData("100% 규정 (최종)+#1?.txt")]
+    [InlineData("/documents/x&y=z.txt")]
+    [InlineData("a//b.txt")]
+    [InlineData("back\\slash.txt")]
+    public async Task Names_arrive_as_they_are(string name)
+    {
+        await using var docent = await _store.OpenAsync();
+        var collection = await docent.Collections.EnsureAsync("c");
+
+        var put = await collection.Documents.PutAsync(name, "문서"u8.ToArray());
+        await collection.PutAsync(new DocentRecord(name, "레코드"));
+
+        Assert.Equal(name, put.Document.Name);
+        Assert.Equal(name, Assert.Single(await collection.Documents.ListAsync()).Name);
+        Assert.Equal("문서", (await collection.Documents.GetAsync(name))!.Text);
+        Assert.Equal("레코드", (await collection.GetAsync(name))!.Text);
+        Assert.True(await collection.Documents.DeleteAsync(name));
+        Assert.True(await collection.DeleteAsync(name));
+    }
+
+    [Fact]
+    public async Task A_wrong_address_or_key_is_refused_when_opening()
+    {
+        var key = await KeyAsync("t1", "read");
+        foreach (var (connection, rule, item) in new[]
+                 {
+                     ("Endpoint=http://127.0.0.1:1;Key=k", "server_unavailable", "Endpoint"),
+                     ($"Endpoint={_server.Address}/elsewhere;Key={key}", "no_such_address", null),
+                     ($"Endpoint={_server.Address};Key=dk_wrong", "invalid_key", "Key"),
+                     ($"Endpoint={_server.Address};Key={RemoteStore.OperatorKey}", "operator_key", "Key"),
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(() => DocentClient.OpenAsync(connection));
+            Assert.Equal((rule, item), (refusal.Rule, refusal.Subject));
+            Assert.DoesNotContain("dk_", refusal.ToString());
+        }
+
+        await using var docent = await DocentClient.OpenAsync($"Endpoint={_server.Address};Key={key}");
+        Assert.Equal("t1", docent.Collections.Namespace);
+        Assert.Equal((DocentErrorKind.Refused, "other_namespace"), Assert.Throws<DocentException>(() => docent.Namespace("t2")) is var other ? (other.Kind, other.Rule) : default);
+    }
+
+    [Theory]
+    [InlineData("not json", "invalid_json")]
+    [InlineData("", "invalid_json")]
+    [InlineData("null", "invalid_json")]
+    [InlineData("""{"query":7}""", "invalid_json")]
+    [InlineData("""{"query":"\ud800"}""", "invalid_json")]
+    [InlineData("{}", "empty_query")]
+    [InlineData("""{"query":"x","top":0}""", "invalid_top")]
+    [InlineData("""{"query":"x","where":{"team":null}}""", "attribute_type_mismatch")]
+    [InlineData("""{"query":"x","where":{"team":{"a":1}}}""", "attribute_type_mismatch")]
+    [InlineData("""{"query":"x","where":{"room":1}}""", "unknown_attribute")]
+    public async Task A_body_that_makes_no_sense_is_refused_by_rule(string body, string rule)
+    {
+        var key = await KeyAsync("t1", "write");
+        await SendAsync(key, "PUT", "/v1/collections/c", """{"attributes":[{"name":"team","type":"string"}]}""");
+
+        Refused(HttpStatusCode.BadRequest, rule, await SendAsync(key, "POST", "/v1/collections/c/documents/search", body));
+    }
+
+    [Theory]
+    [InlineData("DOCENT_CONNECTION", null, "missing_setting")]
+    [InlineData("DOCENT_OPERATOR_KEY", null, "missing_setting")]
+    [InlineData("DOCENT_OPERATOR_KEY", "short-secret", "invalid_setting")]
+    [InlineData("DOCENT_MAX_UPLOAD_MB", "many", "invalid_setting")]
+    public void A_wrong_setting_is_refused_by_name(string name, string? value, string rule)
+    {
+        var settings = new Dictionary<string, string?> { ["DOCENT_CONNECTION"] = "Data Source=x", ["DOCENT_OPERATOR_KEY"] = "0123456789abcdef", [name] = value };
+
+        var refusal = Assert.Throws<DocentException>(() => ServerSettings.From(new Microsoft.Extensions.Configuration.ConfigurationManager().Add(settings)));
+
+        Assert.Equal((rule, name), (refusal.Rule, refusal.Subject));
+        Assert.DoesNotContain("short-secret", refusal.Message);
+    }
+
+    private static void Refused(HttpStatusCode status, string rule, (HttpStatusCode Status, string Body) answer)
+    {
+        Assert.Equal((status, rule), (answer.Status, JsonDocument.Parse(answer.Body).RootElement.GetProperty("rule").GetString()));
+    }
+
+    private Task<string> KeyAsync(string ns, string access) => RemoteStore.IssueAsync(_server, ns, access);
+
+    private async Task<(HttpStatusCode Status, string Body)> SendAsync(string? key, string method, string path, string? body = null)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), _server.Address + path);
+        if (key is not null) request.Headers.Authorization = new("Bearer", key);
+        if (body is not null) request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+        using var answer = await _http.SendAsync(request);
+        return (answer.StatusCode, await answer.Content.ReadAsStringAsync());
+    }
+}
+
+internal static class SettingsExtensions
+{
+    public static Microsoft.Extensions.Configuration.IConfiguration Add(this Microsoft.Extensions.Configuration.ConfigurationManager manager, IDictionary<string, string?> settings)
+    {
+        foreach (var (name, value) in settings) manager[name] = value;
+        return manager;
+    }
+}

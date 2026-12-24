@@ -1,0 +1,176 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Docent.Core;
+
+namespace Docent.Remote;
+
+/// <summary>How a docent server and its clients write things down. Both sides use this one definition.</summary>
+internal static class Wire
+{
+    /// <summary>Names the generation of the collection a handle was given for, so that an old handle does not reach a new collection of the same name.</summary>
+    public const string CollectionHeader = "Docent-Collection";
+
+    public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        NumberHandling = JsonNumberHandling.Strict,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false), new RawJsonConverter() },
+    };
+
+    /// <summary>Normalized values as JSON writes them: one value by itself, several as a list.</summary>
+    public static IReadOnlyDictionary<string, object> Values(CollectionRow collection, IReadOnlyDictionary<string, string[]> normalized)
+    {
+        var lists = Rules.Typed(collection with { Attributes = [.. collection.Attributes.Select(a => a with { Multi = true })] }, normalized);
+        return lists.ToDictionary(v => v.Key, v => v.Value is Array { Length: 1 } one && !collection.Attributes.First(a => a.Name == v.Key).Multi ? one.GetValue(0)! : v.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>Values as they came over the wire, with the types the collection declares.</summary>
+    public static IReadOnlyDictionary<string, object> Typed(CollectionRow collection, IReadOnlyDictionary<string, object>? values) =>
+        Rules.Typed(collection, Rules.Attributes(collection, values, null));
+}
+
+/// <summary>A piece of JSON that travels exactly as it was written.</summary>
+internal sealed record RawJson(string Text);
+
+internal sealed class RawJsonConverter : JsonConverter<RawJson>
+{
+    public override RawJson Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        return new RawJson(document.RootElement.GetRawText());
+    }
+
+    public override void Write(Utf8JsonWriter writer, RawJson value, JsonSerializerOptions options) => writer.WriteRawValue(value.Text, skipInputValidation: true);
+}
+
+/// <summary>A refused request.</summary>
+internal sealed record ErrorBody(string Kind, string Rule, string Message, string? Subject, int? Index, bool Retryable)
+{
+    public static ErrorBody From(DocentException e) => new(JsonNamingPolicy.SnakeCaseLower.ConvertName(e.Kind.ToString()), e.Rule, e.Message, e.Subject, e.Index, e.IsRetryable);
+
+    public DocentException ToException() => new(
+        Enum.TryParse<DocentErrorKind>(Kind.Replace("_", "", StringComparison.Ordinal), ignoreCase: true, out var kind) ? kind : DocentErrorKind.Unavailable, Rule, Message, Subject, Index);
+}
+
+/// <summary>What a key opens, and what the instance behind it is.</summary>
+internal sealed record InstanceBody(string Version, string Namespace, KeyAccess Access, string Store, int Format, EmbeddingSpace EmbeddingSpace, InstanceLimits Limits, int? MaxPassageTokens);
+
+/// <summary>What a key may do in its namespace.</summary>
+internal enum KeyAccess
+{
+    Read,
+    Write,
+}
+
+internal sealed record DeclareBody(string? Description, IReadOnlyList<AttributeDefinition>? Attributes);
+
+internal sealed record CollectionBody(
+    string Id, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt,
+    long Records, long LaggingRecords, DocumentCounts Documents, bool? Created = null)
+{
+    public static CollectionBody From(CollectionRow row, DocumentCounts? documents, bool? created = null) =>
+        new(row.Uid, row.Name, row.Description, row.Attributes, row.CreatedAt, row.Records, row.Lagging, documents ?? DocumentCounts.None, created);
+
+    public CollectionRow ToRow(string ns) => new(Id, ns, Name, Description, Attributes, CreatedAt, Records, LaggingRecords);
+}
+
+internal sealed record CollectionsBody(IReadOnlyList<CollectionBody> Collections);
+
+/// <summary>A record on its way to the server.</summary>
+internal sealed record RecordBody(string? Id, string? Text, IReadOnlyDictionary<string, object>? Attributes, RawJson? Anchor);
+
+internal sealed record RecordsBody(IReadOnlyList<RecordBody?>? Records);
+
+internal sealed record PutResultsBody(IReadOnlyList<PutResult> Results);
+
+internal sealed record StoredRecordBody(
+    string Id, string Text, IReadOnlyDictionary<string, object> Attributes, RawJson? Anchor, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IndexState Index, double? Score = null)
+{
+    public static StoredRecordBody From(StoredRecord r, double? score = null) => new(r.Id, r.Text, r.Attributes, r.Anchor is { } a ? new RawJson(a.Json) : null, r.Version, r.CreatedAt, r.UpdatedAt, r.Index, score);
+
+    public StoredRecord ToRecord(CollectionRow collection) => new(Id, Text, Wire.Typed(collection, Attributes), Anchor is null ? null : Docent.Anchor.Parse(Anchor.Text), Version, CreatedAt, UpdatedAt, Index);
+}
+
+internal sealed record SearchBody(string? Query, int? Top, IReadOnlyDictionary<string, object>? Where, IReadOnlyDictionary<string, object>? WhereAny, IReadOnlyCollection<string>? Among)
+{
+    public SearchRequest ToRequest() => new(Query ?? "")
+    {
+        Top = Top ?? 10,
+        Where = Where?.ToDictionary() ?? [],
+        WhereAny = WhereAny?.ToDictionary() ?? [],
+        Among = Among,
+    };
+}
+
+internal sealed record RecordHitsBody(IReadOnlyList<StoredRecordBody> Hits, SearchExplanation Explanation);
+
+/// <summary>Where a document is on its way to being found.</summary>
+internal enum DocumentState
+{
+    /// <summary>It is stored, but its text is not in the index yet.</summary>
+    Stored,
+
+    /// <summary>A search finds it.</summary>
+    Searchable,
+
+    /// <summary>It gave no text; the reason says why.</summary>
+    NotReadable,
+}
+
+internal sealed record DocumentBody(
+    string Name, DocumentState State, string? Reason, string? Detail, long Version, long Passages, IReadOnlyDictionary<string, object> Attributes,
+    long Size, string? Hash, string Reader, DateTimeOffset UpdatedAt)
+{
+    public static DocumentBody From(DocumentInfo d) => new(
+        d.Name, !d.IsReadable ? DocumentState.NotReadable : d.Index == IndexState.Current ? DocumentState.Searchable : DocumentState.Stored,
+        d.Reason, d.Detail, d.Version, d.Passages, d.Attributes, d.Size, d.Hash, d.Reader, d.UpdatedAt);
+
+    public DocumentInfo ToInfo(CollectionRow collection) => new(
+        Name, Wire.Typed(collection, Attributes), Passages, Reason, Detail, State == DocumentState.Searchable ? IndexState.Current : IndexState.NotIndexed, Version, Size, Hash, Reader, UpdatedAt);
+}
+
+internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents);
+
+internal sealed record ChangeBody(DocumentOutcome Outcome, DocumentBody Document, string? Problem)
+{
+    public static ChangeBody From(DocumentChange c) => new(c.Outcome, DocumentBody.From(c.Document), c.Problem);
+
+    public DocumentChange ToChange(CollectionRow collection) => new(Outcome, Document.ToInfo(collection), null, Problem);
+}
+
+/// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
+internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null)
+{
+    public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score);
+
+    public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id));
+}
+
+internal sealed record PassageHitsBody(IReadOnlyList<PassageBody> Passages, PassageExplanationBody Explanation);
+
+internal sealed record PassageExplanationBody(
+    int VectorCandidates, int KeywordCandidates, int Candidates, int Accepted, long LaggingDocuments, long NotCoveredCount, IReadOnlyList<DocumentBody> NotCovered, FolderState? Folder, EmptyReason EmptyReason)
+{
+    public static PassageExplanationBody From(DocumentSearchExplanation e) => new(
+        e.VectorCandidates, e.KeywordCandidates, e.Candidates, e.Accepted, e.LaggingDocuments, e.NotCoveredCount, [.. e.NotCovered.Select(DocumentBody.From)], e.Folder, e.EmptyReason);
+
+    public DocumentSearchExplanation ToExplanation(CollectionRow collection) => new(
+        VectorCandidates, KeywordCandidates, Candidates, Accepted, LaggingDocuments, NotCoveredCount, [.. NotCovered.Select(d => d.ToInfo(collection))], Folder, EmptyReason);
+}
+
+internal sealed record WindowBody(IReadOnlyList<PassageBody> Passages, int Position, string Text);
+
+internal sealed record StoredDocumentBody(DocumentBody Document, string Text, IReadOnlyList<PassageBody> Passages);
+
+/// <summary>One step of a client that brings a collection in step with a folder on its side. Each call uses the fields it needs.</summary>
+internal sealed record FolderCall(
+    string? Id = null, IReadOnlyCollection<string>? Ids = null, string? Name = null, string? To = null, string? Folder = null, long Run = 0,
+    FileFacts? File = null, Unread? Why = null, IReadOnlyDictionary<string, object>? Attributes = null);
+
+/// <summary>The answer to a <see cref="FolderCall"/>.</summary>
+internal sealed record FolderAnswer(
+    string? Folder = null, IReadOnlyDictionary<string, ReaderFacts>? Readers = null, IReadOnlyList<DocumentRow>? Documents = null, long Run = 0, bool Done = false,
+    WrittenDocument? Written = null, long Passages = 0, string? Text = null, IReadOnlyDictionary<string, string>? Problems = null, int Embedded = 0);

@@ -6,6 +6,7 @@
     <Project Path="src/Docent.Client/Docent.Client.csproj" />
     <Project Path="src/Docent.Embedding.Local/Docent.Embedding.Local.csproj" />
     <Project Path="src/Docent.Files/Docent.Files.csproj" />
+    <Project Path="src/Docent.Server/Docent.Server.csproj" />
     <Project Path="src/Docent/Docent.csproj" />
   </Folder>
   <Folder Name="/tests/">

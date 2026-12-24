@@ -8,6 +8,9 @@ namespace Docent;
 /// <summary>Opens or creates the instance a connection names. This is the one place that picks implementations.</summary>
 internal static class InstanceOpener
 {
+    public static SqlDialect DialectFor(ConnectionInfo connection) =>
+        connection.IsPostgres ? new PostgresDialect(connection.DriverItems, connection.SchemaName) : new SqliteDialect(connection.Folder!);
+
     public static Task<RecordCore> OpenAsync(ConnectionInfo connection, CancellationToken ct) =>
         OpenAsync(connection, (recorded, location) => EmbedderFactory.CreateAsync(connection, recorded, location, ct), ct);
 
@@ -16,7 +19,7 @@ internal static class InstanceOpener
     /// <param name="ct">Cancels the opening.</param>
     internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct)
     {
-        SqlDialect dialect = connection.IsPostgres ? new PostgresDialect(connection.DriverItems, connection.SchemaName) : new SqliteDialect(connection.Folder!);
+        var dialect = DialectFor(connection);
         var store = new SqlRecordStore(dialect);
         IEmbedder? embedder = null;
         ISearchIndex? index = null;

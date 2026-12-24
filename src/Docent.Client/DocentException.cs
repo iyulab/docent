@@ -12,6 +12,9 @@ public enum DocentErrorKind
     /// <summary>The request contradicts what the instance already holds, or the program's packages do not fit each other. Sending it again unchanged fails again.</summary>
     Conflict,
 
+    /// <summary>The key of the connection does not allow the request. Sending it again with the same key fails again.</summary>
+    Refused,
+
     /// <summary>Something docent depends on did not answer. The same request can succeed later.</summary>
     Unavailable,
 }
@@ -59,6 +62,7 @@ public sealed class DocentException : Exception
         DocentErrorKind.InvalidInput => "invalid input",
         DocentErrorKind.NotFound => "not found",
         DocentErrorKind.Conflict => "conflict",
+        DocentErrorKind.Refused => "refused",
         _ => "unavailable",
     };
 
@@ -70,6 +74,9 @@ public sealed class DocentException : Exception
 
     internal static DocentException Conflicting(string rule, string message, string? subject = null, Exception? inner = null) =>
         new(DocentErrorKind.Conflict, rule, message, subject, null, inner);
+
+    internal static DocentException Forbidden(string rule, string message, string? subject = null) =>
+        new(DocentErrorKind.Refused, rule, message, subject);
 
     internal static DocentException NotAvailable(string rule, string message, Exception? inner = null, string? subject = null) =>
         new(DocentErrorKind.Unavailable, rule, message, subject, null, inner);

@@ -1,4 +1,6 @@
-namespace Docent.Core;
+using Docent.Core;
+
+namespace Docent.Remote;
 
 /// <summary>What a connection string says about a docent server.</summary>
 internal sealed record RemoteConnection(Uri Address, string Key)
@@ -15,9 +17,4 @@ internal sealed record RemoteConnection(Uri Address, string Key)
             ? new RemoteConnection(new Uri(address.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/"), key)
             : throw ConnectionItems.Bad("missing_connection_item", KeyItem, $"is missing. A docent server opens with a key: '{Endpoint}=…; {KeyItem}=…'");
     }
-}
-
-internal static class RemoteInstance
-{
-    public static Task<IDocentInstance> OpenAsync(RemoteConnection connection, CancellationToken ct) => throw new NotImplementedException();
 }

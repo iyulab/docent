@@ -18,7 +18,21 @@ public sealed class PostgresDocuments(PostgresServer server) : DocumentContract
     private protected override Store Fresh() => new PostgresStore(server);
 }
 
-/// <summary>What documents and folders promise, whatever the store.</summary>
+public sealed class RemoteSqliteDocuments : DocumentContract
+{
+    private protected override Store Store { get; } = new RemoteStore(new SqliteStore());
+
+    private protected override Store Fresh() => new RemoteStore(new SqliteStore());
+}
+
+public sealed class RemotePostgresDocuments(PostgresServer server) : DocumentContract
+{
+    private protected override Store Store { get; } = new RemoteStore(new PostgresStore(server));
+
+    private protected override Store Fresh() => new RemoteStore(new PostgresStore(server));
+}
+
+/// <summary>What documents and folders promise, whatever the store, inside the process and behind a server.</summary>
 public abstract class DocumentContract : IAsyncLifetime
 {
     private readonly TemporaryFolder _folder = new();
