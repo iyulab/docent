@@ -1,6 +1,17 @@
 # Changelog
 
-Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding.Local` and `Docent.Files`. They share one version.
+Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local` and `Docent.Files`, or the server. They share one version.
+
+## Unreleased
+
+- docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.
+- `Endpoint=…; Key=…` in the connection string connects `DocentClient` to a server. The code of the program stays the same.
+- New package `Docent.Client`, under the MIT license: the public types, and all that a program needs which only talks to a server. `Docent` depends on it, so programs that reference `Docent` need no change in their source. Build them again: the types moved to another assembly.
+- `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
+- Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
+- `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
+- Fixed: a handle of a deleted collection could still put documents into a new collection of the same name.
+- A document's name may not hold `..` as a part of its path.
 
 ## 0.4.1
 
