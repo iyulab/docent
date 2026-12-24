@@ -246,7 +246,7 @@ public abstract class LoadingTests : IAsyncLifetime
     {
         await using var core = await CoreAsync();
         var c = await CollectionAsync(core);
-        _index.OnceBeforeReplace = async () => await core.Documents.WriteAsync(c, Draft(core, c, "나중 글"), default);
+        _index.OnceBeforeReplace = async () => await core.Documents.WriteAsync(c, Draft(core, "나중 글"), default);
 
         Assert.Null(await PutAsync(core, c, "먼저 글"));
 
@@ -258,7 +258,7 @@ public abstract class LoadingTests : IAsyncLifetime
     {
         await using var core = await CoreAsync(new Slow());
         var c = await CollectionAsync(core);
-        var written = await core.Documents.WriteAsync(c, Draft(core, c, "느린 글"), default);
+        var written = await core.Documents.WriteAsync(c, Draft(core, "느린 글"), default);
         var loading = core.Documents.LoadAsync(c, [written.Id], default);
         await Task.Delay(1500);
 
@@ -271,8 +271,8 @@ public abstract class LoadingTests : IAsyncLifetime
     {
         await using var core = await CoreAsync(new Picky());
         var c = await CollectionAsync(core);
-        var good = await core.Documents.WriteAsync(c, Draft(core, c, "받는 글", "good"), default);
-        var bad = await core.Documents.WriteAsync(c, Draft(core, c, string.Join("\n", Enumerable.Range(0, 300).Select(i => i == 200 ? "거절할 글" : $"받는 글 {i}")), "bad"), default);
+        var good = await core.Documents.WriteAsync(c, Draft(core, "받는 글", "good"), default);
+        var bad = await core.Documents.WriteAsync(c, Draft(core, string.Join("\n", Enumerable.Range(0, 300).Select(i => i == 200 ? "거절할 글" : $"받는 글 {i}")), "bad"), default);
 
         var problems = await core.Documents.LoadAsync(c, [good.Id, bad.Id], default);
 
@@ -304,16 +304,16 @@ public abstract class LoadingTests : IAsyncLifetime
         Assert.Equal("two", Assert.Single((await collection.Documents.SearchAsync("two")).Passages).Text);
     }
 
-    private static DocumentDraft Draft(RecordCore core, CollectionRow c, string text, string name = "d")
+    private static DocumentDraft Draft(RecordCore core, string text, string name = "d")
     {
         var builder = new ExtractionBuilder();
         builder.Add(text);
-        return core.Documents.Draft(c, name, false, new FileFacts("h", 1, 0, "test"), builder.Build(), null);
+        return core.Documents.Draft(name, false, new FileFacts("h", 1, 0, "test"), builder.Build(), null);
     }
 
     private static async Task<string?> PutAsync(RecordCore core, CollectionRow c, string text)
     {
-        var written = await core.Documents.WriteAsync(c, Draft(core, c, text), default);
+        var written = await core.Documents.WriteAsync(c, Draft(core, text), default);
         return (await core.Documents.LoadAsync(c, [written.Id], default)).GetValueOrDefault(written.Id);
     }
 

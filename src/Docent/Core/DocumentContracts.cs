@@ -1,12 +1,5 @@
 namespace Docent.Core;
 
-/// <summary>A file as it was seen: what its content is, and the signs that tell cheaply whether it may have changed.</summary>
-/// <param name="Hash">The SHA-256 of its content; null when it could not be read.</param>
-/// <param name="Size">Its size in bytes.</param>
-/// <param name="Modified">When it was last modified, in ticks; 0 when that says nothing, so that the content is compared next time.</param>
-/// <param name="Reader">What reads this kind of file, and which version of it.</param>
-internal sealed record FileFacts(string? Hash, long Size, long Modified, string Reader);
-
 /// <summary>A document as it goes into the store.</summary>
 /// <param name="Name">Its name.</param>
 /// <param name="FromFolder">Whether it mirrors a file of the collection's folder, and goes when the file goes.</param>
@@ -16,30 +9,8 @@ internal sealed record FileFacts(string? Hash, long Size, long Modified, string 
 /// <param name="Attributes">Its attributes; null leaves those it has.</param>
 internal sealed record DocumentDraft(string Name, bool FromFolder, FileFacts File, Extraction Extraction, IReadOnlyList<PassageSpan> Passages, string? Attributes);
 
-/// <summary>A document as it sits in the store, without its text.</summary>
-internal sealed record DocumentRow(
-    string Id, string Name, bool FromFolder, FileFacts File, string State, string? Reason, string? Detail, string Attributes,
-    long Passages, long Version, long IndexedVersion, DateTimeOffset UpdatedAt)
-{
-    /// <summary>It has text.</summary>
-    public const string Readable = "readable";
-
-    /// <summary>Its file was read and gave no text.</summary>
-    public const string Unreadable = "unreadable";
-
-    /// <summary>Its file cannot be looked at now. The text is kept, unseen, until the file is read again.</summary>
-    public const string Withheld = "withheld";
-
-    public IndexState Index => State == Readable && IndexedVersion == Version ? IndexState.Current : IndexState.NotIndexed;
-
-    public bool IsLagging => IndexedVersion != Version;
-}
-
 /// <summary>A passage as it sits in the store.</summary>
 internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text);
-
-/// <summary>What a write did to a document.</summary>
-internal sealed record WrittenDocument(string Id, long Version, PutOutcome Outcome, long IndexedVersion);
 
 /// <summary>The source of truth for documents. Every method is one short unit of work.</summary>
 internal interface IDocumentStore

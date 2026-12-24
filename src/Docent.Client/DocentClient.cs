@@ -1,7 +1,4 @@
 using Docent.Core;
-using Docent.Embeddings;
-using Docent.Engine;
-using Docent.Storage;
 
 namespace Docent;
 
@@ -15,24 +12,28 @@ public sealed class DocentClient : IAsyncDisposable
     /// <summary>The namespace <see cref="Collections"/> works in.</summary>
     public const string DefaultNamespace = "default";
 
-    private readonly RecordCore _core;
+    internal const string EnginePackage = "Docent";
 
-    internal DocentClient(RecordCore core)
+    private readonly IDocentInstance _instance;
+
+    internal DocentClient(IDocentInstance instance)
     {
-        _core = core;
-        Collections = new DocentCollections(core, DefaultNamespace);
+        _instance = instance;
+        Collections = new DocentCollections(instance, instance.OwnNamespace);
     }
 
-    /// <summary>The collections of the default namespace.</summary>
+    /// <summary>The collections of the default namespace or, on a server, of the namespace the key belongs to.</summary>
     public DocentCollections Collections { get; }
 
     /// <summary>The vectors this instance holds.</summary>
-    public EmbeddingSpace EmbeddingSpace => _core.Facts.Space;
+    public EmbeddingSpace EmbeddingSpace => _instance.Space;
 
     /// <summary>
     /// Opens the instance a connection string names, creating it when there is none, for example
     /// <c>Data Source=./docent-data; Embedding=local; Model=./models/multilingual-e5-small</c> or
     /// <c>Store=postgres; Host=db; Database=app; Username=app; Password=…; Embedding=openai; Embedding Endpoint=http://models/v1; Model=bge-m3; Dimensions=1024</c>.
+    /// With <c>Endpoint=http://docent:8080; Key=…</c> it connects to a docent server instead, and everything else stays the same.
+    /// An instance inside the process needs the package <c>Docent</c>.
     /// </summary>
     /// <param name="connectionString">Where the instance is and how to reach its embedding model.</param>
     /// <param name="cancellationToken">Cancels opening.</param>
@@ -40,7 +41,12 @@ public sealed class DocentClient : IAsyncDisposable
     public static async Task<DocentClient> OpenAsync(string connectionString, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
-        return new DocentClient(await InstanceOpener.OpenAsync(ConnectionInfo.Parse(connectionString), cancellationToken).ConfigureAwait(false));
+        var items = ConnectionItems.Parse(connectionString);
+        if (items.TryGetValue(RemoteConnection.Endpoint, out var endpoint) && endpoint.Length > 0)
+            return new DocentClient(await RemoteInstance.OpenAsync(RemoteConnection.From(items), cancellationToken).ConfigureAwait(false));
+        var engine = Satellite.Find<IEngine>(EnginePackage) ?? throw DocentException.Conflicting("missing_package",
+            $"The connection string asks for an instance inside this process, but the package {EnginePackage} is not part of this application. Add it, or connect to a server with 'Endpoint=…; Key=…'.", EnginePackage);
+        return new DocentClient(await engine.OpenAsync(connectionString, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -48,41 +54,38 @@ public sealed class DocentClient : IAsyncDisposable
     /// namespaces are different things, and no operation crosses them.
     /// </summary>
     /// <param name="key">Any text; docent does not interpret it. It needs no declaration.</param>
+    /// <exception cref="DocentException"><c>other_namespace</c> on a server, when the connection's key belongs to another namespace.</exception>
     public DocentCollections Namespace(string key)
     {
         Rules.Namespace(key);
-        return new DocentCollections(_core, key);
+        _instance.CheckNamespace(key);
+        return new DocentCollections(_instance, key);
     }
 
-    /// <summary>Describes the instance from what it knows about itself. Never contains secrets.</summary>
-    public async Task<InstanceDescription> DescribeAsync(CancellationToken cancellationToken = default)
-    {
-        var rows = await _core.Store.ListCollectionsAsync(null, cancellationToken).ConfigureAwait(false);
-        var documents = await _core.Store.Documents.CountAsync(null, cancellationToken).ConfigureAwait(false);
-        return new InstanceDescription(_core.Store.Location, _core.Store.Kind, _core.Facts.Format, _core.Facts.Space, [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))]);
-    }
+    /// <summary>Describes the instance from what it knows about itself; on a server, the namespace the key belongs to. Never contains secrets.</summary>
+    public Task<InstanceDescription> DescribeAsync(CancellationToken cancellationToken = default) => _instance.DescribeAsync(cancellationToken);
 
-    /// <summary>How far the search index has followed the stored records, over the whole instance.</summary>
-    public Task<SyncStatus> SyncStatusAsync(CancellationToken cancellationToken = default) => _core.SyncStatusAsync(null, cancellationToken);
+    /// <summary>How far the search index has followed the stored records, over the whole instance or, on a server, over the namespace the key belongs to.</summary>
+    public Task<SyncStatus> SyncStatusAsync(CancellationToken cancellationToken = default) => _instance.SyncStatusAsync(null, cancellationToken);
 
     /// <summary>
     /// Loads into the index whatever it is behind on, and removes what deleted collections left there. Safe to run at
     /// any time and from several processes.
     /// </summary>
-    public Task<ReconcileResult> ReconcileAsync(CancellationToken cancellationToken = default) => _core.ReconcileAsync(cancellationToken);
+    public Task<ReconcileResult> ReconcileAsync(CancellationToken cancellationToken = default) => _instance.ReconcileAsync(cancellationToken);
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => _core.DisposeAsync();
+    public ValueTask DisposeAsync() => _instance.DisposeAsync();
 }
 
 /// <summary>The collections of one namespace.</summary>
 public sealed class DocentCollections
 {
-    private readonly RecordCore _core;
+    private readonly IDocentInstance _instance;
 
-    internal DocentCollections(RecordCore core, string ns)
+    internal DocentCollections(IDocentInstance instance, string ns)
     {
-        _core = core;
+        _instance = instance;
         Namespace = ns;
     }
 
@@ -100,8 +103,8 @@ public sealed class DocentCollections
     {
         var builder = new CollectionBuilder();
         declare?.Invoke(builder);
-        var (row, created) = await _core.EnsureAsync(Namespace, name, builder.DescriptionText, builder.Attributes, cancellationToken).ConfigureAwait(false);
-        return new DocentCollection(_core, row, created);
+        var (row, created) = await _instance.EnsureAsync(Namespace, name, builder.DescriptionText, builder.Attributes, cancellationToken).ConfigureAwait(false);
+        return new DocentCollection(_instance, row, created);
     }
 
     /// <summary>Gets a collection that exists, with the attributes the instance knows.</summary>
@@ -109,17 +112,11 @@ public sealed class DocentCollections
     public async Task<DocentCollection> GetAsync(string name, CancellationToken cancellationToken = default)
     {
         Rules.CollectionName(name);
-        var row = await _core.Store.FindCollectionAsync(Namespace, name, cancellationToken).ConfigureAwait(false) ?? throw RecordCore.Missing(name);
-        return new DocentCollection(_core, row, false);
+        return new DocentCollection(_instance, await _instance.GetCollectionAsync(Namespace, name, cancellationToken).ConfigureAwait(false), false);
     }
 
     /// <summary>Lists the namespace's collections by name.</summary>
-    public async Task<IReadOnlyList<CollectionInfo>> ListAsync(CancellationToken cancellationToken = default)
-    {
-        var rows = await _core.Store.ListCollectionsAsync(Namespace, cancellationToken).ConfigureAwait(false);
-        var documents = await _core.Store.Documents.CountAsync(null, cancellationToken).ConfigureAwait(false);
-        return [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))];
-    }
+    public Task<IReadOnlyList<CollectionInfo>> ListAsync(CancellationToken cancellationToken = default) => _instance.ListCollectionsAsync(Namespace, cancellationToken);
 
     /// <summary>Deletes a collection with all its records and documents. A collection created later under the same name starts empty.</summary>
     /// <param name="name">The collection's name.</param>
@@ -127,19 +124,19 @@ public sealed class DocentCollections
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="DocentException"><c>confirmation_required</c> when <paramref name="confirm"/> is not the name.</exception>
     public Task DeleteAsync(string name, string? confirm = null, CancellationToken cancellationToken = default) =>
-        _core.DeleteCollectionAsync(Namespace, name, confirm, cancellationToken);
+        _instance.DeleteCollectionAsync(Namespace, name, confirm, cancellationToken);
 }
 
 /// <summary>A collection of records that share a closed dictionary of attributes.</summary>
 public sealed class DocentCollection
 {
-    private readonly RecordCore _core;
+    private readonly IDocentInstance _instance;
     private readonly CollectionRow _row;
 
-    internal DocentCollection(RecordCore core, CollectionRow row, bool created)
+    internal DocentCollection(IDocentInstance instance, CollectionRow row, bool created)
     {
-        Documents = new DocentDocuments(core.Documents, row);
-        _core = core;
+        Documents = new DocentDocuments(instance, row);
+        _instance = instance;
         _row = row;
         WasCreated = created;
     }
@@ -172,7 +169,7 @@ public sealed class DocentCollection
     public Task<IReadOnlyList<PutResult>> PutAsync(IEnumerable<DocentRecord> records, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(records);
-        return _core.PutAsync(_row, [.. records], cancellationToken);
+        return _instance.PutAsync(_row, [.. records], cancellationToken);
     }
 
     /// <summary>Stores one record and makes it searchable.</summary>
@@ -180,14 +177,14 @@ public sealed class DocentCollection
     public async Task<PutResult> PutAsync(DocentRecord record, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        return (await _core.PutAsync(_row, [record], cancellationToken).ConfigureAwait(false))[0];
+        return (await _instance.PutAsync(_row, [record], cancellationToken).ConfigureAwait(false))[0];
     }
 
     /// <summary>Reads a record as it is stored now; null when there is none with this ID.</summary>
-    public Task<StoredRecord?> GetAsync(string id, CancellationToken cancellationToken = default) => _core.GetAsync(_row, id, cancellationToken);
+    public Task<StoredRecord?> GetAsync(string id, CancellationToken cancellationToken = default) => _instance.GetAsync(_row, id, cancellationToken);
 
     /// <summary>Deletes a record; false when there was none with this ID.</summary>
-    public Task<bool> DeleteAsync(string id, CancellationToken cancellationToken = default) => _core.DeleteAsync(_row, id, cancellationToken);
+    public Task<bool> DeleteAsync(string id, CancellationToken cancellationToken = default) => _instance.DeleteAsync(_row, id, cancellationToken);
 
     /// <summary>Finds records by meaning and by words.</summary>
     /// <param name="query">What to look for.</param>
@@ -201,9 +198,9 @@ public sealed class DocentCollection
     public Task<SearchResult> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return _core.SearchAsync(_row, request, cancellationToken);
+        return _instance.SearchAsync(_row, request, cancellationToken);
     }
 
     /// <summary>How far the search index has followed this collection's records and documents.</summary>
-    public Task<SyncStatus> SyncStatusAsync(CancellationToken cancellationToken = default) => _core.SyncStatusAsync(_row, cancellationToken);
+    public Task<SyncStatus> SyncStatusAsync(CancellationToken cancellationToken = default) => _instance.SyncStatusAsync(_row, cancellationToken);
 }

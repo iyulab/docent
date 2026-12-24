@@ -22,7 +22,7 @@ internal static class FileReaders
     private static readonly FileReader Marked = With<Markdig.MarkdownPipeline>("markdig", MarkdownReader.Read);
     private static readonly FileReader Plain = new($"text/{Own}", TextReader.Read);
 
-    public static FileReader None { get; } = new("none/" + Own, _ => Extraction.Unreadable(DocumentReason.Unsupported, "docent does not read this kind of file"));
+    public static FileReader None { get; } = new("none/" + Own, _ => Extraction.Unreadable(DocumentReason.Unsupported, FolderSync.Unsupported));
 
     /// <summary>All that read something.</summary>
     public static IReadOnlyList<FileReader> Known => [Pdf, Word, Hangul, Marked, Plain];

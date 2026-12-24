@@ -35,11 +35,9 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
     public async Task DeleteCollectionAsync(string ns, string name, string? confirm, CancellationToken ct)
     {
-        Rules.CollectionName(name);
-        if (confirm != name)
-            throw DocentException.Invalid("confirmation_required", $"Deleting the collection '{name}' removes all its records and documents. Pass its name again as 'confirm' to go ahead.", name);
-        var row = await store.FindCollectionAsync(ns, name, ct).ConfigureAwait(false) ?? throw Missing(name);
-        if (!await store.DeleteCollectionAsync(row.Uid, ct).ConfigureAwait(false)) throw Missing(name);
+        Rules.Confirmation(name, confirm);
+        var row = await store.FindCollectionAsync(ns, name, ct).ConfigureAwait(false) ?? throw Rules.MissingCollection(name);
+        if (!await store.DeleteCollectionAsync(row.Uid, ct).ConfigureAwait(false)) throw Rules.MissingCollection(name);
         try
         {
             await PurgeAsync(row.Uid, ct).ConfigureAwait(false);
@@ -53,25 +51,9 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
     public async Task<IReadOnlyList<PutResult>> PutAsync(CollectionRow collection, IReadOnlyList<DocentRecord> records, CancellationToken ct)
     {
-        if (records.Count > facts.Limits.MaxBatchSize)
-            throw DocentException.Invalid("batch_too_large", $"The batch holds {records.Count} records; this instance accepts {facts.Limits.MaxBatchSize} at a time.", "records");
-        var drafts = new RecordDraft[records.Count];
-        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < records.Count; i++)
-        {
-            int? position = records.Count == 1 ? null : i;
-            var record = records[i] ?? throw DocentException.Invalid("invalid_record", $"Record #{i + 1} of the batch (index {i}) is null.", "records", i);
-            Rules.RecordId(record.Id, position);
-            if (!positions.TryAdd(record.Id, i))
-                throw DocentException.Invalid("duplicate_id", $"Records #{positions[record.Id] + 1} and #{i + 1} of the batch have the same ID '{record.Id}', so it is unclear which one is meant.", "id", i);
-            Rules.Text(record.Text, facts.Limits.MaxTextLength, position);
-            var attributes = Rules.ToJson(Rules.Attributes(collection, record.Attributes, position));
-            var anchor = record.Anchor?.Json;
-            drafts[i] = new RecordDraft(record.Id, record.Text, attributes, anchor, Rules.Hash(record.Text, attributes, anchor));
-        }
-
+        var drafts = Rules.Records(collection, records, facts.Limits);
         if (drafts.Length == 0) return [];
-        var written = await store.WriteAsync(collection.Uid, drafts, ct).ConfigureAwait(false) ?? throw Missing(collection.Name);
+        var written = await store.WriteAsync(collection.Uid, drafts, ct).ConfigureAwait(false) ?? throw Rules.MissingCollection(collection.Name);
 
         // The records are safe from here on: whatever happens to the index is reported, not thrown.
         IReadOnlyDictionary<string, string> problems;
@@ -184,8 +166,6 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         await store.DisposeAsync().ConfigureAwait(false);
     }
 
-    public static DocentException Missing(string name) => DocentException.Missing("collection_not_found", $"The collection '{name}' does not exist here, or was deleted since this handle was obtained.", name);
-
     private async Task PurgeAsync(string uid, CancellationToken ct)
     {
         await index.PurgeAsync(uid, ct).ConfigureAwait(false);
@@ -193,7 +173,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     }
 
     private async Task<long> LaggingAsync(CollectionRow collection, CancellationToken ct) =>
-        await store.CountLaggingAsync(collection.Uid, ct).ConfigureAwait(false) ?? throw Missing(collection.Name);
+        await store.CountLaggingAsync(collection.Uid, ct).ConfigureAwait(false) ?? throw Rules.MissingCollection(collection.Name);
 
     private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SearchConditions conditions, HashSet<string>? among, CancellationToken ct)
     {

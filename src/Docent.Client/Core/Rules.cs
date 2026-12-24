@@ -89,6 +89,52 @@ internal static partial class Rules
         }
     }
 
+    /// <summary>Checks a batch of records and gives them the form the store keeps. The first one that breaks a rule is named.</summary>
+    public static RecordDraft[] Records(CollectionRow collection, IReadOnlyList<DocentRecord> records, InstanceLimits limits)
+    {
+        if (records.Count > limits.MaxBatchSize)
+            throw DocentException.Invalid("batch_too_large", $"The batch holds {records.Count} records; this instance accepts {limits.MaxBatchSize} at a time.", "records");
+        var drafts = new RecordDraft[records.Count];
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < records.Count; i++)
+        {
+            int? position = records.Count == 1 ? null : i;
+            var record = records[i] ?? throw DocentException.Invalid("invalid_record", $"Record #{i + 1} of the batch (index {i}) is null.", "records", i);
+            RecordId(record.Id, position);
+            if (!positions.TryAdd(record.Id, i))
+                throw DocentException.Invalid("duplicate_id", $"Records #{positions[record.Id] + 1} and #{i + 1} of the batch have the same ID '{record.Id}', so it is unclear which one is meant.", "id", i);
+            Text(record.Text, limits.MaxTextLength, position);
+            var attributes = ToJson(Attributes(collection, record.Attributes, position));
+            var anchor = record.Anchor?.Json;
+            drafts[i] = new RecordDraft(record.Id, record.Text, attributes, anchor, Hash(record.Text, attributes, anchor));
+        }
+
+        return drafts;
+    }
+
+    /// <summary>Checks and normalizes a document's attributes; a refusal names the document.</summary>
+    public static string DocumentAttributes(CollectionRow collection, string name, IEnumerable<KeyValuePair<string, object>> attributes)
+    {
+        try
+        {
+            return ToJson(Attributes(collection, attributes, null));
+        }
+        catch (DocentException e)
+        {
+            throw DocentException.Invalid(e.Rule, $"Document '{name}': {e.Message}", e.Subject);
+        }
+    }
+
+    /// <summary>Refuses a deletion that was not confirmed.</summary>
+    public static void Confirmation(string name, string? confirm)
+    {
+        CollectionName(name);
+        if (confirm != name)
+            throw DocentException.Invalid("confirmation_required", $"Deleting the collection '{name}' removes all its records and documents. Pass its name again as 'confirm' to go ahead.", name);
+    }
+
+    public static DocentException MissingCollection(string name) => DocentException.Missing("collection_not_found", $"The collection '{name}' does not exist here, or was deleted since this handle was obtained.", name);
+
     public static void Text(string? text, int limit, int? index)
     {
         if (string.IsNullOrWhiteSpace(text))

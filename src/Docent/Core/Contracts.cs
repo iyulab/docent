@@ -1,8 +1,5 @@
 namespace Docent.Core;
 
-/// <summary>The limits an instance was created with.</summary>
-internal sealed record InstanceLimits(int MaxTextLength, int MaxBatchSize, int MaxResults, int MaxQueryLength, int MaxPassageLength = DocentLimits.DefaultMaxPassageLength);
-
 /// <summary>What an instance knows about itself.</summary>
 internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Space, InstanceLimits Limits)
 {
@@ -10,30 +7,6 @@ internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Sp
     public const string Creating = "creating";
     public const string Ready = "ready";
 }
-
-/// <summary>A collection. <paramref name="Uid"/> is new each time the name is created, so it also names the generation.</summary>
-internal sealed record CollectionRow(string Uid, string Namespace, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt, long Records = 0, long Lagging = 0);
-
-/// <summary>One condition of a search, on normalized values: one of them is wanted (<paramref name="AnyOf"/>), or all of them.</summary>
-internal sealed record SearchCondition(string Name, IReadOnlyList<string> Values, bool AnyOf);
-
-/// <summary>The conditions of a search; all must hold.</summary>
-internal sealed record SearchConditions(IReadOnlyList<SearchCondition> All)
-{
-    public static readonly SearchConditions None = new([]);
-
-    /// <summary>The conditions without alternatives: every set of single values that meets them. There is always at least one.</summary>
-    public IReadOnlyList<IReadOnlyList<(string Name, string Value)>> Combinations()
-    {
-        List<List<(string, string)>> sets = [[.. All.Where(c => !c.AnyOf).SelectMany(c => c.Values.Select(v => (c.Name, v)))]];
-        foreach (var condition in All.Where(c => c.AnyOf))
-            sets = [.. sets.SelectMany(set => condition.Values.Select(v => new List<(string, string)>([.. set, (condition.Name, v)])))];
-        return sets;
-    }
-}
-
-/// <summary>A record as it goes into the store.</summary>
-internal sealed record RecordDraft(string Id, string Text, string Attributes, string? Anchor, string Hash);
 
 /// <summary>A record as it sits in the store.</summary>
 internal sealed record RecordRow(string Id, string Text, string Attributes, string? Anchor, long Version, long IndexedVersion, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)

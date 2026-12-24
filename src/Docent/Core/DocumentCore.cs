@@ -14,33 +14,19 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     public TokenMeter? Tokens => embedder.Tokens;
 
     /// <summary>Checks a document and cuts it, without storing anything.</summary>
-    /// <param name="collection">The collection it goes into.</param>
     /// <param name="name">Its name.</param>
     /// <param name="fromFolder">Whether it mirrors a file of the collection's folder.</param>
     /// <param name="file">The file it came from.</param>
     /// <param name="extraction">What was read.</param>
-    /// <param name="attributes">Its attributes; null leaves those it has.</param>
-    public DocumentDraft Draft(CollectionRow collection, string name, bool fromFolder, FileFacts file, Extraction extraction, IEnumerable<KeyValuePair<string, object>>? attributes)
+    /// <param name="attributes">Its attributes, normalized; null leaves those it has.</param>
+    public DocumentDraft Draft(string name, bool fromFolder, FileFacts file, Extraction extraction, string? attributes)
     {
         Rules.DocumentName(name);
-        return new DocumentDraft(name, fromFolder, file, extraction, _splitter.Split(extraction), attributes is null ? null : AttributesOf(collection, name, attributes));
-    }
-
-    /// <summary>Checks and normalizes attributes; a refusal names the document.</summary>
-    public static string AttributesOf(CollectionRow collection, string name, IEnumerable<KeyValuePair<string, object>> attributes)
-    {
-        try
-        {
-            return Rules.ToJson(Rules.Attributes(collection, attributes, null));
-        }
-        catch (DocentException e)
-        {
-            throw DocentException.Invalid(e.Rule, $"Document '{name}': {e.Message}", e.Subject);
-        }
+        return new DocumentDraft(name, fromFolder, file, extraction, _splitter.Split(extraction), attributes);
     }
 
     public async Task<WrittenDocument> WriteAsync(CollectionRow collection, DocumentDraft draft, CancellationToken ct) =>
-        await store.WriteAsync(collection.Uid, draft, ct).ConfigureAwait(false) ?? throw RecordCore.Missing(collection.Name);
+        await store.WriteAsync(collection.Uid, draft, ct).ConfigureAwait(false) ?? throw Rules.MissingCollection(collection.Name);
 
     /// <summary>Loads documents into the index. An outage is reported for each, not thrown: the documents are stored.</summary>
     public async Task<IReadOnlyDictionary<string, string>> LoadAsync(CollectionRow collection, IReadOnlyCollection<string> ids, CancellationToken ct, Action<int>? embedded = null)
@@ -86,7 +72,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
             foreach (var candidate in fused)
             {
                 if (!rows.TryGetValue(candidate.Id, out var row) || !Rules.Meets(Rules.FromJson(row.Document.Attributes), conditions)) continue;
-                hits.Add(new PassageHit(Present(Present(collection, row.Document), row.Passage), candidate.Score));
+                hits.Add(new PassageHit(Present(row.Document.Present(collection), row.Passage), candidate.Score));
             }
 
             if (hits.Count < request.Top && !exhausted && depth < RecordCore.MaxDepth) continue;
@@ -98,7 +84,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
                 : conditions.All.Count > 0 || among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
             return new DocumentSearchResult([.. hits.Take(request.Top)], new DocumentSearchExplanation(
-                legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts.Lagging, counts.NotCovered, [.. notCovered.Select(d => Present(collection, d))], counts.Folder, reason));
+                legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts.Lagging, counts.NotCovered, [.. notCovered.Select(d => d.Present(collection))], counts.Folder, reason));
         }
     }
 
@@ -114,21 +100,21 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         var position = rows.ToList().FindIndex(p => p.Ordinal == location.Number);
         if (position < 0)
             throw DocentException.Conflicting("location_outdated", $"The document '{row.Name}' has changed since this location was given. Search again.", "location");
-        var document = Present(collection, row);
+        var document = row.Present(collection);
         return new PassageWindow([.. rows.Select(p => Present(document, p))], position, text[rows[0].Start..rows[^1].End]);
     }
 
     public async Task<IReadOnlyList<DocumentInfo>> ListAsync(CollectionRow collection, CancellationToken ct)
     {
         var rows = await store.ListAsync(collection.Uid, ct).ConfigureAwait(false);
-        return [.. rows.OrderBy(r => r.Name, StringComparer.Ordinal).Select(r => Present(collection, r))];
+        return [.. rows.OrderBy(r => r.Name, StringComparer.Ordinal).Select(r => r.Present(collection))];
     }
 
     public async Task<StoredDocument?> GetAsync(CollectionRow collection, string name, CancellationToken ct)
     {
         Rules.ListedName(name);
         if (await store.FindAsync(collection.Uid, name, ct).ConfigureAwait(false) is not { } found || await store.ReadTextAsync(collection.Uid, found.Id, ct).ConfigureAwait(false) is not var (row, text)) return null;
-        var document = Present(collection, row);
+        var document = row.Present(collection);
         if (row.State != DocumentRow.Readable) return new StoredDocument(document, "", []);
         var passages = await store.ReadPassagesAsync(row.Id, row.Version, 1, int.MaxValue, ct).ConfigureAwait(false);
         return new StoredDocument(document, text, [.. passages.Select(p => Present(document, p))]);
@@ -136,10 +122,6 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
 
     public async Task<DocumentCounts> CountsAsync(CollectionRow collection, CancellationToken ct) =>
         (await store.CountAsync(collection.Uid, ct).ConfigureAwait(false)).GetValueOrDefault(collection.Uid, DocumentCounts.None);
-
-    public static DocumentInfo Present(CollectionRow collection, DocumentRow row) => new(
-        row.Name, Rules.Typed(collection, Rules.FromJson(row.Attributes)), row.State == DocumentRow.Readable ? row.Passages : 0, row.Reason, row.Detail, row.Index,
-        row.Version, row.File.Size, row.File.Hash, row.File.Reader, row.UpdatedAt);
 
     private static Passage Present(DocumentInfo document, PassageRow row) => new(
         document, row.Text, row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal));

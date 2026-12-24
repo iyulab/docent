@@ -1,4 +1,3 @@
-using System.Reflection;
 using Docent.Core;
 
 namespace Docent.Embeddings;
@@ -35,7 +34,9 @@ internal static class EmbedderFactory
                 return new OpenAiCompatibleEmbedder(endpoint, connection.EmbeddingKeyValue, model, dimensions, connection.QueryPrefixValue, connection.PassagePrefixValue);
             default:
                 var path = connection.ModelValue ?? throw connection.MissingItem("Model", "'Embedding=local' needs the path of the model file or its folder");
-                return await Loader(connection).LoadAsync(path, ct).ConfigureAwait(false);
+                var loader = Satellite.Find<ILocalEmbedderLoader>(LocalAssembly)
+                    ?? throw connection.InvalidItem("Embedding", $"asks for 'local', but the package {LocalAssembly} is not part of this application. Add it, or use 'openai'");
+                return await loader.LoadAsync(path, ct).ConfigureAwait(false);
         }
     }
 
@@ -43,20 +44,4 @@ internal static class EmbedderFactory
         "embedding_space_mismatch",
         $"The instance at {location} was built with '{recorded}',\nbut the connection string asks for '{asked}'.\nOpen it with the instance's model, or create a new instance for the other model.",
         "Embedding");
-
-    private static ILocalEmbedderLoader Loader(ConnectionInfo connection)
-    {
-        Assembly assembly;
-        try
-        {
-            assembly = Assembly.Load(LocalAssembly);
-        }
-        catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
-        {
-            throw connection.InvalidItem("Embedding", $"asks for 'local', but the package {LocalAssembly} is not part of this application. Add it, or use 'openai'");
-        }
-
-        var type = assembly.GetTypes().Single(t => t.IsClass && typeof(ILocalEmbedderLoader).IsAssignableFrom(t));
-        return (ILocalEmbedderLoader)Activator.CreateInstance(type, nonPublic: true)!;
-    }
 }

@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Globalization;
 using Docent.Core;
 
@@ -10,12 +9,12 @@ namespace Docent;
 /// </summary>
 internal sealed class ConnectionInfo
 {
-    private const string Store = "Store", DataSource = "Data Source", Schema = "Schema", Endpoint = "Endpoint",
+    private const string Store = "Store", DataSource = "Data Source", Schema = "Schema",
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
         QueryPrefix = "Query Prefix", PassagePrefix = "Passage Prefix",
         MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Endpoint, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
+    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
 
@@ -60,58 +59,36 @@ internal sealed class ConnectionInfo
 
     public static ConnectionInfo Parse(string connectionString)
     {
-        var builder = new DbConnectionStringBuilder();
-        try
-        {
-            builder.ConnectionString = connectionString;
-        }
-        catch (ArgumentException)
-        {
-            // The inner message can quote the string, and the string can hold a key.
-            throw DocentException.Invalid("invalid_connection_string", "The connection string cannot be read. Write it as 'Item=value; Item=value', and put a value that contains ';' in quotes.");
-        }
-
-        var own = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var rest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string lowered in builder.Keys)
-        {
-            // The parser lowers names; messages show them as they were written.
-            var at = connectionString.IndexOf(lowered, StringComparison.OrdinalIgnoreCase);
-            var key = at < 0 ? lowered : connectionString.Substring(at, lowered.Length);
-            var value = Convert.ToString(builder[lowered], CultureInfo.InvariantCulture) ?? "";
-            if (Own.Contains(key, StringComparer.OrdinalIgnoreCase)) own[key] = value;
-            else rest[key] = value;
-        }
+        var items = ConnectionItems.Parse(connectionString);
+        var own = items.Where(i => Own.Contains(i.Key, StringComparer.OrdinalIgnoreCase)).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        var rest = items.Where(i => !own.ContainsKey(i.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase);
 
         string? Item(string name) => own.TryGetValue(name, out var v) && v.Length > 0 ? v : null;
 
-        if (Item(Endpoint) is not null)
-            throw Bad("remote_not_available", Endpoint, "connects to a docent server, which this version does not offer yet. Use 'Data Source' or 'Store=postgres' to run inside your process");
-
         var store = Item(Store)?.ToLowerInvariant() ?? "sqlite";
-        if (store is not ("sqlite" or "postgres")) throw Bad("invalid_connection_item", Store, "must be 'sqlite' or 'postgres'");
+        if (store is not ("sqlite" or "postgres")) throw ConnectionItems.Bad("invalid_connection_item", Store, "must be 'sqlite' or 'postgres'");
         var postgres = store == "postgres";
         if (!postgres)
         {
-            if (rest.Count > 0) throw Bad("unknown_connection_item", rest.Keys.First(), $"is not known. Known items: {string.Join(", ", Own)}");
-            if (Item(DataSource) is null) throw Bad("missing_connection_item", DataSource, "is missing. Give the folder that holds the instance, for example 'Data Source=./docent-data', or use 'Store=postgres; Host=…'");
-            if (Item(Schema) is not null) throw Bad("invalid_connection_item", Schema, "applies to 'Store=postgres' only");
+            if (rest.Count > 0) throw ConnectionItems.Bad("unknown_connection_item", rest.Keys.First(), $"is not known. Known items: {string.Join(", ", Own)}");
+            if (Item(DataSource) is null) throw ConnectionItems.Bad("missing_connection_item", DataSource, "is missing. Give the folder that holds the instance, for example 'Data Source=./docent-data', or use 'Store=postgres; Host=…'");
+            if (Item(Schema) is not null) throw ConnectionItems.Bad("invalid_connection_item", Schema, "applies to 'Store=postgres' only");
         }
         else if (Item(DataSource) is not null)
         {
-            throw Bad("invalid_connection_item", DataSource, "applies to 'Store=sqlite' only; give 'Host', 'Database' and so on for PostgreSQL");
+            throw ConnectionItems.Bad("invalid_connection_item", DataSource, "applies to 'Store=sqlite' only; give 'Host', 'Database' and so on for PostgreSQL");
         }
 
         var schema = Item(Schema) ?? "docent";
         if (schema.Length > 40 || !schema.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_') || char.IsDigit(schema[0]))
-            throw Bad("invalid_connection_item", Schema, "must be 1 to 40 lower-case letters, digits or '_', not starting with a digit");
+            throw ConnectionItems.Bad("invalid_connection_item", Schema, "must be 1 to 40 lower-case letters, digits or '_', not starting with a digit");
 
         var provider = Item(Embedding)?.ToLowerInvariant();
         if (provider is not (null or "local" or "openai" or "deterministic"))
-            throw Bad("invalid_connection_item", Embedding, "must be 'local', 'openai' or 'deterministic'");
+            throw ConnectionItems.Bad("invalid_connection_item", Embedding, "must be 'local', 'openai' or 'deterministic'");
 
         if (provider != "openai" && (Item(QueryPrefix) is not null ? QueryPrefix : Item(PassagePrefix) is not null ? PassagePrefix : null) is { } misplaced)
-            throw Bad("invalid_connection_item", misplaced, "applies to 'Embedding=openai' only; a local model brings its own");
+            throw ConnectionItems.Bad("invalid_connection_item", misplaced, "applies to 'Embedding=openai' only; a local model brings its own");
 
         return new ConnectionInfo
         {
@@ -133,7 +110,7 @@ internal sealed class ConnectionInfo
             if (Item(name) is not { } text) return null;
             return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
                 ? number
-                : throw Bad("invalid_connection_item", name, "must be a whole number above 0");
+                : throw ConnectionItems.Bad("invalid_connection_item", name, "must be a whole number above 0");
         }
     }
 
@@ -160,16 +137,13 @@ internal sealed class ConnectionInfo
         }
     }
 
-    public DocentException MissingEmbedding(EmbeddingSpace? existing) => Bad("missing_connection_item", Embedding,
+    public DocentException MissingEmbedding(EmbeddingSpace? existing) => ConnectionItems.Bad("missing_connection_item", Embedding,
         "is missing. Say which model turns text into vectors: 'Embedding=local; Model=<model file>', 'Embedding=openai; Embedding Endpoint=<url>; Model=<name>; Dimensions=<n>' or, for tests, 'Embedding=deterministic'"
         + (existing is null ? "" : $". This instance was built with '{existing}'"));
 
-    public DocentException MissingItem(string name, string why) => Bad("missing_connection_item", name, $"is missing. {why}");
+    public DocentException MissingItem(string name, string why) => ConnectionItems.Bad("missing_connection_item", name, $"is missing. {why}");
 
-    public DocentException InvalidItem(string name, string why) => Bad("invalid_connection_item", name, why);
-
-    private static DocentException Bad(string rule, string item, string why) =>
-        DocentException.Invalid(rule, $"The connection string item '{item}' {why}.", item);
+    public DocentException InvalidItem(string name, string why) => ConnectionItems.Bad("invalid_connection_item", name, why);
 
     private ConnectionInfo With(Dictionary<string, string> own)
     {

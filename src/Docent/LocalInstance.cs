@@ -1,0 +1,103 @@
+using System.Security.Cryptography;
+using Docent.Core;
+
+namespace Docent;
+
+/// <summary>Opens instances inside the process for <see cref="DocentClient.OpenAsync"/>.</summary>
+internal sealed class LocalEngine : IEngine
+{
+    public async Task<IDocentInstance> OpenAsync(string connectionString, CancellationToken ct) =>
+        new LocalInstance(await InstanceOpener.OpenAsync(ConnectionInfo.Parse(connectionString), ct).ConfigureAwait(false));
+}
+
+/// <summary>An instance that runs inside this process.</summary>
+internal sealed class LocalInstance(RecordCore core) : IDocentInstance
+{
+    internal const string FilesPackage = "Docent.Files";
+
+    private readonly Lazy<IFileReading?> _files = new(() => Satellite.Find<IFileReading>(FilesPackage));
+
+    public RecordCore Core => core;
+
+    public EmbeddingSpace Space => core.Facts.Space;
+
+    public InstanceLimits Limits => core.Facts.Limits;
+
+    public int? MaxPassageTokens => core.Documents.Tokens?.Limit;
+
+    public string OwnNamespace => DocentClient.DefaultNamespace;
+
+    public void CheckNamespace(string key)
+    {
+        // Every namespace is open to a program that holds the store.
+    }
+
+    public async Task<InstanceDescription> DescribeAsync(CancellationToken ct) =>
+        new(core.Store.Location, core.Store.Kind, core.Facts.Format, core.Facts.Space, await ListAsync(null, ct).ConfigureAwait(false));
+
+    public Task<SyncStatus> SyncStatusAsync(CollectionRow? collection, CancellationToken ct) => core.SyncStatusAsync(collection, ct);
+
+    public Task<ReconcileResult> ReconcileAsync(CancellationToken ct) => core.ReconcileAsync(ct);
+
+    public Task<(CollectionRow Row, bool Created)> EnsureAsync(string ns, string name, string? description, IReadOnlyList<AttributeDefinition> attributes, CancellationToken ct) =>
+        core.EnsureAsync(ns, name, description, attributes, ct);
+
+    public async Task<CollectionRow> GetCollectionAsync(string ns, string name, CancellationToken ct)
+    {
+        Rules.CollectionName(name);
+        return await core.Store.FindCollectionAsync(ns, name, ct).ConfigureAwait(false) ?? throw Rules.MissingCollection(name);
+    }
+
+    public Task<IReadOnlyList<CollectionInfo>> ListCollectionsAsync(string ns, CancellationToken ct) => ListAsync(ns, ct);
+
+    public Task DeleteCollectionAsync(string ns, string name, string? confirm, CancellationToken ct) => core.DeleteCollectionAsync(ns, name, confirm, ct);
+
+    public Task<IReadOnlyList<PutResult>> PutAsync(CollectionRow collection, IReadOnlyList<DocentRecord> records, CancellationToken ct) => core.PutAsync(collection, records, ct);
+
+    public Task<StoredRecord?> GetAsync(CollectionRow collection, string id, CancellationToken ct) => core.GetAsync(collection, id, ct);
+
+    public Task<bool> DeleteAsync(CollectionRow collection, string id, CancellationToken ct) => core.DeleteAsync(collection, id, ct);
+
+    public Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct) => core.SearchAsync(collection, request, ct);
+
+    public async Task<DocumentChange> PutDocumentAsync(CollectionRow collection, string name, byte[] content, IDictionary<string, object>? attributes, CancellationToken ct)
+    {
+        // Rules first: what is refused is not read.
+        Rules.DocumentName(name);
+        var normalized = Rules.DocumentAttributes(collection, name, attributes ?? new Dictionary<string, object>());
+        var (files, documents) = (Files(), core.Documents);
+        var extraction = await Task.Run(() => files.Read(name, content), ct).ConfigureAwait(false);
+        var file = new FileFacts(Convert.ToHexStringLower(SHA256.HashData(content)), content.LongLength, 0, files.ReaderFor(name).Version);
+        var written = await documents.WriteAsync(collection, documents.Draft(name, false, file, extraction, normalized), ct).ConfigureAwait(false);
+        var problems = written.IndexedVersion == written.Version ? null : await documents.LoadAsync(collection, [written.Id], ct).ConfigureAwait(false);
+        var row = await documents.Store.GetAsync(collection.Uid, written.Id, ct).ConfigureAwait(false)
+            ?? throw DocentException.NotAvailable("document_changed", $"The document '{name}' was deleted while it was being stored. Store it again.", subject: name);
+        return new DocumentChange(FolderSync.OutcomeOf(written.Outcome), row.Present(collection), null, problems?.GetValueOrDefault(written.Id));
+    }
+
+    public Task<StoredDocument?> GetDocumentAsync(CollectionRow collection, string name, CancellationToken ct) => core.Documents.GetAsync(collection, name, ct);
+
+    public Task<bool> DeleteDocumentAsync(CollectionRow collection, string name, CancellationToken ct) => core.Documents.DeleteByNameAsync(collection, name, ct);
+
+    public Task<IReadOnlyList<DocumentInfo>> ListDocumentsAsync(CollectionRow collection, CancellationToken ct) => core.Documents.ListAsync(collection, ct);
+
+    public Task<DocumentCounts> CountDocumentsAsync(CollectionRow collection, CancellationToken ct) => core.Documents.CountsAsync(collection, ct);
+
+    public Task<DocumentSearchResult> SearchDocumentsAsync(CollectionRow collection, SearchRequest request, CancellationToken ct) => core.Documents.SearchAsync(collection, request, ct);
+
+    public Task<PassageWindow> ReadPassageAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct) => core.Documents.ReadAsync(collection, location, before, after, ct);
+
+    public Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct) => Task.FromResult<IFolderTarget>(new LocalFolderTarget(core.Documents, Files(), collection));
+
+    public ValueTask DisposeAsync() => core.DisposeAsync();
+
+    private IFileReading Files() => _files.Value ?? throw DocentException.Conflicting("missing_package",
+        $"Reading files inside this process needs the package {FilesPackage}, which is not part of this application. Add it, or connect to a server.", FilesPackage);
+
+    private async Task<IReadOnlyList<CollectionInfo>> ListAsync(string? ns, CancellationToken ct)
+    {
+        var rows = await core.Store.ListCollectionsAsync(ns, ct).ConfigureAwait(false);
+        var documents = await core.Store.Documents.CountAsync(null, ct).ConfigureAwait(false);
+        return [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))];
+    }
+}

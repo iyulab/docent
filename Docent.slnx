@@ -3,6 +3,7 @@
     <Project Path="samples/Docent.Quickstart/Docent.Quickstart.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Docent.Client/Docent.Client.csproj" />
     <Project Path="src/Docent.Embedding.Local/Docent.Embedding.Local.csproj" />
     <Project Path="src/Docent.Files/Docent.Files.csproj" />
     <Project Path="src/Docent/Docent.csproj" />

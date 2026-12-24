@@ -452,7 +452,7 @@ public sealed class ReaderTests
     public void Readers_stay_behind_the_package_that_has_them()
     {
         string[] libraries = ["Unpdf.Net", "Undoc.Net", "Unhwp.Net", "Markdig"];
-        Assert.DoesNotContain(typeof(DocentClient).Assembly.GetReferencedAssemblies(), a => libraries.Contains(a.Name));
+        Assert.DoesNotContain(typeof(LocalInstance).Assembly.GetReferencedAssemblies(), a => libraries.Contains(a.Name));
 
         foreach (var type in typeof(DocentFiles).Assembly.GetExportedTypes())
             foreach (var member in type.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))

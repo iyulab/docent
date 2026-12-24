@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Docent.Client</PackageId>
+    <RootNamespace>Docent</RootNamespace>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>The client of docent, the document knowledge layer for .NET: one API for an instance inside your process and for a docent server, told apart by the connection string alone.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Docent" />
+    <InternalsVisibleTo Include="Docent.Embedding.Local" />
+    <InternalsVisibleTo Include="Docent.Files" />
+    <InternalsVisibleTo Include="Docent.Server" />
+    <InternalsVisibleTo Include="Docent.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

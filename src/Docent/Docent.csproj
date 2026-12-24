@@ -13,8 +13,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Docent.Client\Docent.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Docent.Embedding.Local" />
     <InternalsVisibleTo Include="Docent.Files" />
+    <InternalsVisibleTo Include="Docent.Server" />
     <InternalsVisibleTo Include="Docent.Tests" />
   </ItemGroup>
 
