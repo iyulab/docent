@@ -205,7 +205,7 @@ dotnet test --solution Docent.slnx
 
 The tests run the same suite on SQLite and on PostgreSQL, and need Docker for the latter.
 
-The search engine is [FluxIndex](https://github.com/iyulab/FluxIndex); local models run on [LMSupply](https://github.com/iyulab/lm-supply).
+The search engine is [FluxIndex](https://github.com/iyulab/FluxIndex): it finds candidates by meaning and by words. How texts are cut into passages, and how the two lists of candidates are put together into one, is docent's own, so what is measured for FluxIndex does not hold for docent; [bench/retrieval](bench/retrieval/README.md) measures docent itself. Local models run on [LMSupply](https://github.com/iyulab/lm-supply).
 
 ## Contributing
 

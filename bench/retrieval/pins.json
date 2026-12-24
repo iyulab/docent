@@ -1,0 +1,11 @@
+{
+ "miracl-ko/corpus": "9c5a4dbd3f160514de05f04e75bc066189e6023f81003ce2a47c7ce46ef0c073",
+ "miracl-ko/queries": "746812528afdfcf67baef4d1f6f91af3c31d98e76bcaac79ce1cd5718415d74e",
+ "miracl-ko/qrels": "00192c1c99ef79d4de55bc9ec8b1e4351a8fdceb14861c5d647323de487fc20e",
+ "autorag-ko/corpus": "991d7cf2ba3d9400a63b90e1be281297c5095993afd632dd44b053038d61737b",
+ "autorag-ko/queries": "5e1b3b38274d9b48ad40cf44059c64457b7b6d615482b93235d1138552d312f2",
+ "autorag-ko/qrels": "2e2ff4d0875fa8516a49a7be32109b0520c9165bb6cd210b90f4b2d165a2a3da",
+ "xpqa-ko/corpus": "97db0056faaaa576f36597740407c3cfeba1c44da94b0060aba7c3375c0689b3",
+ "xpqa-ko/queries": "7f59b77325f916d7e4f7659d9aca16e4dbdc27da7d2814a8116ac33537262dbb",
+ "xpqa-ko/qrels": "44dc54e16dcfe1a10aa3d38bb1d3bf90a10bf096c0755654519df633af271bc0"
+}
