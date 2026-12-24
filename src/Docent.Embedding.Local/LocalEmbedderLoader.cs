@@ -15,6 +15,12 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
     {
         var file = Find(path) ?? throw DocentException.Invalid("embedding_model_not_found",
             $"The connection string item 'Model' names '{path}', but there is no model file there. Give a .onnx or .gguf file, or a folder that holds one.", "Model");
+        if (file.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase) && LocalModel.FindMissing(Path.GetDirectoryName(file)!) is { } missing)
+        {
+            throw DocentException.Invalid("embedding_model_incomplete",
+                $"The connection string item 'Model' names '{path}', but the model there is not whole: '{missing}' is missing or was cut short. Copy the folder again, with all its files.", "Model");
+        }
+
         if (file.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase) && !await OnnxRuntimeArtifacts.IsAvailableOfflineAsync(ExecutionProvider.Auto, ct).ConfigureAwait(false))
         {
             throw new DocentException(DocentErrorKind.InvalidInput, "embedding_runtime_missing",
