@@ -295,6 +295,7 @@ public abstract class QuietTests : ServerProcessTests
         _model.Trouble = 500;
         await Send("PUT", "/v1/collections/c/documents/late.txt?wait=30", body);
         await Send("POST", "/v1/collections/c/documents/search", $$"""{"query":"{{question}}"}""");
+        for (var i = 0; i < 100 && !_server.Log.Contains("· embedding_unavailable: ", StringComparison.Ordinal); i++) await Task.Delay(100); // The line follows the answer.
         _server.Kill();
         await _server.DisposeAsync();
 
