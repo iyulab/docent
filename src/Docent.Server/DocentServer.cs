@@ -24,8 +24,10 @@ internal sealed class DocentServer : IAsyncDisposable
     private readonly LocalInstance _instance;
     private readonly SqlDialect _dialect;
     private readonly Intake _intake;
+    private readonly FolderRuns _folders;
 
-    private DocentServer(WebApplication app, LocalInstance instance, Intake intake, SqlDialect dialect) => (_app, _instance, _intake, _dialect) = (app, instance, intake, dialect);
+    private DocentServer(WebApplication app, LocalInstance instance, Intake intake, FolderRuns folders, SqlDialect dialect) =>
+        (_app, _instance, _intake, _folders, _dialect) = (app, instance, intake, folders, dialect);
 
     public static string Version { get; } = typeof(DocentServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
@@ -42,6 +44,7 @@ internal sealed class DocentServer : IAsyncDisposable
             named => reranker = new SharedReranker(named, new Turns(settings.MaxModelCalls))).ConfigureAwait(false));
         var dialect = InstanceOpener.DialectFor(connection);
         Intake? intake = null;
+        FolderRuns? folders = null;
         try
         {
             var keys = new KeyStore(dialect);
@@ -75,14 +78,17 @@ internal sealed class DocentServer : IAsyncDisposable
             AgentEndpoint.Map(app, gate);
             new NamespaceApi(instance, gate, intake, uploads, settings.MaxUpload).Map(app);
             new FolderApi(instance, gate, settings.MaxUpload).Map(app);
+            folders = new FolderRuns(instance, gate, settings.Folders, log);
+            folders.Map(app);
             new OperatorApi(instance, gate, keys, intake, uploads, health).Map(app);
             app.MapFallback(_ => throw DocentException.Missing("no_such_address", "docent has nothing at this address and method."));
             await intake.StartAsync(ct).ConfigureAwait(false);
             await app.StartAsync(ct).ConfigureAwait(false);
-            return new DocentServer(app, instance, intake, dialect);
+            return new DocentServer(app, instance, intake, folders, dialect);
         }
         catch
         {
+            if (folders is not null) await folders.DisposeAsync().ConfigureAwait(false);
             if (intake is not null) await intake.DisposeAsync().ConfigureAwait(false);
             await instance.DisposeAsync().ConfigureAwait(false);
             await dialect.DisposeAsync().ConfigureAwait(false);
@@ -95,6 +101,7 @@ internal sealed class DocentServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync().ConfigureAwait(false);
+        await _folders.DisposeAsync().ConfigureAwait(false);
         await _intake.DisposeAsync().ConfigureAwait(false);
         await _instance.DisposeAsync().ConfigureAwait(false);
         await _dialect.DisposeAsync().ConfigureAwait(false);

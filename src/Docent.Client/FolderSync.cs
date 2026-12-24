@@ -3,8 +3,13 @@ using Docent.Core;
 
 namespace Docent;
 
+/// <summary>Where a server keeps the folders of a namespace.</summary>
+/// <param name="Root">The folder that holds them, as a real path. Nothing outside of it is read.</param>
+/// <param name="Name">The folder's name within it, which is all that callers get to know.</param>
+internal sealed record FolderPlace(string Root, string Name);
+
 /// <summary>One synchronization of a collection with its folder.</summary>
-internal sealed class FolderSync(IFolderTarget target, CollectionRow collection, string folder, FolderSyncOptions options)
+internal sealed class FolderSync(IFolderTarget target, CollectionRow collection, string folder, FolderSyncOptions options, FolderPlace? place = null)
 {
     /// <summary>Documents go to the index together until they have this many passages, so that small ones share a call to the model.</summary>
     private const int FlushAt = 32;
@@ -12,6 +17,7 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
     internal const string Unsupported = "docent does not read this kind of file";
 
     private readonly string _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+    private readonly string _known = place?.Name ?? Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
     private readonly Dictionary<string, (DocumentOutcome Outcome, string? From)> _outcomes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _problems = new(StringComparer.Ordinal);
     private readonly List<string> _behind = [];
@@ -71,6 +77,9 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         return await ReportAsync(gone, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Refuses what a run would refuse about the folder.</summary>
+    public Task CheckAsync(CancellationToken ct) => CompareAsync(ct);
+
     /// <summary>Says what a run would do, by the same rules, and changes nothing.</summary>
     public async Task<FolderPreview> PreviewAsync(CancellationToken ct)
     {
@@ -95,18 +104,18 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         }
 
         changes.AddRange(gone.Values.Where(d => !d.Name.EndsWith('/')).Select(d => new PlannedChange(DocumentOutcome.Removed, d.Name)));
-        return new FolderPreview(folder, [.. changes.OrderBy(c => c.Name, StringComparer.Ordinal)], [.. scan.Closed.Keys]);
+        return new FolderPreview(place?.Name ?? folder, [.. changes.OrderBy(c => c.Name, StringComparer.Ordinal)], [.. scan.Closed.Keys]);
     }
 
     /// <summary>Puts the folder beside what the collection holds, and refuses what would remove everything by mistake.</summary>
     private async Task<(FolderScan Scan, Dictionary<string, DocumentRow> Known, Dictionary<string, DocumentRow> Gone)> CompareAsync(CancellationToken ct)
     {
-        var scan = await Task.Run(() => FolderScan.Read(_root), ct).ConfigureAwait(false);
+        var scan = await Task.Run(() => FolderScan.Read(_root, place), ct).ConfigureAwait(false);
         var mirrored = await target.FolderAsync(ct).ConfigureAwait(false);
-        if (mirrored is not null && mirrored != _root && !options.FolderMoved)
+        if (mirrored is not null && mirrored != _known && !options.FolderMoved)
         {
             throw DocentException.Conflicting("other_folder",
-                $"The collection '{collection.Name}' follows the folder '{mirrored}', not '{_root}'. Following another one would remove every document it does not hold.\nUse another collection, or say with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderMoved)} that the folder has moved.", "folder");
+                $"The collection '{collection.Name}' follows the folder '{mirrored}', not '{_known}'. Following another one would remove every document it does not hold.\nUse another collection, or say with {Option(nameof(FolderSyncOptions.FolderMoved))} that the folder has moved.", "folder");
         }
 
         var known = (await target.ListAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Name, StringComparer.Ordinal);
@@ -114,15 +123,18 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         if (gone.Count > 0 && scan.Files.Count == 0 && scan.Closed.Count == 0 && !options.FolderEmptied)
         {
             throw DocentException.Conflicting("folder_empty",
-                $"The folder '{_root}' holds no files, and the collection '{collection.Name}' holds {gone.Count} from it, which would all be removed. A drive that is not connected looks like this. Nothing was changed.\nSay with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderEmptied)} that the files are really gone.", "folder");
+                $"The folder '{_known}' holds no files, and the collection '{collection.Name}' holds {gone.Count} from it, which would all be removed. A drive that is not connected looks like this. Nothing was changed.\nSay with {Option(nameof(FolderSyncOptions.FolderEmptied))} that the files are really gone.", "folder");
         }
 
         return (scan, known, gone);
     }
 
+    /// <summary>An option as the caller writes it.</summary>
+    private string Option(string name) => place is null ? $"{nameof(FolderSyncOptions)}.{name}" : $"'{System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(name)}': true";
+
     private async Task<long> BeginAsync(CancellationToken ct)
     {
-        var run = await target.BeginRunAsync(_root, ct).ConfigureAwait(false);
+        var run = await target.BeginRunAsync(_known, ct).ConfigureAwait(false);
         return run == 0 ? throw Rules.MissingCollection(collection.Name) : run;
     }
 
@@ -178,6 +190,8 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason is not (DocumentReason.UnreadableFolder or DocumentReason.UnreadableFile)
             && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)); // What another machine has read stays.
         if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return new Look(Finding.Same, seen);
+        if (file.LeadsOut || (place is not null && !StaysInside(file.Path)))
+            return new Look(Finding.Closed, seen with { Modified = 0 }, Refused: new Unread(DocumentReason.UnreadableFile, $"the file cannot be opened: {FolderScan.LeadsOut}"));
         if (file.Modified is not null && reader.ReadsNothing) return new Look(Finding.Refused, seen, Refused: new Unread(DocumentReason.Unsupported, Unsupported));
         if (file.Size > Array.MaxLength) return new Look(Finding.Refused, seen, Refused: new Unread(DocumentReason.TooLarge, "docent does not read files larger than 2 GB"));
 
@@ -209,6 +223,19 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         }
 
         return new Look(Finding.New, seen, content);
+    }
+
+    /// <summary>Whether a file is still inside when it is about to be opened: a link may have changed since the folder was listed.</summary>
+    private bool StaysInside(string path)
+    {
+        try
+        {
+            return FolderScan.IsWithin(FolderScan.RealPath(path), place!.Root);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private async Task<Step> StoreAsync(FoundFile file, FileFacts seen, byte[] content, CancellationToken ct)
@@ -308,7 +335,7 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
             changes.Add(new DocumentChange(outcome, row.Present(collection), from, _problems.GetValueOrDefault(id)));
         }
 
-        return new FolderSyncResult(folder, [.. changes.OrderBy(c => c.Document.Name, StringComparer.Ordinal)],
+        return new FolderSyncResult(place?.Name ?? folder, [.. changes.OrderBy(c => c.Document.Name, StringComparer.Ordinal)],
             [.. rows.Where(r => r.Reason is not null).OrderBy(r => r.Name, StringComparer.Ordinal).Select(r => r.Present(collection))],
             await target.CountsAsync(ct).ConfigureAwait(false), _filesRead, _embedded);
     }

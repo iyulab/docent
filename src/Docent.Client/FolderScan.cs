@@ -8,7 +8,8 @@ namespace Docent;
 /// <param name="Path">Where it is.</param>
 /// <param name="Size">Its size in bytes.</param>
 /// <param name="Modified">When it was last modified; null when it cannot be looked at.</param>
-internal sealed record FoundFile(string Name, string Path, long Size, DateTime? Modified);
+/// <param name="LeadsOut">Whether it is a link to a file outside of where the folder may reach.</param>
+internal sealed record FoundFile(string Name, string Path, long Size, DateTime? Modified, bool LeadsOut = false);
 
 /// <summary>What a folder holds. It is only looked at: nothing in it is opened, and nothing is written.</summary>
 /// <param name="Files">Its files by name, over all sub-folders.</param>
@@ -18,20 +19,25 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false };
     private static readonly string[] Clutter = ["Thumbs.db", "desktop.ini"];
 
-    public static FolderScan Read(string root)
+    public const string LeadsOut = "it is a link to somewhere outside";
+
+    /// <summary>Looks at a folder.</summary>
+    /// <param name="root">The folder.</param>
+    /// <param name="place">Where links may lead at most, and what the folder is called; null when they may lead anywhere.</param>
+    public static FolderScan Read(string root, FolderPlace? place = null)
     {
         var scan = new FolderScan(new SortedDictionary<string, FoundFile>(StringComparer.Ordinal), new SortedDictionary<string, string>(StringComparer.Ordinal));
-        if (!Directory.Exists(root)) throw DocentException.Invalid("folder_not_found", $"There is no folder '{root}'. Nothing was changed.", "folder");
-        scan.Walk(new DirectoryInfo(root), "", [RealPath(new DirectoryInfo(root))]);
+        if (!Directory.Exists(root)) throw DocentException.Invalid("folder_not_found", $"There is no folder '{place?.Name ?? root}'. Nothing was changed.", "folder");
+        scan.Walk(new DirectoryInfo(root), "", [RealPath(root)], place?.Root);
         return scan.Closed.TryGetValue("/", out var why)
-            ? throw DocentException.Invalid("folder_not_readable", $"The folder '{root}' cannot be listed ({why}). Nothing was changed.", "folder")
+            ? throw DocentException.Invalid("folder_not_readable", $"The folder '{place?.Name ?? root}' cannot be listed ({why}). Nothing was changed.", "folder")
             : scan;
     }
 
     /// <summary>Whether a name lies in a sub-folder that could not be listed.</summary>
     public bool IsInClosed(string name) => Closed.Keys.Any(folder => name.StartsWith(folder, StringComparison.Ordinal));
 
-    private void Walk(DirectoryInfo folder, string prefix, HashSet<string> above)
+    private void Walk(DirectoryInfo folder, string prefix, HashSet<string> above, string? within)
     {
         FileSystemInfo[] entries;
         try
@@ -51,17 +57,20 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
             try
             {
                 var target = entry.LinkTarget is null ? entry : entry.ResolveLinkTarget(returnFinalTarget: true) ?? entry;
-                if (target is DirectoryInfo inner)
+                if (target is DirectoryInfo)
                 {
                     // A link may lead back to where it is.
-                    var real = RealPath(inner);
+                    var real = RealPath(entry.FullName);
                     if (above.Contains(real)) continue;
-                    Walk(new DirectoryInfo(entry.FullName), prefix + Composed(entry.Name) + "/", [.. above, real]);
+                    if (IsWithin(real, within)) Walk(new DirectoryInfo(entry.FullName), prefix + Composed(entry.Name) + "/", [.. above, real], within);
+                    else Closed[name + "/"] = LeadsOut;
                 }
                 else
                 {
                     var file = (FileInfo)target;
-                    Files[name] = new FoundFile(name, entry.FullName, file.Length, file.LastWriteTimeUtc);
+                    Files[name] = within is null || IsWithin(RealPath(entry.FullName), within)
+                        ? new FoundFile(name, entry.FullName, file.Length, file.LastWriteTimeUtc)
+                        : new FoundFile(name, entry.FullName, 0, null, LeadsOut: true);
                 }
             }
             catch (Exception e) when (e is UnauthorizedAccessException or IOException)
@@ -95,5 +104,21 @@ internal sealed record FolderScan(SortedDictionary<string, FoundFile> Files, Sor
         || (entry.Attributes != (FileAttributes)(-1) && entry.Attributes.HasFlag(FileAttributes.Hidden))
         || Clutter.Contains(entry.Name, StringComparer.OrdinalIgnoreCase);
 
-    private static string RealPath(DirectoryInfo folder) => folder.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? folder.FullName;
+    /// <summary>Whether a real path is a folder or lies in it.</summary>
+    public static bool IsWithin(string real, string? within) => within is null || real == within || real.StartsWith(Path.TrimEndingDirectorySeparator(within) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    /// <summary>Where a path really leads: every part of it may be a link, and so may every part of what that points at.</summary>
+    public static string RealPath(string path, int links = 0)
+    {
+        if (links > 40) throw new IOException("The links lead in a circle.");
+        var full = Path.GetFullPath(path);
+        var real = Path.GetPathRoot(full)!;
+        foreach (var part in full[real.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = Path.Combine(real, part);
+            real = new FileInfo(next).LinkTarget is { } target ? RealPath(Path.GetFullPath(target, real), links + 1) : next;
+        }
+
+        return real;
+    }
 }

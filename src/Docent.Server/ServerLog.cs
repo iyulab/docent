@@ -53,6 +53,12 @@ internal sealed partial class ServerLog(ILogger logger)
     public void FileFailed(string ns, string collection, string document, Exception e) =>
         Failure($"file {Quote(document)} goes back in line · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
 
+    public void FolderDone(string ns, string collection, string folder, FolderRunBody run) =>
+        Request($"folder {Quote(folder)} {run.State} after {(run.EndedAt - run.StartedAt)?.TotalMilliseconds:0} ms: added {run.Added ?? 0}, changed {run.Changed ?? 0}, renamed {run.Renamed ?? 0}, removed {run.Removed ?? 0}, unchanged {run.Unchanged ?? 0}, files read {run.FilesRead ?? 0} · namespace {Quote(ns)} · collection {Quote(collection)}{(run.Problem is null ? "" : $" · {run.Problem}")}");
+
+    public void FolderFailed(string ns, string collection, string folder, Exception e) =>
+        Failure($"folder {Quote(folder)} failed · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
+
     [LoggerMessage(1, LogLevel.Warning, "store {Store} · model {Model} {Trouble}")]
     public partial void ReadinessChanged(string store, string model, string? trouble);
 

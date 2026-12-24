@@ -12,7 +12,7 @@ public sealed class PostgresServer : IAsyncDisposable
 {
     private readonly Lazy<Task<PostgreSqlContainer>> _container = new(async () =>
     {
-        var container = new PostgreSqlBuilder("pgvector/pgvector:pg17").Build();
+        var container = new PostgreSqlBuilder("pgvector/pgvector:pg17").WithCommand("-c", "max_connections=500").Build();
         await container.StartAsync();
         return container;
     });

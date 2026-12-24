@@ -6,7 +6,7 @@ namespace Docent.Server;
 internal sealed record ServerSettings
 {
     public const string ConnectionName = "DOCENT_CONNECTION", OperatorKeyName = "DOCENT_OPERATOR_KEY", UploadName = "DOCENT_MAX_UPLOAD_MB",
-        ModelCallsName = "DOCENT_MAX_MODEL_CALLS", WorkersName = "DOCENT_READERS";
+        ModelCallsName = "DOCENT_MAX_MODEL_CALLS", WorkersName = "DOCENT_READERS", FoldersName = "DOCENT_FOLDERS";
     private const int ShortestKey = 16;
 
     /// <summary>Where the instance is and which model it uses: the same connection string a program with the instance inside it takes.</summary>
@@ -23,6 +23,9 @@ internal sealed record ServerSettings
 
     /// <summary>How many files are read at once.</summary>
     public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+
+    /// <summary>Where the folders are that collections can follow: in it, a folder for each namespace, named like it. Null when there are none.</summary>
+    public string? Folders { get; init; }
 
     /// <summary>Whether to write to the console what happens.</summary>
     public bool Log { get; init; }
@@ -41,6 +44,7 @@ internal sealed record ServerSettings
             OperatorKey = key,
             MaxUpload = Whole(UploadName, 512, 900) * (1L << 20),
             MaxModelCalls = Whole(ModelCallsName, 4, 1000),
+            Folders = Value(FoldersName) is { } folders ? Directory.Exists(folders) ? Path.GetFullPath(folders) : throw Invalid(FoldersName, "names a folder that is not there") : null,
             Workers = Whole(WorkersName, Math.Clamp(Environment.ProcessorCount / 2, 2, 8), 64),
         };
 
