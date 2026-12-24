@@ -4,6 +4,8 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 
 ## Unreleased
 
+- `PreviewFolderAsync` says what `SyncFolderAsync` would do with a folder, and changes nothing: look at `Removed` before a scheduled sync takes documents away because a part of the folder is not connected.
+
 ## 0.3.0
 
 - PDF files: a heading of an article that is as large as the text, such as «제7조(교육)», is known as one also when it is the last line of a page. PDF files are read again the next time their folder is synced.

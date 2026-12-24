@@ -66,6 +66,29 @@ public static class DocentFiles
         return new FolderSync(documents.Core, documents.Collection, folder, options ?? new FolderSyncOptions()).RunAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Says what <see cref="SyncFolderAsync"/> would do with the folder as it is now, and changes nothing. For a look
+    /// before documents are removed, above all when nobody watches: a part of the folder that is not connected looks as
+    /// if its files were gone.
+    /// </summary>
+    /// <remarks>
+    /// Files whose size or time differs are opened to compare their content, but no text is read out of them. So a
+    /// document counts as changed when its file is to be read again, also when the text turns out to be the same, and
+    /// what <see cref="FolderSyncOptions.Attributes"/> would change is not told.
+    /// </remarks>
+    /// <param name="documents">The collection's documents.</param>
+    /// <param name="folder">The folder.</param>
+    /// <param name="options">The options the synchronization would get.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>What would happen to each document.</returns>
+    /// <exception cref="DocentException">What <see cref="SyncFolderAsync"/> refuses about the folder is refused here too.</exception>
+    public static Task<FolderPreview> PreviewFolderAsync(this DocentDocuments documents, string folder, FolderSyncOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        return new FolderSync(documents.Core, documents.Collection, folder, options ?? new FolderSyncOptions()).PreviewAsync(cancellationToken);
+    }
+
     internal static DocumentOutcome Outcome(PutOutcome outcome) => outcome switch
     {
         PutOutcome.Created => DocumentOutcome.Added,

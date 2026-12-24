@@ -374,6 +374,72 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_preview_says_what_a_synchronization_then_does_and_changes_nothing()
+    {
+        foreach (var name in new[] { "same", "edited", "renamed", "touched", "broken", "closed", "in/shut" }) _folder.Write($"{name}.txt", $"{name} 문서의 옛글");
+        foreach (var name in new[] { "part/one", "part/two" }) _folder.Write($"{name}.txt", $"{name} 문서의 글");
+        _folder.Write("price.zip", "표");
+        await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray());
+        await StepAsync();
+
+        Directory.Delete(_folder.At("part"), recursive: true);
+        _folder.Write("edited.txt", "새로 고친 말");
+        _folder.Write("added.txt", "더해진 말");
+        _folder.Write("added.zip", "묶음");
+        _folder.Write("broken.txt", "");
+        File.Move(_folder.At("renamed.txt"), _folder.At("moved.txt"));
+        _folder.Age("touched.txt");
+        var preview = await StepAsync();
+        Assert.Equal((2, 2, 1, 2), (preview.Added, preview.Changed, preview.Renamed, preview.Removed));
+        Assert.Equal(["part/one.txt", "part/two.txt"], preview.Changes.Where(c => c.Outcome == DocumentOutcome.Removed).Select(c => c.Name));
+        Assert.Contains("removed 2", preview.ToString());
+
+        if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
+        {
+            _folder.Write("closed.txt", "이제 열 수 없는 말");
+            File.SetUnixFileMode(_folder.At("closed.txt"), UnixFileMode.None);
+            File.SetUnixFileMode(_folder.At("in"), UnixFileMode.None);
+            try
+            {
+                preview = await StepAsync();
+                Assert.Equal((2, 0), (preview.Changed, preview.Removed));
+                Assert.Equal(["in/"], preview.ClosedFolders);
+                Assert.Equal(0, (await StepAsync()).Changed);
+            }
+            finally
+            {
+                File.SetUnixFileMode(_folder.At("in"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(_folder.At("closed.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            await StepAsync();
+        }
+
+        async Task<FolderPreview> StepAsync()
+        {
+            var before = (await Documents.ListAsync()).Select(d => d.ToString()).ToArray();
+            var said = await Documents.PreviewFolderAsync(_folder.Path);
+            Assert.Equal(before, (await Documents.ListAsync()).Select(d => d.ToString()));
+            var done = await Documents.SyncFolderAsync(_folder.Path);
+            Assert.Equal(done.Changes.Select(c => (c.Document.Name, c.Outcome, c.RenamedFrom)), said.Changes.Select(c => (c.Name, c.Outcome, c.RenamedFrom)));
+            return said;
+        }
+    }
+
+    [Fact]
+    public async Task A_preview_refuses_what_a_synchronization_refuses()
+    {
+        _folder.Write("one/a.txt", "문서");
+        _folder.Write("two/a.txt", "문서");
+        await Documents.SyncFolderAsync(_folder.At("one"));
+        await RefusedAsync("other_folder", () => Documents.PreviewFolderAsync(_folder.At("two")));
+        await RefusedAsync("folder_not_found", () => Documents.PreviewFolderAsync(_folder.At("three")));
+        File.Delete(_folder.At("one/a.txt"));
+        await RefusedAsync("folder_empty", () => Documents.PreviewFolderAsync(_folder.At("one")));
+        Assert.Equal(1, (await Documents.PreviewFolderAsync(_folder.At("one"), new FolderSyncOptions { FolderEmptied = true })).Removed);
+    }
+
+    [Fact]
     public async Task One_document_can_be_put_by_name_and_stays_when_a_folder_is_synced()
     {
         var put = await Documents.PutAsync("memo.txt", "회의 메모"u8.ToArray(), new Dictionary<string, object> { ["team"] = "hr" });

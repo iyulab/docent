@@ -21,24 +21,34 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
     /// <summary>Something that is ready to be stored: everything that could be refused has been checked.</summary>
     private delegate Task Step(CancellationToken ct);
 
+    /// <summary>What a file is to the collection.</summary>
+    private enum Finding
+    {
+        /// <summary>It is gone by now.</summary>
+        Vanished,
+
+        /// <summary>It is as the collection knows it.</summary>
+        Same,
+
+        /// <summary>It has the content of a document whose file is gone.</summary>
+        Moved,
+
+        /// <summary>It is not to be opened: no reader, or too large.</summary>
+        Refused,
+
+        /// <summary>The operating system does not let it be opened.</summary>
+        Closed,
+
+        /// <summary>Its content is to be read.</summary>
+        New,
+    }
+
+    /// <summary>What a look at a file showed. The content is there when the file was opened.</summary>
+    private sealed record Look(Finding Finding, FileFacts Seen, byte[]? Content = null, Extraction? Refused = null, DocumentRow? Before = null);
+
     public async Task<FolderSyncResult> RunAsync(CancellationToken ct)
     {
-        var scan = await Task.Run(() => FolderScan.Read(_root), ct).ConfigureAwait(false);
-        var mirrored = await core.Store.FolderAsync(collection.Uid, ct).ConfigureAwait(false);
-        if (mirrored is not null && mirrored != _root && !options.FolderMoved)
-        {
-            throw DocentException.Conflicting("other_folder",
-                $"The collection '{collection.Name}' follows the folder '{mirrored}', not '{_root}'. Following another one would remove every document it does not hold.\nUse another collection, or say with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderMoved)} that the folder has moved.", "folder");
-        }
-
-        var known = (await core.Store.ListAsync(collection.Uid, ct).ConfigureAwait(false)).ToDictionary(d => d.Name, StringComparer.Ordinal);
-        var gone = known.Values.Where(d => d.FromFolder && !scan.Files.ContainsKey(d.Name) && !scan.Closed.ContainsKey(d.Name) && !scan.IsInClosed(d.Name)).ToDictionary(d => d.Id, StringComparer.Ordinal);
-        if (gone.Count > 0 && scan.Files.Count == 0 && scan.Closed.Count == 0 && !options.FolderEmptied)
-        {
-            throw DocentException.Conflicting("folder_empty",
-                $"The folder '{_root}' holds no files, and the collection '{collection.Name}' holds {gone.Count} from it, which would all be removed. A drive that is not connected looks like this. Nothing was changed.\nSay with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderEmptied)} that the files are really gone.", "folder");
-        }
-
+        var (scan, known, gone) = await CompareAsync(ct).ConfigureAwait(false);
         var run = 0L;
         if (options.Attributes is null)
         {
@@ -58,6 +68,55 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
         foreach (var row in gone.Values) await RemoveAsync(row, ct).ConfigureAwait(false);
         await core.Store.FinishRunAsync(collection.Uid, run, ct).ConfigureAwait(false);
         return await ReportAsync(gone, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Says what a run would do, by the same rules, and changes nothing.</summary>
+    public async Task<FolderPreview> PreviewAsync(CancellationToken ct)
+    {
+        var (scan, known, gone) = await CompareAsync(ct).ConfigureAwait(false);
+        var changes = new List<PlannedChange>();
+        foreach (var row in known.Values.Where(d => d.FromFolder && scan.IsInClosed(d.Name) && !scan.Closed.ContainsKey(d.Name)))
+            changes.Add(new PlannedChange(row.State == DocumentRow.Withheld ? DocumentOutcome.Unchanged : DocumentOutcome.Changed, row.Name));
+
+        foreach (var file in scan.Files.Values)
+        {
+            ct.ThrowIfCancellationRequested();
+            var row = known.GetValueOrDefault(file.Name);
+            var look = await LookAsync(file, row, gone, ct).ConfigureAwait(false);
+            if (look.Finding == Finding.Vanished) continue;
+
+            // What was withheld comes back as it was when its file still has the same content.
+            var isSame = look.Finding == Finding.Same || (look.Refused is { } refused && row?.Reason == refused.Reason)
+                || (look.Seen.Hash is { } hash && row?.File.Hash == hash && row.File.Reader == look.Seen.Reader);
+            changes.Add(new PlannedChange(
+                look.Finding == Finding.Moved ? DocumentOutcome.Renamed : row is null ? DocumentOutcome.Added : isSame ? DocumentOutcome.Unchanged : DocumentOutcome.Changed,
+                file.Name, look.Before?.Name));
+        }
+
+        changes.AddRange(gone.Values.Where(d => !d.Name.EndsWith('/')).Select(d => new PlannedChange(DocumentOutcome.Removed, d.Name)));
+        return new FolderPreview(folder, [.. changes.OrderBy(c => c.Name, StringComparer.Ordinal)], [.. scan.Closed.Keys]);
+    }
+
+    /// <summary>Puts the folder beside what the collection holds, and refuses what would remove everything by mistake.</summary>
+    private async Task<(FolderScan Scan, Dictionary<string, DocumentRow> Known, Dictionary<string, DocumentRow> Gone)> CompareAsync(CancellationToken ct)
+    {
+        var scan = await Task.Run(() => FolderScan.Read(_root), ct).ConfigureAwait(false);
+        var mirrored = await core.Store.FolderAsync(collection.Uid, ct).ConfigureAwait(false);
+        if (mirrored is not null && mirrored != _root && !options.FolderMoved)
+        {
+            throw DocentException.Conflicting("other_folder",
+                $"The collection '{collection.Name}' follows the folder '{mirrored}', not '{_root}'. Following another one would remove every document it does not hold.\nUse another collection, or say with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderMoved)} that the folder has moved.", "folder");
+        }
+
+        var known = (await core.Store.ListAsync(collection.Uid, ct).ConfigureAwait(false)).ToDictionary(d => d.Name, StringComparer.Ordinal);
+        var gone = known.Values.Where(d => d.FromFolder && !scan.Files.ContainsKey(d.Name) && !scan.Closed.ContainsKey(d.Name) && !scan.IsInClosed(d.Name)).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        if (gone.Count > 0 && scan.Files.Count == 0 && scan.Closed.Count == 0 && !options.FolderEmptied)
+        {
+            throw DocentException.Conflicting("folder_empty",
+                $"The folder '{_root}' holds no files, and the collection '{collection.Name}' holds {gone.Count} from it, which would all be removed. A drive that is not connected looks like this. Nothing was changed.\nSay with {nameof(FolderSyncOptions)}.{nameof(FolderSyncOptions.FolderEmptied)} that the files are really gone.", "folder");
+        }
+
+        return (scan, known, gone);
     }
 
     private async Task<long> BeginAsync(CancellationToken ct)
@@ -88,15 +147,37 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
 
     private async Task<Step?> PrepareAsync(FoundFile file, DocumentRow? row, Dictionary<string, DocumentRow> gone, CancellationToken ct)
     {
+        var look = await LookAsync(file, row, gone, ct).ConfigureAwait(false);
+        switch (look.Finding)
+        {
+            case Finding.Vanished:
+                return null;
+            case Finding.Same:
+                return await KeepAsync(row!, look.Content is null ? null : look.Seen, ct).ConfigureAwait(false);
+            case Finding.Moved:
+                var before = look.Before!;
+                var attributes = await AttributesAsync(before, file.Name, ct).ConfigureAwait(false);
+                return c => RenameAsync(before, file.Name, look.Seen, attributes, look.Content!, attributes ?? before.Attributes, c);
+            case Finding.Closed when row is { Passages: > 0 }:
+                return c => WithholdAsync(row, DocumentReason.UnreadableFile, look.Refused!.Detail!, c);
+            default:
+                var extraction = look.Refused ?? await Task.Run(() => FileReaders.For(file.Name).Read(look.Content!), ct).ConfigureAwait(false);
+                return await StoreAsync(file.Name, look.Seen, extraction, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Tells what a file is to the collection. It opens the file only when its size and time do not settle that, and reads no text out of it.</summary>
+    private async Task<Look> LookAsync(FoundFile file, DocumentRow? row, Dictionary<string, DocumentRow> gone, CancellationToken ct)
+    {
         var reader = FileReaders.For(file.Name);
         var seen = new FileFacts(null, file.Size, Trusted(file), reader.Version);
 
         // What was withheld shows its content again only after a look at the file.
         var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason is not (DocumentReason.UnreadableFolder or DocumentReason.UnreadableFile)
             && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)); // What another machine has read stays.
-        if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return await KeepAsync(row, null, ct).ConfigureAwait(false);
-        if (file.Modified is not null && ReferenceEquals(reader, FileReaders.None)) return await StoreAsync(file.Name, seen, reader.Read([]), ct).ConfigureAwait(false);
-        if (file.Size > Array.MaxLength) return await StoreAsync(file.Name, seen, Extraction.Unreadable(DocumentReason.TooLarge, "docent does not read files larger than 2 GB"), ct).ConfigureAwait(false);
+        if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return new Look(Finding.Same, seen);
+        if (file.Modified is not null && ReferenceEquals(reader, FileReaders.None)) return new Look(Finding.Refused, seen, Refused: reader.Read([]));
+        if (file.Size > Array.MaxLength) return new Look(Finding.Refused, seen, Refused: Extraction.Unreadable(DocumentReason.TooLarge, "docent does not read files larger than 2 GB"));
 
         byte[] content;
         try
@@ -110,27 +191,22 @@ internal sealed class FolderSync(DocumentCore core, CollectionRow collection, st
             {
                 // It went away between listing and reading.
                 if (row is { FromFolder: true }) gone[row.Id] = row;
-                return null;
+                return new Look(Finding.Vanished, seen);
             }
 
-            var why = $"the file cannot be opened: {FolderScan.Why(e)}";
-            return row is { Passages: > 0 }
-                ? c => WithholdAsync(row, DocumentReason.UnreadableFile, why, c)
-                : await StoreAsync(file.Name, seen with { Modified = 0 }, Extraction.Unreadable(DocumentReason.UnreadableFile, why), ct).ConfigureAwait(false);
+            return new Look(Finding.Closed, seen with { Modified = 0 }, Refused: Extraction.Unreadable(DocumentReason.UnreadableFile, $"the file cannot be opened: {FolderScan.Why(e)}"));
         }
 
         if (content.Length > 0) _filesRead++;
         seen = seen with { Hash = Convert.ToHexStringLower(SHA256.HashData(content)), Size = content.LongLength };
-        if (settled && row!.File.Hash == seen.Hash) return await KeepAsync(row, seen, ct).ConfigureAwait(false);
+        if (settled && row!.File.Hash == seen.Hash) return new Look(Finding.Same, seen, content);
         if (row is null && gone.Values.FirstOrDefault(d => d.File.Hash == seen.Hash && d.File.Reader == seen.Reader && d.State != DocumentRow.Withheld) is { } before)
         {
             gone.Remove(before.Id);
-            var attributes = await AttributesAsync(before, file.Name, ct).ConfigureAwait(false);
-            var fallback = attributes is null ? before.Attributes : attributes;
-            return c => RenameAsync(before, file.Name, seen, attributes, content, fallback, c);
+            return new Look(Finding.Moved, seen, content, Before: before);
         }
 
-        return await StoreAsync(file.Name, seen, await Task.Run(() => reader.Read(content), ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        return new Look(Finding.New, seen, content);
     }
 
     private Task<Step> StoreAsync(string name, FileFacts file, Extraction extraction, CancellationToken ct)
