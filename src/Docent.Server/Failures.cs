@@ -19,6 +19,7 @@ internal static class Failures
         catch (Exception e)
         {
             var (refusal, status) = Of(e);
+            ServerLog.Failed(context, refusal.Rule, e);
             if (status == StatusCodes.Status401Unauthorized) context.Response.Headers.WWWAuthenticate = "Bearer";
             await context.AnswerAsync(ErrorBody.From(refusal), status).ConfigureAwait(false);
         }

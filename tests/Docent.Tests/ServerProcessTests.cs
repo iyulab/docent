@@ -25,6 +25,19 @@ public sealed class SqliteRecoveryTests : RecoveryTests
 public sealed class PostgresRecoveryTests(PostgresServer server) : RecoveryTests
 {
     private protected override Store Store { get; } = new PostgresStore(server);
+
+    [Fact]
+    public async Task A_store_that_is_gone_shows_in_the_health()
+    {
+        var (_, ready) = await _server.SendAsync("", HttpMethod.Get, "/health");
+        await Store.DisposeAsync();
+        await Task.Delay(1100);
+        var (status, body) = await _server.SendAsync("", HttpMethod.Get, "/health");
+
+        Assert.Equal("""{"status":"ready","store":"answers","model":"answers"}""", ready);
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"status":"not_ready","store":"does_not_answer","model":"answers"}"""), (status, body));
+        Assert.Equal(HttpStatusCode.OK, (await _server.SendAsync("", HttpMethod.Get, "/health/live")).Status);
+    }
 }
 
 /// <summary>A server that runs as a process of its own, so that it can be killed, and a model that can be made slow or broken.</summary>
@@ -125,13 +138,16 @@ public abstract class RecoveryTests : ServerProcessTests
     {
         const int files = 40;
         var key = await CollectionAsync("t1");
-        _model.Delay = TimeSpan.FromMilliseconds(100);
+
+        // Slow enough that most still wait when the server goes, however long it takes to send them.
+        _model.Delay = TimeSpan.FromMilliseconds(800);
         await _server.PutAsync(key, "locked.pdf", await File.ReadAllBytesAsync(Path.Combine(SampleDocuments.Unreadable, "contract.pdf")));
         for (var i = 0; i < files; i++) await _server.PutAsync(key, $"{i:00}.txt", $"문서 번호 {i}");
         while (States(await _server.GetAsync(key, "/documents")).Count(s => s == "searchable") < 3) await Task.Delay(20);
 
         _server.Kill();
         await _server.DisposeAsync();
+        _model.Delay = TimeSpan.FromMilliseconds(20);
         _server = await StartAsync();
         await _server.SettledAsync(key);
 
@@ -179,12 +195,88 @@ public abstract class RecoveryTests : ServerProcessTests
     }
 }
 
+public sealed class SqliteQuietTests : QuietTests
+{
+    private protected override Store Store { get; } = new SqliteStore();
+}
+
+public sealed class PostgresQuietTests(PostgresServer server) : QuietTests
+{
+    private protected override Store Store { get; } = new PostgresStore(server);
+}
+
+/// <summary>What the server tells those who run it.</summary>
+public abstract class QuietTests : ServerProcessTests
+{
+    [Fact]
+    public async Task The_log_holds_names_and_numbers_and_never_a_text_a_question_or_a_key()
+    {
+        const string body = "BODYMARK", question = "QUESTIONMARK", wrong = "dk_KEYMARK";
+        var key = await CollectionAsync("t1");
+        async Task Send(string method, string path, string? content = null, string? by = null) => await _server.SendAsync(by ?? key, new HttpMethod(method), path, content);
+        var search = $$"""{"query":"{{question}}","where":{"{{question}}":"x"} }""";
+
+        await _server.SettledAsync(key);
+        await Send("PUT", "/v1/collections/c/documents/oven%20manual.txt?wait=30", body);
+        await Send("PUT", "/v1/collections/c/documents/line.pdf?wait=30", body);
+        await Send("POST", "/v1/collections/c/records", $$"""{"records":[{"id":"r","text":"{{body}}"},{"id":"r","text":"{{body}}"}]}""");
+        await Send("POST", "/v1/collections/c/records", body);
+        await Send("POST", "/v1/collections/c/documents/search", search);
+        await Send("POST", "/v1/collections/c/documents/search", $$"""{"query":"{{question}}"}""");
+        await Send("GET", $"/v1/collections/c/documents/search?query={question}");
+        await Send("GET", $"/{question}?key={wrong}");
+        await Send("GET", "/v1/collections", by: wrong);
+        await Send("POST", "/mcp", $$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"{{question}}","arguments":{"query":"{{question}}"} } }""");
+        await Send("GET", "/health");
+        await Send("GET", "/health/live");
+        _model.Trouble = 500;
+        await Send("PUT", "/v1/collections/c/documents/late.txt?wait=30", body);
+        await Send("POST", "/v1/collections/c/documents/search", $$"""{"query":"{{question}}"}""");
+        _server.Kill();
+        await _server.DisposeAsync();
+
+        var log = _server.Log;
+        Assert.All(new[] { body, question, "KEYMARK", key, key[3..], "health", "operator-key" }, mark => Assert.DoesNotContain(mark, log, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("PUT /v1/collections/{collection}/documents/{**name} 200 in ", log);
+        Assert.Contains("· namespace \"t1\" · collection \"c\" · document \"oven manual.txt\"", log);
+        Assert.Contains("file \"oven manual.txt\" searchable after ", log);
+        Assert.Contains("file \"line.pdf\" not_readable (damaged) after ", log);
+        Assert.Contains("file \"late.txt\" stored, not searchable yet (The embedding server answered HTTP 500", log);
+        Assert.Contains("(unknown address) 404", log);
+        Assert.Contains("· invalid_key", log);
+        Assert.Contains("· embedding_unavailable: The embedding server answered HTTP 500", log);
+    }
+
+    [Fact]
+    public async Task The_health_tells_a_model_that_is_away_from_one_that_answers()
+    {
+        var key = await CollectionAsync("t1");
+        Assert.Equal((HttpStatusCode.OK, """{"status":"ready","store":"answers","model":"answers"}"""), await _server.SendAsync("", HttpMethod.Get, "/health"));
+        var asked = _model.Requests;
+        for (var i = 0; i < 20; i++) await _server.SendAsync("", HttpMethod.Get, "/health");
+        Assert.InRange(_model.Requests - asked, 0, 1);
+
+        _model.Trouble = 503;
+        await _server.SendAsync(key, HttpMethod.Post, "/v1/collections/c/documents/search", """{"query":"오븐"}""");
+        await Task.Delay(1100);
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"status":"not_ready","store":"answers","model":"does_not_answer"}"""), await _server.SendAsync("", HttpMethod.Get, "/health"));
+        Assert.Contains("HTTP 503", Text(await _server.StatusAsync(), "model_trouble"));
+
+        _model.Trouble = null;
+        await Task.Delay(1100);
+        Assert.Equal(HttpStatusCode.OK, (await _server.SendAsync("", HttpMethod.Get, "/health")).Status);
+    }
+}
+
 /// <summary>A server in a process of its own.</summary>
 internal sealed class ServerProcess : IAsyncDisposable
 {
     public const int MaxModelCalls = 3;
     private const string OperatorKey = "operator-key-of-the-tests";
     private readonly Process _process;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _log = new();
+    private Task _reading = Task.CompletedTask;
+    private bool _isDisposed;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
     private ServerProcess(Process process) => _process = process;
@@ -197,10 +289,21 @@ internal sealed class ServerProcess : IAsyncDisposable
                      ("DOCENT_CONNECTION", connection), ("DOCENT_OPERATOR_KEY", OperatorKey), ("DOCENT_MAX_MODEL_CALLS", $"{MaxModelCalls}"), ("DOCENT_READERS", "6"), ("ASPNETCORE_URLS", "http://127.0.0.1:0"),
                  }) start.Environment[name] = value;
         var server = new ServerProcess(Process.Start(start)!);
-        var line = await server._process.StandardOutput.ReadLineAsync() ?? throw new InvalidOperationException(await server._process.StandardError.ReadToEndAsync());
+        var line = "";
+        while (!line.Contains("listens at", StringComparison.Ordinal))
+        {
+            line = await server._process.StandardOutput.ReadLineAsync() ?? throw new InvalidOperationException(await server._process.StandardError.ReadToEndAsync());
+            server._log.Enqueue(line);
+        }
+
+        // Read on, also so that the server never waits for somebody to take its lines.
+        server._reading = Task.WhenAll(server.ReadOnAsync(server._process.StandardOutput), server.ReadOnAsync(server._process.StandardError));
         server._http.BaseAddress = new Uri(line[line.IndexOf("http", StringComparison.Ordinal)..]);
         return server;
     }
+
+    /// <summary>Everything the server has written so far.</summary>
+    public string Log => string.Join('\n', _log);
 
     public void Kill() => _process.Kill();
 
@@ -238,10 +341,18 @@ internal sealed class ServerProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_isDisposed) return;
+        _isDisposed = true;
         if (!_process.HasExited) _process.Kill();
         await _process.WaitForExitAsync();
+        await _reading;
         _process.Dispose();
         _http.Dispose();
+    }
+
+    private async Task ReadOnAsync(StreamReader lines)
+    {
+        while (await lines.ReadLineAsync() is { } line) _log.Enqueue(line);
     }
 
     private async Task<(HttpStatusCode Status, string Body)> SendAsync(string key, HttpMethod method, string path, byte[]? body)

@@ -4,6 +4,7 @@
   </PropertyGroup>
   <!-- Every package version in this repository is declared here, once. -->
   <ItemGroup Label="Product">
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <PackageVersion Include="FluxIndex.SDK" Version="0.116.0" />
     <PackageVersion Include="FluxIndex.Storage.SQLite" Version="0.116.0" />
     <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.116.0" />

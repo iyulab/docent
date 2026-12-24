@@ -39,6 +39,9 @@ internal sealed class KeyStore(SqlDialect dialect) : SqlStore(dialect)
 
     public async Task<bool> RevokeAsync(string id, CancellationToken ct) => await Once($"DELETE FROM {_table} WHERE id = @id", [("id", id)], ct).ConfigureAwait(false) == 1;
 
+    /// <summary>Fails when the store cannot be reached.</summary>
+    public Task ReachAsync(CancellationToken ct) => Scalar($"SELECT COUNT(*) FROM {_table} WHERE id = ''", [], ct);
+
     /// <summary>Whether two keys are the same, in a time that does not tell how much of them is.</summary>
     public static bool AreSame(string one, string other) => CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(one)), SHA256.HashData(Encoding.UTF8.GetBytes(other)));
 

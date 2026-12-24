@@ -4,7 +4,7 @@ using Docent.Remote;
 namespace Docent.Server;
 
 /// <summary>What the operator does: keys and whole namespaces. Nothing here shows what a namespace holds.</summary>
-internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore keys, Intake intake, UploadStore uploads)
+internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore keys, Intake intake, UploadStore uploads, Health health)
 {
     private sealed record IssueBody(string? Namespace, KeyAccess? Access, string? Label);
 
@@ -71,7 +71,7 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
             await context.AnswerAsync(new
             {
                 DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
-                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead,
+                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead, health.ModelTrouble,
             });
         });
     }

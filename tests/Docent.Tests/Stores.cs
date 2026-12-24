@@ -98,7 +98,8 @@ public sealed class SqliteStore : Store
 
     public override Task<string> PlaceAsync() => Task.FromResult($"Data Source={_folder}");
 
-    public override Task<string> DumpAsync() => Task.FromResult(string.Concat(Directory.GetFiles(_folder).Select(f =>
+    // Not the «-shm» files: they hold where things are, never the things, and the store may lock them.
+    public override Task<string> DumpAsync() => Task.FromResult(string.Concat(Directory.GetFiles(_folder).Where(f => !f.EndsWith("-shm", StringComparison.Ordinal)).Select(f =>
     {
         using var stream = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream);

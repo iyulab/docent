@@ -24,6 +24,9 @@ internal sealed record ServerSettings
     /// <summary>How many files are read at once.</summary>
     public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
 
+    /// <summary>Whether to write to the console what happens.</summary>
+    public bool Log { get; init; }
+
     public static ServerSettings From(IConfiguration configuration)
     {
         string? Value(string name) => configuration[name] is { Length: > 0 } value ? value : null;
@@ -33,6 +36,7 @@ internal sealed record ServerSettings
         if (key.Length < ShortestKey) throw Invalid(OperatorKeyName, $"must have at least {ShortestKey} characters");
         return new ServerSettings
         {
+            Log = true,
             Connection = connection,
             OperatorKey = key,
             MaxUpload = Whole(UploadName, 512, 900) * (1L << 20),

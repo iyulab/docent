@@ -12,6 +12,20 @@ internal sealed record DocumentDraft(string Name, bool FromFolder, FileFacts Fil
 /// <summary>A passage as it sits in the store.</summary>
 internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text);
 
+/// <summary>A found passage and the collection it is in.</summary>
+internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit);
+
+/// <summary>What a search over some collections found. The counts are in the order of the collections.</summary>
+internal sealed record FoundPassages(
+    IReadOnlyList<FoundPassage> Hits,
+    int VectorCandidates,
+    int KeywordCandidates,
+    int Candidates,
+    int Accepted,
+    IReadOnlyList<DocumentCounts> Counts,
+    IReadOnlyList<(CollectionRow Collection, DocumentInfo Document)> NotCovered,
+    EmptyReason EmptyReason);
+
 /// <summary>The source of truth for documents. Every method is one short unit of work.</summary>
 internal interface IDocumentStore
 {

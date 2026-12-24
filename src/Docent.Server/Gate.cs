@@ -16,6 +16,7 @@ internal sealed class Gate(string operatorKey, KeyStore keys)
         if (KeyStore.AreSame(key, operatorKey))
             throw DocentException.Forbidden("operator_key", "The operator key manages keys and namespaces and cannot see what they hold. Issue a key for the namespace with POST /v1/keys.", RemoteConnection.KeyItem);
         var row = await keys.FindAsync(key, context.RequestAborted).ConfigureAwait(false) ?? throw Unknown();
+        ServerLog.By(context, row.Namespace);
         return needed == KeyAccess.Read || row.Access == KeyAccess.Write ? row
             : throw DocentException.Forbidden("read_only_key", "This key can read. Storing and deleting take a write key.", RemoteConnection.KeyItem);
     }

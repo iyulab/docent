@@ -81,6 +81,9 @@ internal sealed class Turns(int most)
 /// <summary>The instance's model behind the shared turns. It remembers how the last call went.</summary>
 internal sealed class SharedEmbedder(IEmbedder inner, Turns turns) : IEmbedder
 {
+    private long _lastAnswer = Environment.TickCount64;
+    private int _running;
+
     /// <summary>Why the last call failed; null when it did not.</summary>
     public string? Trouble { get; private set; }
 
@@ -88,24 +91,39 @@ internal sealed class SharedEmbedder(IEmbedder inner, Turns turns) : IEmbedder
 
     public TokenMeter? Tokens => inner.Tokens;
 
-    public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) => turns.TakeAsync(false, () => NoteAsync(inner.EmbedRecordsAsync(texts, ct)), ct);
+    /// <summary>Whether nothing was asked of the model for so long, so that how the last call went says little.</summary>
+    public bool IsSilentFor(TimeSpan time) => Volatile.Read(ref _running) == 0 && Environment.TickCount64 - Interlocked.Read(ref _lastAnswer) > time.TotalMilliseconds;
 
-    public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => turns.TakeAsync(true, () => NoteAsync(inner.EmbedQueryAsync(query, ct)), ct);
+    public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) => AskAsync(false, () => inner.EmbedRecordsAsync(texts, ct), ct);
+
+    public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => AskAsync(true, () => inner.EmbedQueryAsync(query, ct), ct);
 
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 
-    private async Task<T> NoteAsync<T>(Task<T> call)
+    private async Task<T> AskAsync<T>(bool isQuestion, Func<Task<T>> call, CancellationToken ct)
     {
+        Interlocked.Increment(ref _running);
         try
         {
-            var result = await call.ConfigureAwait(false);
-            Trouble = null;
+            var result = await turns.TakeAsync(isQuestion, call, ct).ConfigureAwait(false);
+            Note(null);
             return result;
         }
-        catch (DocentException e) when (e.Rule != IndexLoader.EmbeddingRefused)
+        catch (DocentException e)
         {
-            Trouble = e.Message;
+            // A model that refuses one text is there for the others.
+            Note(e.Rule == IndexLoader.EmbeddingRefused ? null : e.Message);
             throw;
         }
+        finally
+        {
+            Interlocked.Decrement(ref _running);
+        }
+    }
+
+    private void Note(string? trouble)
+    {
+        Trouble = trouble;
+        Interlocked.Exchange(ref _lastAnswer, Environment.TickCount64);
     }
 }

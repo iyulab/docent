@@ -117,6 +117,11 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
         return line;
     });
 
+    /// <summary>How many files of the namespace, or of one collection, were accepted and are not read yet.</summary>
+    public async Task<long> CountUnreadAsync(string ns, string? uid, CancellationToken ct) => await Scalar(
+        $"SELECT COUNT(*) FROM {_table} WHERE namespace = @ns AND state IN ('{UploadState.Queued}', '{UploadState.Reading}'){(uid is null ? "" : " AND collection_uid = @uid")}",
+        uid is null ? [("ns", ns)] : [("ns", ns), ("uid", uid)], ct).ConfigureAwait(false) ?? 0;
+
     /// <summary>How many files of the namespace arrived before this one and are not done.</summary>
     public async Task<long> CountAheadAsync(string ns, string id, CancellationToken ct) =>
         await Scalar($"SELECT COUNT(*) FROM {_table} WHERE namespace = @ns AND id < @id AND state <> '{UploadState.Done}'", [("ns", ns), ("id", id)], ct).ConfigureAwait(false) ?? 0;

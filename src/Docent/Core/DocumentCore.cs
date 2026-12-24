@@ -53,39 +53,62 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
 
     public async Task<DocumentSearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
+        var found = await SearchAsync([collection], request, ct).ConfigureAwait(false);
+        var counts = found.Counts[0];
+        return new DocumentSearchResult([.. found.Hits.Select(h => h.Hit)], new DocumentSearchExplanation(
+            found.VectorCandidates, found.KeywordCandidates, found.Candidates, found.Accepted, counts.Lagging, counts.NotCovered, [.. found.NotCovered.Select(d => d.Document)], counts.Folder, found.EmptyReason));
+    }
+
+    /// <summary>
+    /// Searches collections as if they were one. The legs of all of them are put together before they are fused, so that a
+    /// passage's score does not depend on which others share its collection.
+    /// </summary>
+    public async Task<FoundPassages> SearchAsync(IReadOnlyList<CollectionRow> collections, SearchRequest request, CancellationToken ct)
+    {
         Rules.Search(request, limits);
-        var conditions = Rules.Conditions(collection, request);
-        var among = request.Among is null ? null : await store.FindIdsAsync(collection.Uid, request.Among, ct).ConfigureAwait(false);
+        var scopes = new List<(CollectionRow Collection, SearchConditions Conditions, IReadOnlyCollection<string>? Among)>();
+        foreach (var collection in collections)
+            scopes.Add((collection, Rules.Conditions(collection, request), request.Among is null ? null : await store.FindIdsAsync(collection.Uid, request.Among, ct).ConfigureAwait(false)));
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
         for (var depth = RecordCore.FirstDepth(limits); ; depth *= 4)
         {
-            var legs = among is { Count: 0 } ? new Legs([], []) : await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, among, depth, ct).ConfigureAwait(false);
-            var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
+            var parts = new List<Legs>();
+            foreach (var (collection, conditions, among) in scopes)
+                if (among is not { Count: 0 }) parts.Add(await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, among, depth, ct).ConfigureAwait(false));
+            var exhausted = parts.All(p => p.Vector.Count < depth && p.Keyword.Count < depth);
+            var legs = parts.Count == 1 ? parts[0] : new Legs(Best(parts.SelectMany(p => p.Vector), depth), Best(parts.SelectMany(p => p.Keyword), depth));
             var fused = Fusion.Fuse(legs, request.Query);
 
             // The index proposes, the store decides: what it proposes from earlier versions, from deleted documents and
             // from documents that cannot be read any more drops out here.
-            var rows = new Dictionary<string, (PassageRow Passage, DocumentRow Document)>(StringComparer.Ordinal);
-            foreach (var parts in fused.Select(c => c.Id).Chunk(500))
-                foreach (var (part, passage, document) in await store.ReadVisibleAsync(collection.Uid, parts, ct).ConfigureAwait(false)) rows[part] = (passage, document);
-            var hits = new List<PassageHit>();
-            foreach (var candidate in fused)
+            var rows = new Dictionary<string, FoundPassage>(StringComparer.Ordinal);
+            foreach (var (collection, conditions, _) in scopes)
             {
-                if (!rows.TryGetValue(candidate.Id, out var row) || !Rules.Meets(Rules.FromJson(row.Document.Attributes), conditions)) continue;
-                hits.Add(new PassageHit(Present(row.Document.Present(collection), row.Passage), candidate.Score));
+                foreach (var ids in fused.Select(c => c.Id).Where(id => !rows.ContainsKey(id)).Chunk(500))
+                    foreach (var (part, passage, document) in await store.ReadVisibleAsync(collection.Uid, ids, ct).ConfigureAwait(false))
+                        if (Rules.Meets(Rules.FromJson(document.Attributes), conditions)) rows[part] = new FoundPassage(collection, new PassageHit(Present(document.Present(collection), passage), 0));
             }
 
+            var hits = fused.Where(c => rows.ContainsKey(c.Id)).Select(c => rows[c.Id] with { Hit = rows[c.Id].Hit with { Score = c.Score } }).ToList();
             if (hits.Count < request.Top && !exhausted && depth < RecordCore.MaxDepth) continue;
-            var counts = await CountsAsync(collection, ct).ConfigureAwait(false);
-            var notCovered = counts.NotCovered == 0 ? [] : await store.ListNotCoveredAsync(collection.Uid, ListedNotCovered, ct).ConfigureAwait(false);
+            var counts = new List<DocumentCounts>();
+            var notCovered = new List<(CollectionRow, DocumentInfo)>();
+            foreach (var (collection, _, _) in scopes)
+            {
+                counts.Add(await CountsAsync(collection, ct).ConfigureAwait(false));
+                if (counts[^1].NotCovered > 0 && notCovered.Count < ListedNotCovered)
+                    notCovered.AddRange((await store.ListNotCoveredAsync(collection.Uid, ListedNotCovered - notCovered.Count, ct).ConfigureAwait(false)).Select(d => (collection, d.Present(collection))));
+            }
+
             var reason = hits.Count > 0 ? EmptyReason.None
-                : counts.Documents == 0 ? EmptyReason.EmptyCollection
-                : counts.Searchable == 0 ? EmptyReason.NothingIndexed
-                : conditions.All.Count > 0 || among is not null ? EmptyReason.NothingMeetsConditions
+                : counts.All(c => c.Documents == 0) ? EmptyReason.EmptyCollection
+                : counts.All(c => c.Searchable == 0) ? EmptyReason.NothingIndexed
+                : scopes.Any(s => s.Conditions.All.Count > 0) || request.Among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
-            return new DocumentSearchResult([.. hits.Take(request.Top)], new DocumentSearchExplanation(
-                legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts.Lagging, counts.NotCovered, [.. notCovered.Select(d => d.Present(collection))], counts.Folder, reason));
+            return new FoundPassages([.. hits.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason);
         }
+
+        static IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates, int depth) => [.. candidates.OrderByDescending(c => c.Score).Take(depth)];
     }
 
     public async Task<PassageWindow> ReadAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct)
@@ -123,6 +146,6 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     public async Task<DocumentCounts> CountsAsync(CollectionRow collection, CancellationToken ct) =>
         (await store.CountAsync(collection.Uid, ct).ConfigureAwait(false)).GetValueOrDefault(collection.Uid, DocumentCounts.None);
 
-    private static Passage Present(DocumentInfo document, PassageRow row) => new(
+    public static Passage Present(DocumentInfo document, PassageRow row) => new(
         document, row.Text, row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal));
 }

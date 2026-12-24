@@ -22,6 +22,7 @@ internal sealed class Intake : IAsyncDisposable
     private readonly LocalInstance _instance;
     private readonly UploadStore _uploads;
     private readonly int _workers;
+    private readonly ServerLog _log;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _claiming = new(1);
     private readonly SemaphoreSlim[] _names = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1))];
@@ -31,7 +32,7 @@ internal sealed class Intake : IAsyncDisposable
     private long _served;
     private long _filesRead;
 
-    public Intake(LocalInstance instance, UploadStore uploads, int workers) => (_instance, _uploads, _workers) = (instance, uploads, workers);
+    public Intake(LocalInstance instance, UploadStore uploads, int workers, ServerLog log) => (_instance, _uploads, _workers, _log) = (instance, uploads, workers, log);
 
     /// <summary>How many files were read since the server started.</summary>
     public long FilesRead => Interlocked.Read(ref _filesRead);
@@ -160,9 +161,11 @@ internal sealed class Intake : IAsyncDisposable
     private async Task HandleAsync(UploadRow row, byte[] content, CancellationToken stop)
     {
         Turns.WorkFor(row.Namespace);
+        var started = Environment.TickCount64;
+        CollectionRow? collection = null;
         try
         {
-            var collection = await CollectionAsync(row, stop).ConfigureAwait(false);
+            collection = await CollectionAsync(row, stop).ConfigureAwait(false);
             if (collection is null)
             {
                 await _uploads.RemoveAsync(row.CollectionUid, null, stop).ConfigureAwait(false);
@@ -183,7 +186,9 @@ internal sealed class Intake : IAsyncDisposable
                 await _uploads.StoredAsync(row.Id, stop).ConfigureAwait(false);
             }
 
-            await LoadAsync(row, collection, written, stop).ConfigureAwait(false);
+            var problem = await LoadAsync(row, collection, written, stop).ConfigureAwait(false);
+            var outcome = extraction.Reason is not (null or DocumentReason.Partial) ? $"not_readable ({extraction.Reason})" : problem is null ? "searchable" : $"stored, not searchable yet ({problem})";
+            _log.FileDone(row.Namespace, collection.Name, row.Name, outcome, Environment.TickCount64 - started);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -196,6 +201,7 @@ internal sealed class Intake : IAsyncDisposable
         }
         catch (Exception e)
         {
+            _log.FileFailed(row.Namespace, collection?.Name ?? "", row.Name, e);
             await PauseAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
             await TryAsync(() => _uploads.RequeueAsync(row.Id, forgive: e is DocentException, CancellationToken.None)).ConfigureAwait(false);
         }
@@ -209,10 +215,12 @@ internal sealed class Intake : IAsyncDisposable
     }
 
     /// <summary>Brings a stored document into the index. When that fails the document stays stored, and is tried again by <see cref="CareAsync"/>.</summary>
-    private async Task LoadAsync(UploadRow row, CollectionRow collection, WrittenDocument written, CancellationToken ct)
+    private async Task<string?> LoadAsync(UploadRow row, CollectionRow collection, WrittenDocument written, CancellationToken ct)
     {
         var problems = written.IndexedVersion == written.Version ? null : await _instance.Core.Documents.LoadAsync(collection, [written.Id], ct).ConfigureAwait(false);
-        await _uploads.FinishAsync(row.Id, JsonSerializer.Serialize(new UploadResult(written.Outcome, problems?.GetValueOrDefault(written.Id)), Wire.Json), ct).ConfigureAwait(false);
+        var problem = problems?.GetValueOrDefault(written.Id);
+        await _uploads.FinishAsync(row.Id, JsonSerializer.Serialize(new UploadResult(written.Outcome, problem), Wire.Json), ct).ConfigureAwait(false);
+        return problem;
     }
 
     /// <summary>Finishes what was stored but not indexed when the server stopped. The files are gone by then, and need not be read again.</summary>

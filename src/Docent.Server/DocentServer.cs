@@ -5,6 +5,7 @@ using Docent.Remote;
 using Docent.Storage;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Logging.Console;
 
 namespace Docent.Server;
 
@@ -16,6 +17,8 @@ internal sealed class DocentServer : IAsyncDisposable
 
     /// <summary>The largest JSON body. A batch of records at the standard limits fits.</summary>
     private const long MaxJson = 128L << 20;
+
+    private const string LogCategory = "docent";
 
     private readonly WebApplication _app;
     private readonly LocalInstance _instance;
@@ -32,8 +35,9 @@ internal sealed class DocentServer : IAsyncDisposable
     {
         var connection = ConnectionInfo.Parse(settings.Connection);
         var turns = new Turns(settings.MaxModelCalls);
+        SharedEmbedder? model = null;
         var instance = new LocalInstance(await InstanceOpener.OpenAsync(connection,
-            async (recorded, location) => new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct).ConfigureAwait(false));
+            async (recorded, location) => model = new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct).ConfigureAwait(false));
         var dialect = InstanceOpener.DialectFor(connection);
         Intake? intake = null;
         try
@@ -42,10 +46,14 @@ internal sealed class DocentServer : IAsyncDisposable
             await keys.PrepareAsync(ct).ConfigureAwait(false);
             var uploads = new UploadStore(dialect);
             await uploads.PrepareAsync(ct).ConfigureAwait(false);
-            intake = new Intake(instance, uploads, settings.Workers);
 
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
+
+            // Only our own lines: the framework's may quote addresses with their questions.
+            builder.Logging.AddFilter((category, _) => category == LogCategory);
+            if (settings.Log) builder.Logging.AddSimpleConsole(o => (o.SingleLine, o.TimestampFormat, o.ColorBehavior, o.UseUtcTimestamp) = (true, "yyyy-MM-ddTHH:mm:ssZ ", LoggerColorBehavior.Disabled, true));
+            AgentEndpoint.Add(builder.Services, instance, uploads);
             if (address is not null) builder.WebHost.UseUrls(address);
             builder.WebHost.ConfigureKestrel(kestrel =>
             {
@@ -55,12 +63,17 @@ internal sealed class DocentServer : IAsyncDisposable
                 kestrel.Limits.MaxRequestBodySize = Math.Max(MaxJson, settings.MaxUpload + (1 << 20));
             });
             var app = builder.Build();
+            var log = new ServerLog(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory));
+            intake = new Intake(instance, uploads, settings.Workers, log);
+            var health = new Health(keys, model!, log);
+            app.Use(log.WriteAsync);
             app.Use(Failures.AnswerAsync);
             var gate = new Gate(settings.OperatorKey, keys);
-            app.MapGet("/health", () => Results.Text("ok"));
+            health.Map(app);
+            AgentEndpoint.Map(app, gate);
             new NamespaceApi(instance, gate, intake, uploads, settings.MaxUpload).Map(app);
             new FolderApi(instance, gate, settings.MaxUpload).Map(app);
-            new OperatorApi(instance, gate, keys, intake, uploads).Map(app);
+            new OperatorApi(instance, gate, keys, intake, uploads, health).Map(app);
             app.MapFallback(_ => throw DocentException.Missing("no_such_address", "docent has nothing at this address and method."));
             await intake.StartAsync(ct).ConfigureAwait(false);
             await app.StartAsync(ct).ConfigureAwait(false);
