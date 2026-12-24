@@ -28,14 +28,14 @@ internal sealed class Scenarios(Options options)
     public async Task PutFind()
     {
         Title("put-find — store three records and find one, with its anchor");
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         await PutFind(docent);
     }
 
     public async Task Revise()
     {
         Title("revise — the same ID replaces, the same content does not");
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var meetings = await FreshMeetings(docent.Collections);
         await meetings.PutAsync([Budget, Draft, Lunch]);
 
@@ -65,7 +65,7 @@ internal sealed class Scenarios(Options options)
     public async Task FilterReject()
     {
         Title("filter-reject — attributes filter exactly; what is not declared is refused");
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var meetings = await FreshMeetings(docent.Collections);
         await meetings.PutAsync([Budget, Draft, Lunch]);
 
@@ -106,20 +106,21 @@ internal sealed class Scenarios(Options options)
     public async Task IsolateDelete()
     {
         Title("isolate-delete — tenants do not see each other; what is deleted stays deleted");
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
-        var t1 = docent.Namespace("t1");
-        var t2 = docent.Namespace("t2");
+        await using var one = await DocentClient.OpenAsync(await options.Place.ForTenantAsync("t1"));
+        await using var other = await DocentClient.OpenAsync(await options.Place.ForTenantAsync("t2"));
+        var t1 = one.Namespace("t1");
+        var t2 = other.Namespace("t2");
         var first = await FreshMeetings(t1);
         var second = await FreshMeetings(t2);
         await first.PutAsync(Budget);
         await second.PutAsync(Budget with { Text = "예산 검토를 마치고 계약서에 서명한다." });
 
         Say("The same query in tenant t1, then in t2:");
-        var one = await first.SearchAsync("예산 검토");
-        var two = await second.SearchAsync("예산 검토");
-        Show(one);
-        Show(two);
-        Check("each tenant finds its own text only", one.Hits is [var a] && a.Text == Budget.Text && two.Hits is [var b] && b.Text.Contains("계약서"));
+        var mine = await first.SearchAsync("예산 검토");
+        var theirs = await second.SearchAsync("예산 검토");
+        Show(mine);
+        Show(theirs);
+        Check("each tenant finds its own text only", mine.Hits is [var a] && a.Text == Budget.Text && theirs.Hits is [var b] && b.Text.Contains("계약서"));
 
         Say("Delete t1's collection without confirming its name:");
         await Refused("confirmation_required", () => t1.DeleteAsync("meetings"));
@@ -146,7 +147,7 @@ internal sealed class Scenarios(Options options)
         Title("engine-fault — a record is safe before it is searchable, and catches up");
         const string refused = "보안 점검";
         await using var server = MockModelServer.Start(refuse: refused);
-        await using var docent = await DocentClient.OpenAsync(options.Beside("fault", RemoteEmbedding(server)));
+        await using var docent = await DocentClient.OpenAsync(await options.Place.BesideAsync("fault", RemoteEmbedding(server)));
         var meetings = await FreshMeetings(docent.Collections);
         await meetings.PutAsync([Budget, Draft, Lunch]);
 
@@ -209,7 +210,7 @@ internal sealed class Scenarios(Options options)
             await Task.WhenAll(a.Finish(), b.Finish());
         }
 
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var meetings = await docent.Collections.GetAsync("meetings");
         var record = (await meetings.GetAsync("m-0412"))!;
         Show($"stored: m-0412 v{record.Version} · index: {record.Index} — {record.Text}");
@@ -224,7 +225,7 @@ internal sealed class Scenarios(Options options)
     /// <summary>Declares the collection and revises one record twice.</summary>
     public async Task Writer()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var meetings = await FreshMeetings(docent.Collections);
         await meetings.PutAsync([Budget, Draft, Lunch]);
         Show(await meetings.PutAsync(Budget with { Text = "3분기 예산 검토는 목요일에 한다." }));
@@ -245,7 +246,7 @@ internal sealed class Scenarios(Options options)
     /// <summary>Nothing here says what the collection looks like or which model made its vectors.</summary>
     public async Task Reader()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         for (var wait = 0; (await docent.Collections.ListAsync()).All(c => c.Name != "meetings") && wait < 30; wait++) await Task.Delay(1000);
         Show(await docent.DescribeAsync());
         var meetings = await docent.Collections.GetAsync("meetings");
@@ -272,7 +273,7 @@ internal sealed class Scenarios(Options options)
 
     public async Task Rewriter()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var meetings = await docent.Collections.GetAsync("meetings");
         var versions = new List<long>();
         if (options.Step)
@@ -307,7 +308,7 @@ internal sealed class Scenarios(Options options)
 
         Say("An instance that exists, with another embedding model:");
         EmbeddingSpace space;
-        await using (var docent = await DocentClient.OpenAsync(options.Connection)) space = docent.EmbeddingSpace;
+        await using (var docent = await DocentClient.OpenAsync(options.Place.Connection)) space = docent.EmbeddingSpace;
         refusal = await Refused("embedding_space_mismatch", () => DocentClient.OpenAsync(options.With("Embedding=openai; Embedding Endpoint=http://localhost:8080/v1; Model=another-model; Dimensions=1024")));
         Check("the refusal shows both spaces", refusal is not null && refusal.Message.Contains(space.ToString()) && refusal.Message.Contains("another-model"));
     }
@@ -358,7 +359,7 @@ internal sealed class Scenarios(Options options)
 
     public async Task Describe()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         Console.WriteLine(await docent.DescribeAsync());
     }
 
@@ -395,5 +396,5 @@ internal sealed class Scenarios(Options options)
     internal static string RemoteEmbedding(MockModelServer server) =>
         $"Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockModelServer.Model}; Dimensions={MockModelServer.Dimensions}";
 
-    private ChildProcess Child(string command, params string[] more) => new(command, [command, "--connection", options.Connection, .. more]);
+    private ChildProcess Child(string command, params string[] more) => new(command, [command, "--connection", options.Place.Connection, .. more]);
 }

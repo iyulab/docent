@@ -7,6 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- For the stand-in of a model server. docent itself does not need it. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The standard client of the protocol agents use. -->
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Docent\Docent.csproj" />
     <ProjectReference Include="..\..\src\Docent.Embedding.Local\Docent.Embedding.Local.csproj" />
     <ProjectReference Include="..\..\src\Docent.Files\Docent.Files.csproj" />

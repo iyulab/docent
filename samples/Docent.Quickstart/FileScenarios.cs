@@ -11,7 +11,7 @@ internal sealed class FileScenarios(Options options)
         Title("files-find — a folder of documents, and a question for each format");
         using var folder = await SampleFolder.ReadableAsync();
         var before = folder.Snapshot();
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await FreshManuals(docent);
 
         Say("Sync the folder:");
@@ -57,7 +57,7 @@ internal sealed class FileScenarios(Options options)
     {
         Title("files-reread — from a passage back into the document");
         using var folder = await SampleFolder.ReadableAsync();
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await FreshManuals(docent);
         await manuals.Documents.SyncFolderAsync(folder.Path);
 
@@ -94,7 +94,7 @@ internal sealed class FileScenarios(Options options)
     {
         Title("files-sync — only what changed is read again");
         using var folder = await SampleFolder.ReadableAsync();
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await FreshManuals(docent);
         Show(await manuals.Documents.SyncFolderAsync(folder.Path));
 
@@ -151,7 +151,7 @@ internal sealed class FileScenarios(Options options)
         try
         {
             var before = folder.Snapshot();
-            await using var docent = await DocentClient.OpenAsync(options.Connection);
+            await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
             var manuals = await FreshManuals(docent);
 
             Say("Sync the folder:");
@@ -204,7 +204,7 @@ internal sealed class FileScenarios(Options options)
         Title("files-attributes — a function says what is known about each document");
         using var folder = await SampleFolder.ReadableAsync();
         var before = folder.Snapshot();
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await FreshManuals(docent);
         await manuals.PutAsync(new DocentRecord("note-1", "연차휴가 규정이 곧 바뀐다는 메모."));
 
@@ -249,7 +249,7 @@ internal sealed class FileScenarios(Options options)
             folder.Write($"notes/{i:00}.txt", string.Join('\n', Enumerable.Range(1, 30).Select(line => $"설비 {i}번의 점검 {line}회차 기록: 진동 {i * line % 17} mm/s, 온도 {40 + (i + line) % 30} ℃, 특이 사항 없음.")));
         var before = folder.Snapshot();
         await using var server = MockModelServer.Start();
-        var connection = options.Beside("files", Scenarios.RemoteEmbedding(server));
+        var connection = await options.Place.BesideAsync("files", Scenarios.RemoteEmbedding(server));
         await using var docent = await DocentClient.OpenAsync(connection);
 
         Say("Sync the folder in one go, to compare with:");
@@ -320,7 +320,7 @@ internal sealed class FileScenarios(Options options)
     /// <summary>One side of files-interrupt: syncs a folder.</summary>
     public async Task Loader()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await docent.Collections.GetAsync("manuals");
         Show(await manuals.Documents.SyncFolderAsync(options.Folder!));
     }
@@ -328,7 +328,7 @@ internal sealed class FileScenarios(Options options)
     /// <summary>The other side: asks again and again until told to stop.</summary>
     public async Task Reader()
     {
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await docent.Collections.GetAsync("manuals");
         Show("waiting");
         var stop = Task.Run(Console.ReadLine);
@@ -356,7 +356,7 @@ internal sealed class FileScenarios(Options options)
         var text = LongText.Write(out var landmarks);
         folder.Write("plant-handbook.md", text);
         var before = folder.Snapshot();
-        await using var docent = await DocentClient.OpenAsync(options.Connection);
+        await using var docent = await DocentClient.OpenAsync(options.Place.Connection);
         var manuals = await FreshManuals(docent);
 
         Say($"Sync a document of {text.Length:N0} characters, about {text.Length / 1200} printed pages:");
@@ -404,7 +404,7 @@ internal sealed class FileScenarios(Options options)
         using var folder = await SampleFolder.ReadableAsync();
         var before = folder.Snapshot();
         var server = MockModelServer.Start();
-        var connection = options.Beside("files", Scenarios.RemoteEmbedding(server));
+        var connection = await options.Place.BesideAsync("files", Scenarios.RemoteEmbedding(server));
         await using var docent = await DocentClient.OpenAsync(connection);
         var manuals = await FreshManuals(docent);
         var port = new Uri(server.Endpoint).Port;

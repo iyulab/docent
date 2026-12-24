@@ -7,6 +7,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 var options = Options.Parse(args);
 var app = new Scenarios(options);
 var files = new FileScenarios(options);
+var server = new ServerScenarios(options);
 try
 {
     switch (options.Command)
@@ -32,6 +33,30 @@ try
         case "files-engine-fault": await files.EngineFault(); break;
         case "files-loader": await files.Loader(); break;
         case "files-reader": await files.Reader(); break;
+        case "server-same": await server.Same(); break;
+        case "server-upload": await server.Upload(); break;
+        case "server-keys": await server.Keys(); break;
+        case "server-restart": await server.Restart(); break;
+        case "server-share": await server.Share(); break;
+        case "server-mcp": await server.Mcp(); break;
+        case "server-offline": await server.Offline(); break;
+        case "server-rerank": await server.Rerank(); break;
+        case "server-quiet": await server.Quiet(); break;
+        case "server-swap": await server.Swap(); break;
+        case "server-folder": await server.Folder(); break;
+        case "server-all":
+            await server.Same();
+            await server.Upload();
+            await server.Keys();
+            await server.Restart();
+            await server.Share();
+            await server.Mcp();
+            await server.Offline();
+            await server.Rerank();
+            await server.Quiet();
+            await server.Swap();
+            await server.Folder();
+            break;
         case "describe": await app.Describe(); break;
         case "all":
             await app.PutFind();
@@ -57,10 +82,10 @@ try
             Console.WriteLine("Ready. The other commands now use it.");
             break;
         case "embedding-server":
-            await using (var server = MockModelServer.Start(options.Port, options.Refuse))
+            await using (var model = MockModelServer.Start(options.Port, options.Refuse))
             {
-                Console.WriteLine($"An OpenAI-compatible embedding server with deterministic vectors listens at {server.Endpoint}.");
-                Console.WriteLine($"Connect with: Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockModelServer.Model}; Dimensions={MockModelServer.Dimensions}; Embedding Key=anything");
+                Console.WriteLine($"An OpenAI-compatible embedding server with deterministic vectors listens at {model.Endpoint}.");
+                Console.WriteLine($"Connect with: Embedding=openai; Embedding Endpoint={model.Endpoint}; Model={MockModelServer.Model}; Dimensions={MockModelServer.Dimensions}; Embedding Key=anything");
                 await Task.Delay(Timeout.Infinite);
             }
 

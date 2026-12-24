@@ -29,6 +29,19 @@ internal sealed class Options
           files-long        hundreds of pages, cut to what the model takes
           files-engine-fault  the embedding server is down: files are kept, and not read again later
 
+          server-all        every server scenario below; they need Docker, and build the image from this repository
+          server-same       the scenarios above, once inside the program and once with a server: the same output
+          server-upload     files over HTTP with curl: accepted at once, followed until they are found
+          server-keys       one tenant cannot tell what another one has; keys that only read, and revoked ones
+          server-restart    the server is killed on the way: no accepted file is lost, none is read twice
+          server-mcp        an agent searches, reads on and looks for exact words
+          server-share      300 files of one tenant do not hold up the one file of another
+          server-offline    no way out of the network; the model comes from an image of its own
+          server-rerank     a second model orders the first results, and may fail
+          server-quiet      what is in the log, and what the health check says
+          server-swap       another model, filled beside the one in use
+          server-folder     a collection that follows a folder of the server
+
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals
           prepare-model     download the local model (once); without it the sample uses vectors that know no meaning
@@ -39,7 +52,10 @@ internal sealed class Options
         """;
 
     /// <summary>Where files are kept that the sample had to download.</summary>
-    public static string Downloads { get; } = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(FindModelFolder()))!, "models", "samples");
+    public static string Downloads { get; } = Path.Combine(Repository, "models", "samples");
+
+    /// <summary>The folder of the repository, or the current one outside of it.</summary>
+    public static string Repository => Path.GetDirectoryName(Path.GetDirectoryName(FindModelFolder()))!;
 
     public required string Command { get; init; }
 
@@ -73,7 +89,7 @@ internal sealed class Options
                 Console.WriteLine("note: no local model yet, so texts are compared by their characters, not their meaning. Run 'prepare-model' once to change that.\n");
         }
 
-        return new Options
+        var options = new Options
         {
             Command = args is [{ } command, ..] && !command.StartsWith("--", StringComparison.Ordinal) ? command : "help",
             Connection = connection,
@@ -84,14 +100,31 @@ internal sealed class Options
             Name = Value("--name") ?? "A",
             Folder = Value("--folder"),
         };
+        options.Place = new InProgram(options);
+        return options;
+    }
+
+    /// <summary>Where the scenarios find their instances.</summary>
+    public Place Place { get; private set; } = null!;
+
+    /// <summary>These options with the instances somewhere else.</summary>
+    public Options At(Place place)
+    {
+        var copy = (Options)MemberwiseClone();
+        copy.Place = place;
+        return copy;
     }
 
     /// <summary>The same store with another instance in it, and another embedding.</summary>
-    public string Beside(string suffix, string embedding) => Edit(builder =>
+    public string Beside(string suffix, string embedding) => Edit(builder => Move(builder, suffix)) + ";" + embedding;
+
+    /// <summary>The same store and embedding with another instance.</summary>
+    public string Beside(string suffix)
     {
-        if (IsPostgres(builder)) builder["Schema"] = $"{(builder.TryGetValue("Schema", out var schema) ? schema : "docent")}_{suffix}";
-        else builder["Data Source"] = $"{builder["Data Source"]}-{suffix}";
-    }) + ";" + embedding;
+        var builder = new DbConnectionStringBuilder { ConnectionString = Connection };
+        Move(builder, suffix);
+        return builder.ConnectionString;
+    }
 
     /// <summary>The same instance with another embedding.</summary>
     public string With(string embedding) => Edit(_ => { }) + ";" + embedding;
@@ -101,6 +134,12 @@ internal sealed class Options
     {
         var builder = new DbConnectionStringBuilder { ConnectionString = connection };
         return builder.TryGetValue("Data Source", out var folder) ? (string)folder : null;
+    }
+
+    private static void Move(DbConnectionStringBuilder builder, string suffix)
+    {
+        if (IsPostgres(builder)) builder["Schema"] = $"{(builder.TryGetValue("Schema", out var schema) ? schema : "docent")}_{suffix}";
+        else builder["Data Source"] = $"{builder["Data Source"]}-{suffix}";
     }
 
     private string Edit(Action<DbConnectionStringBuilder> edit)

@@ -1,7 +1,9 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace Docent.Quickstart;
 
@@ -15,17 +17,19 @@ internal sealed class MockModelServer : IAsyncDisposable
     public const int Dimensions = 256;
     public const string RerankModel = "mock-reranker";
 
-    private readonly HttpListener _listener = new();
-    private readonly Task _loop;
+    private readonly WebApplication _app;
     private int _requests, _running, _mostAtOnce;
 
     private MockModelServer(int port, string? refuse)
     {
         Refuse = refuse;
-        Endpoint = $"http://127.0.0.1:{port}/v1";
-        _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        _listener.Start();
-        _loop = Task.Run(ServeAsync);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        _app = builder.Build();
+        _app.Run(AnswerAsync);
+        _app.StartAsync().GetAwaiter().GetResult();
+        Endpoint = $"{_app.Urls.First()}/v1";
     }
 
     public string Endpoint { get; }
@@ -66,43 +70,16 @@ internal sealed class MockModelServer : IAsyncDisposable
     /// <summary>The last Authorization header seen, to show that the key travels only to the server.</summary>
     public string? LastAuthorization { get; private set; }
 
-    public static MockModelServer Start(int port = 0, string? refuse = null)
-    {
-        if (port == 0)
-        {
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
+    public static MockModelServer Start(int port = 0, string? refuse = null) => new(port, refuse);
 
-        return new MockModelServer(port, refuse);
-    }
-
+    /// <summary>Goes away at once, whoever still waits for an answer.</summary>
     public async ValueTask DisposeAsync()
     {
-        _listener.Close();
-        await _loop;
+        await _app.StopAsync(new CancellationToken(canceled: true));
+        await _app.DisposeAsync();
     }
 
-    private async Task ServeAsync()
-    {
-        while (true)
-        {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync();
-            }
-            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException)
-            {
-                return;
-            }
-
-            _ = AnswerAsync(context);
-        }
-    }
-
-    private async Task AnswerAsync(HttpListenerContext context)
+    private async Task AnswerAsync(HttpContext context)
     {
         var running = Interlocked.Increment(ref _running);
         for (var most = _mostAtOnce; running > most; most = _mostAtOnce) Interlocked.CompareExchange(ref _mostAtOnce, running, most);
@@ -110,22 +87,18 @@ internal sealed class MockModelServer : IAsyncDisposable
         {
             await AnswerOneAsync(context);
         }
-        catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or IOException)
-        {
-            // The caller went away.
-        }
         finally
         {
             Interlocked.Decrement(ref _running);
         }
     }
 
-    private async Task AnswerOneAsync(HttpListenerContext context)
+    private async Task AnswerOneAsync(HttpContext context)
     {
         Interlocked.Increment(ref _requests);
-        LastAuthorization = context.Request.Headers["Authorization"];
-        using var request = await JsonDocument.ParseAsync(context.Request.InputStream);
-        if (context.Request.Url!.AbsolutePath.EndsWith("/rerank", StringComparison.Ordinal))
+        LastAuthorization = context.Request.Headers.Authorization;
+        using var request = await JsonDocument.ParseAsync(context.Request.Body);
+        if (context.Request.Path.Value!.EndsWith("/rerank", StringComparison.Ordinal))
         {
             await RerankAsync(context, request.RootElement);
             return;
@@ -135,26 +108,12 @@ internal sealed class MockModelServer : IAsyncDisposable
         string[] texts = input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray().Select(t => t.GetString()!)] : [input.GetString()!];
         LastTexts = texts;
         if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
-        object answer;
-        if (Trouble is { } status)
-        {
-            context.Response.StatusCode = status;
-            answer = new { error = new { message = "The server is in trouble.", type = "server_error" } };
-        }
-        else if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal)))
-        {
-            context.Response.StatusCode = 400;
-            answer = new { error = new { message = "This input is refused.", type = "invalid_request_error" } };
-        }
-        else
-        {
-            answer = new { @object = "list", model = Model, data = texts.Select((t, i) => new { @object = "embedding", index = i, embedding = Vector(t) }) };
-        }
-
-        await SendAsync(context, answer);
+        if (Trouble is { } status) await SendAsync(context, new { error = new { message = "The server is in trouble.", type = "server_error" } }, status);
+        else if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal))) await SendAsync(context, new { error = new { message = "This input is refused.", type = "invalid_request_error" } }, 400);
+        else await SendAsync(context, new { @object = "list", model = Model, data = texts.Select((t, i) => new { @object = "embedding", index = i, embedding = Vector(t) }) });
     }
 
-    private async Task RerankAsync(HttpListenerContext context, JsonElement request)
+    private async Task RerankAsync(HttpContext context, JsonElement request)
     {
         if (RerankDelay > TimeSpan.Zero) await Task.Delay(RerankDelay);
         var query = Vector(request.GetProperty("query").GetString()!);
@@ -162,8 +121,7 @@ internal sealed class MockModelServer : IAsyncDisposable
         LastReranked = texts.Length;
         if (RerankTrouble is { } status)
         {
-            context.Response.StatusCode = status;
-            await SendAsync(context, new { error = new { message = "The server is in trouble.", type = "server_error" } });
+            await SendAsync(context, new { error = new { message = "The server is in trouble.", type = "server_error" } }, status);
             return;
         }
 
@@ -171,12 +129,10 @@ internal sealed class MockModelServer : IAsyncDisposable
         await SendAsync(context, new { model = RerankModel, results = results.OrderByDescending(r => r.relevance_score) });
     }
 
-    private static async Task SendAsync(HttpListenerContext context, object answer)
+    private static Task SendAsync(HttpContext context, object answer, int status = 200)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(answer);
-        context.Response.ContentType = "application/json";
-        await context.Response.OutputStream.WriteAsync(body);
-        context.Response.Close();
+        context.Response.StatusCode = status;
+        return context.Response.WriteAsJsonAsync(answer);
     }
 
     /// <summary>Counts pairs of neighbouring characters, so that texts with common words are close.</summary>
