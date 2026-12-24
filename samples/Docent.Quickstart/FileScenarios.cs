@@ -248,7 +248,7 @@ internal sealed class FileScenarios(Options options)
         for (var i = 1; i <= 60; i++)
             folder.Write($"notes/{i:00}.txt", string.Join('\n', Enumerable.Range(1, 30).Select(line => $"설비 {i}번의 점검 {line}회차 기록: 진동 {i * line % 17} mm/s, 온도 {40 + (i + line) % 30} ℃, 특이 사항 없음.")));
         var before = folder.Snapshot();
-        await using var server = MockEmbeddingServer.Start();
+        await using var server = MockModelServer.Start();
         var connection = options.Beside("files", Scenarios.RemoteEmbedding(server));
         await using var docent = await DocentClient.OpenAsync(connection);
 
@@ -403,7 +403,7 @@ internal sealed class FileScenarios(Options options)
         Title("files-engine-fault — the embedding server is down; the files are not read twice");
         using var folder = await SampleFolder.ReadableAsync();
         var before = folder.Snapshot();
-        var server = MockEmbeddingServer.Start();
+        var server = MockModelServer.Start();
         var connection = options.Beside("files", Scenarios.RemoteEmbedding(server));
         await using var docent = await DocentClient.OpenAsync(connection);
         var manuals = await FreshManuals(docent);
@@ -417,7 +417,7 @@ internal sealed class FileScenarios(Options options)
         Check("all 8 are stored, none is searchable yet, and nothing was thrown", synced is { Added: 8, Counts: { Searchable: 0, Lagging: 8 }, Problem: not null });
 
         Say("The server comes back. Sync again:");
-        await using var recovered = MockEmbeddingServer.Start(port);
+        await using var recovered = MockModelServer.Start(port);
         synced = await manuals.Documents.SyncFolderAsync(folder.Path);
         Show(synced);
         Check("0 files read, all 8 searchable", synced is { FilesRead: 0, Unchanged: 8, Counts: { Searchable: 8, Lagging: 0 }, Problem: null });

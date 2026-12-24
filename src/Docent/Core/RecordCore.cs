@@ -1,7 +1,7 @@
 namespace Docent.Core;
 
 /// <summary>The operations of an open instance. It knows the store, the index and the model only by their contracts.</summary>
-internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, LoaderTiming? timing = null) : IAsyncDisposable
+internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, IReranker? reranker = null, LoaderTiming? timing = null) : IAsyncDisposable
 {
     internal const int MaxDepth = 3200;
 
@@ -15,7 +15,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     private const int MaxLaggingChecked = 1000;
     private readonly IndexLoader _loader = new(store.Records, index, embedder, timing ?? LoaderTiming.Default);
 
-    public DocumentCore Documents { get; } = new(store.Documents, index, embedder, facts.Limits, timing ?? LoaderTiming.Default);
+    public DocumentCore Documents { get; } = new(store.Documents, index, embedder, facts.Limits, timing ?? LoaderTiming.Default, reranker);
 
     public IRecordStore Store => store;
 
@@ -131,8 +131,9 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                     : EmptyReason.NoCandidates;
             }
 
-            return new SearchResult([.. hits.Take(request.Top)],
-                new SearchExplanation(legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, lagging, reason));
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Text, (h, score) => h with { RerankScore = score }, ct).ConfigureAwait(false);
+            return new SearchResult([.. ordered.Take(request.Top)],
+                new SearchExplanation(legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, lagging, reason) { Rerank = rerank });
         }
     }
 
@@ -163,6 +164,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     {
         await index.DisposeAsync().ConfigureAwait(false);
         await embedder.DisposeAsync().ConfigureAwait(false);
+        if (reranker is not null) await reranker.DisposeAsync().ConfigureAwait(false);
         await store.DisposeAsync().ConfigureAwait(false);
     }
 

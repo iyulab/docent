@@ -60,10 +60,11 @@ public abstract class AgentTests : IAsyncLifetime
     public async Task Every_id_opens_the_same_words_at_the_same_place()
     {
         var manuals = await _docent.Collections.EnsureAsync("manuals");
-        foreach (var file in Directory.GetFiles(SampleDocuments.Readable)) await manuals.Documents.PutAsync(Path.GetFileName(file), await File.ReadAllBytesAsync(file));
+        var files = Directory.GetFiles(SampleDocuments.Readable, "*", SearchOption.AllDirectories);
+        foreach (var file in files) await manuals.Documents.PutAsync(Path.GetRelativePath(SampleDocuments.Readable, file).Replace('\\', '/'), await File.ReadAllBytesAsync(file));
 
         var seen = new HashSet<string>();
-        foreach (var query in new[] { "오븐 온도", "금형", "계약", "temperature" })
+        foreach (var query in new[] { "오븐 온도", "금형 온도와 압력", "계약 기간", "주차장 공사", "식당 운영 시간", "temperature", "회의", "검사 기준", "휴가" })
         {
             foreach (var passage in Passages(await CallAsync("search", new { query, limit = 20 })))
             {
@@ -75,7 +76,7 @@ public abstract class AgentTests : IAsyncLifetime
             }
         }
 
-        Assert.Equal(Directory.GetFiles(SampleDocuments.Readable).Length, seen.Count);
+        Assert.Equal(files.Length, seen.Count);
     }
 
     [Fact]

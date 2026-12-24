@@ -71,7 +71,7 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
             await context.AnswerAsync(new
             {
                 DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
-                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead, health.ModelTrouble,
+                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead, health.ModelTrouble, health.RerankTrouble,
             });
         });
     }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Docent.Core;
+using Docent.Reranking;
 
 namespace Docent;
 
@@ -12,9 +13,10 @@ internal sealed class ConnectionInfo
     private const string Store = "Store", DataSource = "Data Source", Schema = "Schema",
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
         QueryPrefix = "Query Prefix", PassagePrefix = "Passage Prefix",
+        RerankEndpoint = "Rerank Endpoint", RerankModel = "Rerank Model", RerankKey = "Rerank Key", RerankDepth = "Rerank Depth", RerankTimeout = "Rerank Timeout",
         MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
+    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, RerankEndpoint, RerankModel, RerankKey, RerankDepth, RerankTimeout, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
 
@@ -46,6 +48,25 @@ internal sealed class ConnectionInfo
     public string? PassagePrefixValue => Get(PassagePrefix);
 
     public int? DimensionsValue { get; private init; }
+
+    /// <summary>The reranker the connection string names; null when it names none.</summary>
+    public IReranker? Reranker()
+    {
+        if (Get(RerankEndpoint) is not { } endpoint)
+        {
+            return new[] { RerankModel, RerankKey, RerankDepth, RerankTimeout }.FirstOrDefault(item => Get(item) is not null) is { } alone
+                ? throw ConnectionItems.Bad("missing_connection_item", RerankEndpoint, $"is missing, but '{alone}' is there. Give the server's base address, for example http://localhost:8080/v1")
+                : null;
+        }
+
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw InvalidItem(RerankEndpoint, "must be an http or https address");
+        var model = Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank Endpoint' needs the model's name as the server knows it");
+        return new HttpReranker(endpoint, Get(RerankKey), model, RerankDepthValue ?? HttpReranker.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpReranker.StandardTimeout);
+    }
+
+    private int? RerankDepthValue { get; init; }
+
+    private int? RerankTimeoutValue { get; init; }
 
     public int? MaxTextLength { get; private init; }
 
@@ -103,14 +124,16 @@ internal sealed class ConnectionInfo
             MaxResultCount = Whole(MaxResults),
             MaxQueryLength = Whole(MaxQuery),
             MaxPassageLength = Whole(MaxPassage),
+            RerankDepthValue = Whole(RerankDepth, 1000),
+            RerankTimeoutValue = Whole(RerankTimeout, 3600),
         }.With(own);
 
-        int? Whole(string name)
+        int? Whole(string name, int most = int.MaxValue)
         {
             if (Item(name) is not { } text) return null;
-            return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
+            return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 && number <= most
                 ? number
-                : throw ConnectionItems.Bad("invalid_connection_item", name, "must be a whole number above 0");
+                : throw ConnectionItems.Bad("invalid_connection_item", name, most == int.MaxValue ? "must be a whole number above 0" : $"must be a whole number from 1 to {most}");
         }
     }
 

@@ -360,7 +360,7 @@ public abstract class LoadingTests : IAsyncLifetime
         var store = new SqlRecordStore(await DialectAsync());
         var facts = new InstanceFacts(InstanceFacts.CurrentFormat, InstanceFacts.Ready, embedder.Space, new InstanceLimits(1000, 100, 100, 100));
         await store.WriteFactsAsync(facts, default);
-        return new RecordCore(store, _index, embedder, facts, Quick);
+        return new RecordCore(store, _index, embedder, facts, timing: Quick);
     }
 
     private static async Task<CollectionRow> CollectionAsync(RecordCore core) => (await core.EnsureAsync("default", "c", null, [], default)).Row;

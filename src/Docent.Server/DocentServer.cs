@@ -36,8 +36,10 @@ internal sealed class DocentServer : IAsyncDisposable
         var connection = ConnectionInfo.Parse(settings.Connection);
         var turns = new Turns(settings.MaxModelCalls);
         SharedEmbedder? model = null;
+        SharedReranker? reranker = null;
         var instance = new LocalInstance(await InstanceOpener.OpenAsync(connection,
-            async (recorded, location) => model = new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct).ConfigureAwait(false));
+            async (recorded, location) => model = new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct,
+            named => reranker = new SharedReranker(named, new Turns(settings.MaxModelCalls))).ConfigureAwait(false));
         var dialect = InstanceOpener.DialectFor(connection);
         Intake? intake = null;
         try
@@ -65,7 +67,7 @@ internal sealed class DocentServer : IAsyncDisposable
             var app = builder.Build();
             var log = new ServerLog(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory));
             intake = new Intake(instance, uploads, settings.Workers, log);
-            var health = new Health(keys, model!, log);
+            var health = new Health(keys, model!, reranker, log);
             app.Use(log.WriteAsync);
             app.Use(Failures.AnswerAsync);
             var gate = new Gate(settings.OperatorKey, keys);

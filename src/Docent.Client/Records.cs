@@ -117,6 +117,9 @@ public sealed record SearchRequest(string Query)
 /// <param name="Score">The fused score of both legs, 0 to 1: comparable within one result list only.</param>
 public sealed record SearchHit(StoredRecord Record, double Score)
 {
+    /// <summary>The reranker's score, which the order follows; null when no reranker judged this result. Its scale is the model's own.</summary>
+    public double? RerankScore { get; init; }
+
     /// <summary>The record's ID.</summary>
     public string Id => Record.Id;
 
@@ -156,6 +159,18 @@ public enum EmptyReason
     NoCandidates,
 }
 
+/// <summary>What the reranker did for a search.</summary>
+/// <param name="Model">The reranker's name.</param>
+/// <param name="Judged">How many of the first results it put in order.</param>
+/// <param name="Problem">Why it did not run, when it did not. The results are then in the order they have without it.</param>
+public sealed record RerankReport(string Model, int Judged, string? Problem)
+{
+    /// <summary>A few words for people.</summary>
+    public override string ToString() => Problem is null
+        ? string.Create(CultureInfo.InvariantCulture, $"first {Judged} reranked by '{Model}'")
+        : $"rerank by '{Model}' did not run: {Problem}";
+}
+
 /// <summary>How a search actually ran.</summary>
 /// <param name="VectorCandidates">Candidates from the vector leg.</param>
 /// <param name="KeywordCandidates">Candidates from the keyword leg.</param>
@@ -177,7 +192,10 @@ public sealed record SearchExplanation(
     internal const string Hybrid = "hybrid (vector + keyword)";
 
     /// <summary>Whether a reranker scored the results.</summary>
-    public bool Reranked => false;
+    public bool Reranked => Rerank is { Problem: null };
+
+    /// <summary>What the reranker did; null when the connection string names none.</summary>
+    public RerankReport? Rerank { get; init; }
 
     /// <summary>Whether results below a relevance floor were dropped.</summary>
     public bool RelevanceFloorApplied => false;
@@ -186,7 +204,7 @@ public sealed record SearchExplanation(
     public override string ToString()
     {
         var line = string.Create(CultureInfo.InvariantCulture,
-            $"ran: {Mode} · no rerank · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store · {LaggingRecords} lagging");
+            $"ran: {Mode} · {Rerank?.ToString() ?? "no rerank"} · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store · {LaggingRecords} lagging");
         return EmptyReason switch
         {
             EmptyReason.None => line,

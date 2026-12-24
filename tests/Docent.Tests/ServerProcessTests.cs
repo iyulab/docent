@@ -43,7 +43,7 @@ public sealed class PostgresRecoveryTests(PostgresServer server) : RecoveryTests
 /// <summary>A server that runs as a process of its own, so that it can be killed, and a model that can be made slow or broken.</summary>
 public abstract class ServerProcessTests : IAsyncLifetime
 {
-    private protected readonly MockEmbeddingServer _model = MockEmbeddingServer.Start();
+    private protected readonly MockModelServer _model = MockModelServer.Start();
     private protected ServerProcess _server = null!;
 
     private protected abstract Store Store { get; }
@@ -62,7 +62,7 @@ public abstract class ServerProcessTests : IAsyncLifetime
     private protected static string[] States(JsonElement list) => [.. list.GetProperty("documents").EnumerateArray().Select(d => Text(d, "state"))];
 
     private protected async Task<ServerProcess> StartAsync() => await ServerProcess.StartAsync(
-        $"{await Store.PlaceAsync()};Embedding=openai;Embedding Endpoint={_model.Endpoint};Model={MockEmbeddingServer.Model};Dimensions={MockEmbeddingServer.Dimensions}");
+        $"{await Store.PlaceAsync()};Embedding=openai;Embedding Endpoint={_model.Endpoint};Model={MockModelServer.Model};Dimensions={MockModelServer.Dimensions}");
 
     private protected async Task<string> CollectionAsync(string ns)
     {

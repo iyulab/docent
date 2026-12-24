@@ -175,11 +175,14 @@ public sealed record DocumentSearchExplanation(
 {
     private const int Named = 10;
 
+    /// <summary>What the reranker did; null when the connection string names none.</summary>
+    public RerankReport? Rerank { get; init; }
+
     /// <summary>A few lines for people. What the search could not see is always among them.</summary>
     public override string ToString()
     {
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture,
-            $"ran: {SearchExplanation.Hybrid} · no rerank · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store"));
+            $"ran: {SearchExplanation.Hybrid} · {Rerank?.ToString() ?? "no rerank"} · no relevance floor · {Candidates} {(Candidates == 1 ? "candidate" : "candidates")} → {Accepted} after checking against the store"));
         text.Append(EmptyReason switch
         {
             EmptyReason.None => "",
@@ -207,6 +210,9 @@ public sealed record DocumentSearchExplanation(
 /// <param name="Score">The fused score of both legs, 0 to 1: comparable within one result list only.</param>
 public sealed record PassageHit(Passage Passage, double Score)
 {
+    /// <summary>The reranker's score, which the order follows; null when no reranker judged this passage. Its scale is the model's own.</summary>
+    public double? RerankScore { get; init; }
+
     /// <summary>The passage with its place in front.</summary>
     public override string ToString() => Passage.ToString();
 }

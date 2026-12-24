@@ -1,7 +1,7 @@
 namespace Docent.Core;
 
 /// <summary>The operations on documents. It takes what readers extracted; it does not know how files are read.</summary>
-internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEmbedder embedder, InstanceLimits limits, LoaderTiming timing)
+internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEmbedder embedder, InstanceLimits limits, LoaderTiming timing, IReranker? reranker)
 {
     private const int ListedNotCovered = 100;
     private readonly IndexLoader _loader = new(store.Items, index, embedder, timing);
@@ -56,7 +56,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         var found = await SearchAsync([collection], request, ct).ConfigureAwait(false);
         var counts = found.Counts[0];
         return new DocumentSearchResult([.. found.Hits.Select(h => h.Hit)], new DocumentSearchExplanation(
-            found.VectorCandidates, found.KeywordCandidates, found.Candidates, found.Accepted, counts.Lagging, counts.NotCovered, [.. found.NotCovered.Select(d => d.Document)], counts.Folder, found.EmptyReason));
+            found.VectorCandidates, found.KeywordCandidates, found.Candidates, found.Accepted, counts.Lagging, counts.NotCovered, [.. found.NotCovered.Select(d => d.Document)], counts.Folder, found.EmptyReason) { Rerank = found.Rerank });
     }
 
     /// <summary>
@@ -105,7 +105,8 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
                 : counts.All(c => c.Searchable == 0) ? EmptyReason.NothingIndexed
                 : scopes.Any(s => s.Conditions.All.Count > 0) || request.Among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
-            return new FoundPassages([.. hits.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason);
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Hit.Passage.Text, (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
+            return new FoundPassages([.. ordered.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason, rerank);
         }
 
         static IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates, int depth) => [.. candidates.OrderByDescending(c => c.Score).Take(depth)];

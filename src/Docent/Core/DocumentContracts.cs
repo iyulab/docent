@@ -24,7 +24,8 @@ internal sealed record FoundPassages(
     int Accepted,
     IReadOnlyList<DocumentCounts> Counts,
     IReadOnlyList<(CollectionRow Collection, DocumentInfo Document)> NotCovered,
-    EmptyReason EmptyReason);
+    EmptyReason EmptyReason,
+    RerankReport? Rerank);
 
 /// <summary>The source of truth for documents. Every method is one short unit of work.</summary>
 internal interface IDocumentStore

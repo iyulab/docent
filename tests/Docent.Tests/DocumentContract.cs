@@ -528,7 +528,7 @@ public abstract class DocumentContract : IAsyncLifetime
 
         // A server that takes its time keeps the synchronization going long enough to be stopped halfway; without it
         // eighty small files can be done before anyone looks.
-        await using var server = MockEmbeddingServer.Start();
+        await using var server = MockModelServer.Start();
         server.Delay = TimeSpan.FromMilliseconds(50);
         await using var store = Fresh();
         await using var docent = await store.OpenAsync(Remote(server));
@@ -551,8 +551,8 @@ public abstract class DocumentContract : IAsyncLifetime
         Assert.Equal((80, 0, false), (synced.Counts.Searchable, synced.Counts.Lagging, synced.Counts.Folder!.IsUnfinished));
     }
 
-    private static string Remote(MockEmbeddingServer server) =>
-        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockEmbeddingServer.Model};Dimensions={MockEmbeddingServer.Dimensions}";
+    private static string Remote(MockModelServer server) =>
+        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockModelServer.Model};Dimensions={MockModelServer.Dimensions}";
 
     [Fact]
     public async Task Deleting_the_collection_takes_its_documents_with_it()

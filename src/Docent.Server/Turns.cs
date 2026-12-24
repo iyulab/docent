@@ -78,6 +78,26 @@ internal sealed class Turns(int most)
     }
 }
 
+/// <summary>The reranker behind turns of its own, for it is another model. Whoever is asked, somebody waits for the answer.</summary>
+internal sealed class SharedReranker(IReranker inner, Turns turns) : IReranker
+{
+    /// <summary>Why the last call failed; null when it did not.</summary>
+    public string? Trouble { get; private set; }
+
+    public string Model => inner.Model;
+
+    public int Depth => inner.Depth;
+
+    public async Task<RerankScores> ScoreAsync(string query, IReadOnlyList<string> texts, CancellationToken ct)
+    {
+        var scores = await turns.TakeAsync(true, () => inner.ScoreAsync(query, texts, ct), ct).ConfigureAwait(false);
+        Trouble = scores.Problem;
+        return scores;
+    }
+
+    public ValueTask DisposeAsync() => inner.DisposeAsync();
+}
+
 /// <summary>The instance's model behind the shared turns. It remembers how the last call went.</summary>
 internal sealed class SharedEmbedder(IEmbedder inner, Turns turns) : IEmbedder
 {

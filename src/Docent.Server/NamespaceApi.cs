@@ -68,7 +68,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
         On(HttpMethods.Post, One + "/records/search", KeyAccess.Read, async (context, row, ct) =>
         {
             var found = await instance.SearchAsync(row, (await context.JsonAsync<SearchBody>()).ToRequest(), ct);
-            await context.AnswerAsync(new RecordHitsBody([.. found.Hits.Select(h => StoredRecordBody.From(h.Record, h.Score))], found.Explanation));
+            await context.AnswerAsync(new RecordHitsBody([.. found.Hits.Select(h => StoredRecordBody.From(h))], found.Explanation));
         });
         On(HttpMethods.Get, One + "/records/{**id}", KeyAccess.Read, async (context, row, ct) =>
             await context.AnswerAsync(StoredRecordBody.From(await instance.GetAsync(row, context.Tail("/records/"), ct) ?? throw NoRecord())));
@@ -83,7 +83,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
         On(HttpMethods.Post, One + "/documents/search", KeyAccess.Read, async (context, row, ct) =>
         {
             var found = await instance.SearchDocumentsAsync(row, (await context.JsonAsync<SearchBody>()).ToRequest(), ct);
-            await context.AnswerAsync(new PassageHitsBody([.. found.Hits.Select(h => PassageBody.From(h.Passage, h.Score))], PassageExplanationBody.From(found.Explanation)));
+            await context.AnswerAsync(new PassageHitsBody([.. found.Hits.Select(h => PassageBody.From(h))], PassageExplanationBody.From(found.Explanation)));
         });
         On(HttpMethods.Put, One + "/documents/{**name}", KeyAccess.Write, async (context, row, ct) =>
         {

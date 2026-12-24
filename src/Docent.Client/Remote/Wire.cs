@@ -87,9 +87,11 @@ internal sealed record RecordsBody(IReadOnlyList<RecordBody?>? Records);
 internal sealed record PutResultsBody(IReadOnlyList<PutResult> Results);
 
 internal sealed record StoredRecordBody(
-    string Id, string Text, IReadOnlyDictionary<string, object> Attributes, RawJson? Anchor, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IndexState Index, double? Score = null)
+    string Id, string Text, IReadOnlyDictionary<string, object> Attributes, RawJson? Anchor, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IndexState Index, double? Score = null, double? RerankScore = null)
 {
     public static StoredRecordBody From(StoredRecord r, double? score = null) => new(r.Id, r.Text, r.Attributes, r.Anchor is { } a ? new RawJson(a.Json) : null, r.Version, r.CreatedAt, r.UpdatedAt, r.Index, score);
+
+    public static StoredRecordBody From(SearchHit hit) => From(hit.Record, hit.Score) with { RerankScore = hit.RerankScore };
 
     public StoredRecord ToRecord(CollectionRow collection) => new(Id, Text, Wire.Typed(collection, Attributes), Anchor is null ? null : Docent.Anchor.Parse(Anchor.Text), Version, CreatedAt, UpdatedAt, Index);
 }
@@ -165,9 +167,11 @@ internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents, Queu
 internal sealed record UploadBody(string Upload, string Name, DocumentState State, long? Ahead = null, DocumentOutcome? Outcome = null, DocumentBody? Document = null, string? Problem = null);
 
 /// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
-internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null)
+internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null)
 {
     public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score);
+
+    public static PassageBody From(PassageHit hit) => From(hit.Passage, hit.Score) with { RerankScore = hit.RerankScore };
 
     public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id));
 }
@@ -175,13 +179,13 @@ internal sealed record PassageBody(string Id, DocumentBody Document, string Text
 internal sealed record PassageHitsBody(IReadOnlyList<PassageBody> Passages, PassageExplanationBody Explanation);
 
 internal sealed record PassageExplanationBody(
-    int VectorCandidates, int KeywordCandidates, int Candidates, int Accepted, long LaggingDocuments, long NotCoveredCount, IReadOnlyList<DocumentBody> NotCovered, FolderState? Folder, EmptyReason EmptyReason)
+    int VectorCandidates, int KeywordCandidates, int Candidates, int Accepted, long LaggingDocuments, long NotCoveredCount, IReadOnlyList<DocumentBody> NotCovered, FolderState? Folder, EmptyReason EmptyReason, RerankReport? Rerank)
 {
     public static PassageExplanationBody From(DocumentSearchExplanation e) => new(
-        e.VectorCandidates, e.KeywordCandidates, e.Candidates, e.Accepted, e.LaggingDocuments, e.NotCoveredCount, [.. e.NotCovered.Select(DocumentBody.From)], e.Folder, e.EmptyReason);
+        e.VectorCandidates, e.KeywordCandidates, e.Candidates, e.Accepted, e.LaggingDocuments, e.NotCoveredCount, [.. e.NotCovered.Select(DocumentBody.From)], e.Folder, e.EmptyReason, e.Rerank);
 
     public DocumentSearchExplanation ToExplanation(CollectionRow collection) => new(
-        VectorCandidates, KeywordCandidates, Candidates, Accepted, LaggingDocuments, NotCoveredCount, [.. NotCovered.Select(d => d.ToInfo(collection))], Folder, EmptyReason);
+        VectorCandidates, KeywordCandidates, Candidates, Accepted, LaggingDocuments, NotCoveredCount, [.. NotCovered.Select(d => d.ToInfo(collection))], Folder, EmptyReason) { Rerank = Rerank };
 }
 
 internal sealed record WindowBody(IReadOnlyList<PassageBody> Passages, int Position, string Text);

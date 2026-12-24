@@ -447,7 +447,7 @@ public abstract class RecordContract : IAsyncLifetime
     [Fact]
     public async Task A_refused_text_is_stored_and_catches_up_without_a_new_version()
     {
-        await using var server = MockEmbeddingServer.Start();
+        await using var server = MockModelServer.Start();
         await using var docent = await Store.OpenAsync(Remote(server));
         var notes = await Notes(docent);
         await notes.PutAsync([new DocentRecord("old", "budget review") { Attributes = { ["who"] = "kim" } }, new DocentRecord("other", "lunch")]);
@@ -476,7 +476,7 @@ public abstract class RecordContract : IAsyncLifetime
     [Fact]
     public async Task Reconciling_finishes_what_was_left_behind()
     {
-        await using var server = MockEmbeddingServer.Start(refuse: "poison");
+        await using var server = MockModelServer.Start(refuse: "poison");
         await using var docent = await Store.OpenAsync(Remote(server));
         var notes = await Notes(docent);
         await notes.PutAsync([new DocentRecord("a", "poison one"), new DocentRecord("b", "poison two")]);
@@ -496,7 +496,7 @@ public abstract class RecordContract : IAsyncLifetime
     public async Task With_the_embedding_server_down_records_are_kept_and_searches_are_unavailable()
     {
         const string key = "sk-test-0123456789-secret";
-        var server = MockEmbeddingServer.Start();
+        var server = MockModelServer.Start();
         await using var docent = await Store.OpenAsync($"{Remote(server)};Embedding Key={key}");
         var notes = await Notes(docent);
         await notes.PutAsync(new DocentRecord("a", "budget"));
@@ -515,7 +515,7 @@ public abstract class RecordContract : IAsyncLifetime
     [Fact]
     public async Task A_server_in_trouble_is_an_outage_not_a_refusal_of_each_text()
     {
-        await using var server = MockEmbeddingServer.Start();
+        await using var server = MockModelServer.Start();
         await using var docent = await Store.OpenAsync(Remote(server));
         var notes = await Notes(docent);
         server.Trouble = 503;
@@ -545,7 +545,7 @@ public abstract class RecordContract : IAsyncLifetime
     [Fact]
     public async Task Prefixes_reach_the_server_and_the_one_of_passages_belongs_to_the_instance()
     {
-        await using var server = MockEmbeddingServer.Start();
+        await using var server = MockModelServer.Start();
         await using (var docent = await Store.OpenAsync($"{Remote(server)};Query Prefix=\"Instruct: find\nQuery: \";Passage Prefix='passage: '"))
         {
             var notes = await Notes(docent);
@@ -598,6 +598,6 @@ public abstract class RecordContract : IAsyncLifetime
 
     private static Dictionary<string, object> Where(string name, object value) => new() { [name] = value };
 
-    private static string Remote(MockEmbeddingServer server) =>
-        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockEmbeddingServer.Model};Dimensions={MockEmbeddingServer.Dimensions}";
+    private static string Remote(MockModelServer server) =>
+        $"Embedding=openai;Embedding Endpoint={server.Endpoint};Model={MockModelServer.Model};Dimensions={MockModelServer.Dimensions}";
 }

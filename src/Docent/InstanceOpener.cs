@@ -1,6 +1,7 @@
 using Docent.Core;
 using Docent.Embeddings;
 using Docent.Engine;
+using Docent.Reranking;
 using Docent.Storage;
 
 namespace Docent;
@@ -17,8 +18,10 @@ internal static class InstanceOpener
     /// <param name="connection">What the caller asked for.</param>
     /// <param name="embedderFor">Gives the embedder, from the space the instance recorded (null when it is new) and the instance's location.</param>
     /// <param name="ct">Cancels the opening.</param>
-    internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct)
+    /// <param name="share">Stands in front of the reranker, where many share it.</param>
+    internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct, Func<IReranker, IReranker>? share = null)
     {
+        var reranker = await RerankerAsync(connection, share, ct).ConfigureAwait(false);
         var dialect = DialectFor(connection);
         var store = new SqlRecordStore(dialect);
         IEmbedder? embedder = null;
@@ -43,7 +46,7 @@ internal static class InstanceOpener
                         await index.ProvisionAsync(ct).ConfigureAwait(false);
                         facts = facts with { State = InstanceFacts.Ready };
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
-                        return new RecordCore(store, index, embedder, facts);
+                        return new RecordCore(store, index, embedder, facts, reranker);
                     }
                 }
             }
@@ -64,14 +67,26 @@ internal static class InstanceOpener
             // a local model is called after its folder, and a folder can be renamed.
             index = new FluxIndexSearch(dialect, facts.Space);
             await index.OpenAsync(ct).ConfigureAwait(false);
-            return new RecordCore(store, index, embedder, facts);
+            return new RecordCore(store, index, embedder, facts, reranker);
         }
         catch
         {
             if (index is not null) await index.DisposeAsync().ConfigureAwait(false);
             if (embedder is not null) await embedder.DisposeAsync().ConfigureAwait(false);
             await store.DisposeAsync().ConfigureAwait(false);
+            if (reranker is not null) await reranker.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>The reranker, checked. One that does not answer is no reason not to open: each search says so until it does.</summary>
+    private static async Task<IReranker?> RerankerAsync(ConnectionInfo connection, Func<IReranker, IReranker>? share, CancellationToken ct)
+    {
+        if (connection.Reranker() is not { } named) return null;
+        var reranker = new CheckedReranker(named);
+        if (await reranker.CheckAsync(ct).ConfigureAwait(false) != false) return share is null ? reranker : share(reranker);
+        await reranker.DisposeAsync().ConfigureAwait(false);
+        throw DocentException.Conflicting("rerank_cannot_tell",
+            $"The reranker '{reranker.Model}' {CheckedReranker.CannotTell[3..]}, so it would make searches worse. It may be another kind of model, or was converted wrongly. Name another one, or leave the 'Rerank' items out.", "Rerank Model");
     }
 }

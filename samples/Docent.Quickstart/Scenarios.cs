@@ -145,7 +145,7 @@ internal sealed class Scenarios(Options options)
     {
         Title("engine-fault — a record is safe before it is searchable, and catches up");
         const string refused = "보안 점검";
-        await using var server = MockEmbeddingServer.Start(refuse: refused);
+        await using var server = MockModelServer.Start(refuse: refused);
         await using var docent = await DocentClient.OpenAsync(options.Beside("fault", RemoteEmbedding(server)));
         var meetings = await FreshMeetings(docent.Collections);
         await meetings.PutAsync([Budget, Draft, Lunch]);
@@ -316,7 +316,7 @@ internal sealed class Scenarios(Options options)
     {
         Title("openai — the same program, with an OpenAI-compatible embedding server");
         const string key = "sk-quickstart-secret-0123456789";
-        var server = MockEmbeddingServer.Start();
+        var server = MockModelServer.Start();
         var connection = options.Beside("openai", $"{RemoteEmbedding(server)}; Embedding Key={key}");
         var printed = new List<string>();
         await using (var docent = await DocentClient.OpenAsync(connection))
@@ -327,7 +327,7 @@ internal sealed class Scenarios(Options options)
             printed.Add(description);
             Say("The instance describes itself:");
             Show(description);
-            Check("its space is openai-compatible, with the model and its dimensions", description.Contains($"openai-compatible {MockEmbeddingServer.Model} · {MockEmbeddingServer.Dimensions} dims"));
+            Check("its space is openai-compatible, with the model and its dimensions", description.Contains($"openai-compatible {MockModelServer.Model} · {MockModelServer.Dimensions} dims"));
 
             Say("The server goes down. Put a record:");
             await server.DisposeAsync();
@@ -392,8 +392,8 @@ internal sealed class Scenarios(Options options)
         return await Meetings(collections);
     }
 
-    internal static string RemoteEmbedding(MockEmbeddingServer server) =>
-        $"Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockEmbeddingServer.Model}; Dimensions={MockEmbeddingServer.Dimensions}";
+    internal static string RemoteEmbedding(MockModelServer server) =>
+        $"Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockModelServer.Model}; Dimensions={MockModelServer.Dimensions}";
 
     private ChildProcess Child(string command, params string[] more) => new(command, [command, "--connection", options.Connection, .. more]);
 }

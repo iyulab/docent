@@ -96,7 +96,7 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     public async Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         var body = await http.SendAsync<RecordHitsBody>(HttpMethod.Post, Path(collection) + "/records/search", Body(collection, request), collection.Uid, ct).ConfigureAwait(false);
-        return new SearchResult([.. body.Hits.Select(h => new SearchHit(h.ToRecord(collection), h.Score ?? 0))], body.Explanation);
+        return new SearchResult([.. body.Hits.Select(h => new SearchHit(h.ToRecord(collection), h.Score ?? 0) { RerankScore = h.RerankScore })], body.Explanation);
     }
 
     public async Task<DocumentChange> PutDocumentAsync(CollectionRow collection, string name, byte[] content, IDictionary<string, object>? attributes, CancellationToken ct)
@@ -137,7 +137,7 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     public async Task<DocumentSearchResult> SearchDocumentsAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         var body = await http.SendAsync<PassageHitsBody>(HttpMethod.Post, Path(collection) + "/documents/search", Body(collection, request), collection.Uid, ct).ConfigureAwait(false);
-        return new DocumentSearchResult([.. body.Passages.Select(p => new PassageHit(p.ToPassage(collection), p.Score ?? 0))], body.Explanation.ToExplanation(collection));
+        return new DocumentSearchResult([.. body.Passages.Select(p => new PassageHit(p.ToPassage(collection), p.Score ?? 0) { RerankScore = p.RerankScore })], body.Explanation.ToExplanation(collection));
     }
 
     public async Task<PassageWindow> ReadPassageAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct)

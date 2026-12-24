@@ -1,7 +1,7 @@
 namespace Docent.Server;
 
 /// <summary>Whether the server can do its work: whether its store and its model answer. It says nothing about what is in it.</summary>
-internal sealed class Health(KeyStore keys, SharedEmbedder model, ServerLog log) : IDisposable
+internal sealed class Health(KeyStore keys, SharedEmbedder model, SharedReranker? reranker, ServerLog log) : IDisposable
 {
     /// <summary>How long an answer of the model stands for the next; how long an answer of this does, or a failure of the model; and how long either may take.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(10), Same = TimeSpan.FromSeconds(1), Patience = TimeSpan.FromSeconds(5);
@@ -17,6 +17,9 @@ internal sealed class Health(KeyStore keys, SharedEmbedder model, ServerLog log)
 
     /// <summary>What the operator is told about the model; null while it answers.</summary>
     public string? ModelTrouble => model.Trouble;
+
+    /// <summary>Why searches go without the reranker, when they do. It does not make the server unready: they still answer.</summary>
+    public string? RerankTrouble => reranker?.Trouble;
 
     public void Map(IEndpointRouteBuilder app)
     {

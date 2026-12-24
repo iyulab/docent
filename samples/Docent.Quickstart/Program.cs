@@ -57,10 +57,10 @@ try
             Console.WriteLine("Ready. The other commands now use it.");
             break;
         case "embedding-server":
-            await using (var server = MockEmbeddingServer.Start(options.Port, options.Refuse))
+            await using (var server = MockModelServer.Start(options.Port, options.Refuse))
             {
                 Console.WriteLine($"An OpenAI-compatible embedding server with deterministic vectors listens at {server.Endpoint}.");
-                Console.WriteLine($"Connect with: Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockEmbeddingServer.Model}; Dimensions={MockEmbeddingServer.Dimensions}; Embedding Key=anything");
+                Console.WriteLine($"Connect with: Embedding=openai; Embedding Endpoint={server.Endpoint}; Model={MockModelServer.Model}; Dimensions={MockModelServer.Dimensions}; Embedding Key=anything");
                 await Task.Delay(Timeout.Infinite);
             }
 
