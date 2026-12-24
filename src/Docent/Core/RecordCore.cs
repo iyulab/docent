@@ -131,7 +131,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                     : EmptyReason.NoCandidates;
             }
 
-            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Text, (h, score) => h with { RerankScore = score }, ct).ConfigureAwait(false);
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Record.Searched, (h, score) => h with { RerankScore = score }, ct).ConfigureAwait(false);
             return new SearchResult([.. ordered.Take(request.Top)],
                 new SearchExplanation(legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, lagging, reason) { Rerank = rerank });
         }
@@ -193,7 +193,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         [.. first.Concat(second).GroupBy(c => c.Id, StringComparer.Ordinal).Select(g => g.MaxBy(c => c.Score)).OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal)];
 
     private static StoredRecord Present(CollectionRow collection, RecordRow row, Dictionary<string, string[]> attributes) => new(
-        row.Id, row.Text, Rules.Typed(collection, attributes), row.Anchor is null ? null : Anchor.Parse(row.Anchor), row.Version, row.CreatedAt, row.UpdatedAt, row.Index);
+        row.Id, row.Text, Rules.Typed(collection, attributes), row.Anchor is null ? null : Anchor.Parse(row.Anchor), row.Version, row.CreatedAt, row.UpdatedAt, row.Index) { SearchText = row.SearchText };
 
     private static string List(IReadOnlyList<AttributeDefinition> attributes) => attributes.Count == 0 ? "none" : string.Join(" · ", attributes);
 }

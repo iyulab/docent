@@ -57,6 +57,9 @@ public abstract class EarlierVersionTests : IAsyncLifetime
         Assert.Equal((2, PutOutcome.Replaced, IndexState.Current), (changed.Version, changed.Outcome, changed.Index));
         Assert.Empty(await IdsAsync(notes, new() { ["who"] = "lee" }));
         Assert.Equal(["oven"], await IdsAsync(notes, new() { ["who"] = "park" }));
+        await notes.PutAsync(new DocentRecord("oven", "건조로의 습도를 점검한다") { Attributes = { ["who"] = "park" }, SearchText = "warehouse" });
+        var hinted = (await notes.SearchAsync("warehouse")).Hits.Single(h => h.Id == "oven");
+        Assert.Equal(("건조로의 습도를 점검한다", "warehouse"), (hinted.Text, hinted.Record.SearchText));
         Assert.True(await notes.DeleteAsync("budget"));
         Assert.Equal(["oven"], await IdsAsync(notes, []));
 

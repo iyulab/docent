@@ -8,6 +8,13 @@ namespace Docent;
 public sealed record DocentRecord(string Id, string Text)
 {
     /// <summary>
+    /// Further words that help to find the record, such as the headings above it or the header row of its table. They are
+    /// searched and reranked together with the text, before it, and are never a part of the text that is returned. Keep them
+    /// short: where a model reads only so much of a text, they take their share of it.
+    /// </summary>
+    public string? SearchText { get; init; }
+
+    /// <summary>
     /// Attribute values by name. Values are strings, numbers, booleans or <see cref="DateTimeOffset"/> (or a date
     /// string with an offset); an attribute declared as multi also takes a sequence of them.
     /// </summary>
@@ -84,7 +91,14 @@ public sealed record StoredRecord(
     long Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IndexState Index);
+    IndexState Index)
+{
+    /// <summary>The further words the record is found by, as they were sent, or null when there were none. Do not quote them: the source does not say them here.</summary>
+    public string? SearchText { get; init; }
+
+    /// <summary>All the words a search and a reranker judge the record by.</summary>
+    internal string Searched => SearchText is null ? Text : $"{SearchText}\n{Text}";
+}
 
 /// <summary>A search within one collection.</summary>
 /// <param name="Query">What to look for, in words.</param>

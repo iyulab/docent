@@ -84,6 +84,33 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_record_is_found_by_its_search_text_and_returns_its_own_text_only()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        const string words = " 품목 | 단가 | 공급처 \r\nwarehouse price list";
+        await notes.PutAsync([new DocentRecord("row", "A-102 | 3,500 | 대한상사") { SearchText = words }, new DocentRecord("other", "점심은 구내식당에서 먹기로 했다.")]);
+
+        var hit = (await notes.SearchAsync("warehouse")).Hits[0];
+        Assert.Equal(("row", "A-102 | 3,500 | 대한상사", words), (hit.Id, hit.Text, hit.Record.SearchText));
+        Assert.DoesNotContain("warehouse", hit.ToString());
+        Assert.Equal(words, (await notes.GetAsync("row"))!.SearchText);
+        Assert.Null((await notes.GetAsync("other"))!.SearchText);
+        Assert.True((await notes.SearchAsync("warehouse")).Explanation.KeywordCandidates == 1);
+
+        // It is content like any other: what changes it is a new version, and what drops it takes it out of the index.
+        var record = new DocentRecord("row", "A-102 | 3,500 | 대한상사") { SearchText = words };
+        Assert.Equal((1, PutOutcome.Unchanged), Result(await notes.PutAsync(record)));
+        Assert.Equal((2, PutOutcome.Replaced), Result(await notes.PutAsync(record with { SearchText = "invoice" })));
+        Assert.Equal((0, 1), (await Keywords("warehouse"), await Keywords("invoice")));
+        Assert.Equal((3, PutOutcome.Replaced), Result(await notes.PutAsync(record with { SearchText = null })));
+        Assert.Equal((0, 1), (await Keywords("invoice"), await Keywords("대한상사")));
+
+        static (long, PutOutcome) Result(PutResult put) => (put.Version, put.Outcome);
+        async Task<int> Keywords(string query) => (await notes.SearchAsync(query)).Explanation.KeywordCandidates;
+    }
+
+    [Fact]
     public async Task Changed_content_raises_the_version_and_identical_content_does_not()
     {
         await using var docent = await Store.OpenAsync();
@@ -225,6 +252,9 @@ public abstract class RecordContract : IAsyncLifetime
                      (new("b", " "), "empty_text"),
                      (new("b", "broken \ud83d pair"), "invalid_text"),
                      (new("b", new string('x', DocentLimits.DefaultMaxTextLength + 1)), "text_too_long"),
+                     (new("b", "text") { SearchText = " " }, "empty_search_text"),
+                     (new("b", "text") { SearchText = "broken \ud83d pair" }, "invalid_search_text"),
+                     (new("b", "text") { SearchText = new string('x', DocentLimits.DefaultMaxTextLength + 1) }, "search_text_too_long"),
                      (new("../b", "text"), "invalid_record_id"),
                      (new("good", "other text"), "duplicate_id"),
                  })

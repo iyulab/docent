@@ -84,20 +84,20 @@ internal sealed record CollectionBody(
 internal sealed record CollectionsBody(IReadOnlyList<CollectionBody> Collections);
 
 /// <summary>A record on its way to the server.</summary>
-internal sealed record RecordBody(string? Id, string? Text, IReadOnlyDictionary<string, object>? Attributes, RawJson? Anchor);
+internal sealed record RecordBody(string? Id, string? Text, IReadOnlyDictionary<string, object>? Attributes, RawJson? Anchor, string? SearchText = null);
 
 internal sealed record RecordsBody(IReadOnlyList<RecordBody?>? Records);
 
 internal sealed record PutResultsBody(IReadOnlyList<PutResult> Results);
 
 internal sealed record StoredRecordBody(
-    string Id, string Text, IReadOnlyDictionary<string, object> Attributes, RawJson? Anchor, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IndexState Index, double? Score = null, double? RerankScore = null)
+    string Id, string Text, IReadOnlyDictionary<string, object> Attributes, RawJson? Anchor, long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IndexState Index, double? Score = null, double? RerankScore = null, string? SearchText = null)
 {
-    public static StoredRecordBody From(StoredRecord r, double? score = null) => new(r.Id, r.Text, r.Attributes, r.Anchor is { } a ? new RawJson(a.Json) : null, r.Version, r.CreatedAt, r.UpdatedAt, r.Index, score);
+    public static StoredRecordBody From(StoredRecord r, double? score = null) => new(r.Id, r.Text, r.Attributes, r.Anchor is { } a ? new RawJson(a.Json) : null, r.Version, r.CreatedAt, r.UpdatedAt, r.Index, score, SearchText: r.SearchText);
 
     public static StoredRecordBody From(SearchHit hit) => From(hit.Record, hit.Score) with { RerankScore = hit.RerankScore };
 
-    public StoredRecord ToRecord(CollectionRow collection) => new(Id, Text, Wire.Typed(collection, Attributes), Anchor is null ? null : Docent.Anchor.Parse(Anchor.Text), Version, CreatedAt, UpdatedAt, Index);
+    public StoredRecord ToRecord(CollectionRow collection) => new(Id, Text, Wire.Typed(collection, Attributes), Anchor is null ? null : Docent.Anchor.Parse(Anchor.Text), Version, CreatedAt, UpdatedAt, Index) { SearchText = SearchText };
 }
 
 internal sealed record SearchBody(string? Query, int? Top, IReadOnlyDictionary<string, object>? Where, IReadOnlyDictionary<string, object>? WhereAny, IReadOnlyCollection<string>? Among)

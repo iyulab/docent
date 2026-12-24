@@ -8,13 +8,16 @@ namespace Docent.Storage;
 /// <summary>The source of truth in a SQL database.</summary>
 internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IRecordStore
 {
+    /// <summary>What a record is found by. The search text comes first, as a heading stands above its text: behind it, a model hardly heeds it.</summary>
+    private const string Searched = "CASE WHEN search_text IS NULL THEN text ELSE search_text || '\n' || text END";
+
     private readonly string _p = dialect.Prefix;
 
     public string Location => Dialect.Location;
 
     public string Kind => Dialect.Kind;
 
-    public IIndexedItems Records { get; } = new SqlIndexedItems(dialect, ItemKind.Record, "records", $"SELECT id, id, text FROM {dialect.Prefix}records WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")}");
+    public IIndexedItems Records { get; } = new SqlIndexedItems(dialect, ItemKind.Record, "records", $"SELECT id, id, {Searched} FROM {dialect.Prefix}records WHERE collection_uid = @uid AND id IN {dialect.Strings("@ids")}");
 
     public IDocumentStore Documents { get; } = new SqlDocumentStore(dialect);
 
@@ -58,6 +61,11 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
             CREATE TABLE IF NOT EXISTS {_p}purges (collection_uid TEXT PRIMARY KEY);
             {SqlDocumentStore.Schema(_p)}
             """, [], ct, transaction).ConfigureAwait(false);
+
+        // Format 3. Instances of earlier formats have the table without it.
+        var has = false;
+        await foreach (var _ in QueryAsync(connection, Dialect.HasColumn("records", "search_text"), [], ct, transaction).ConfigureAwait(false)) has = true;
+        if (!has) await ExecuteAsync(connection, $"ALTER TABLE {_p}records ADD COLUMN search_text TEXT", [], ct, transaction).ConfigureAwait(false);
         foreach (var (name, value) in new (string, object)[]
                  {
                      ("format", facts.Format), ("state", facts.State),
@@ -152,15 +160,15 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         foreach (var draft in drafts.OrderBy(d => d.Id, StringComparer.Ordinal))
         {
             await foreach (var row in QueryAsync(connection, $"""
-                INSERT INTO {_p}records AS r (collection_uid, id, text, attributes, anchor, hash, version, indexed_version, created_at, updated_at)
-                VALUES (@uid, @id, @text, @attributes, @anchor, @hash, 1, 0, @now, @now)
+                INSERT INTO {_p}records AS r (collection_uid, id, text, search_text, attributes, anchor, hash, version, indexed_version, created_at, updated_at)
+                VALUES (@uid, @id, @text, @search, @attributes, @anchor, @hash, 1, 0, @now, @now)
                 ON CONFLICT (collection_uid, id) DO UPDATE
-                SET text = excluded.text, attributes = excluded.attributes, anchor = excluded.anchor, hash = excluded.hash,
+                SET text = excluded.text, search_text = excluded.search_text, attributes = excluded.attributes, anchor = excluded.anchor, hash = excluded.hash,
                     version = r.version + 1, updated_at = excluded.updated_at
                 WHERE r.hash <> excluded.hash
                 RETURNING version, indexed_version
                 """,
-                [("uid", uid), ("id", draft.Id), ("text", draft.Text), ("attributes", draft.Attributes), ("anchor", draft.Anchor), ("hash", draft.Hash), ("now", now)], ct, transaction).ConfigureAwait(false))
+                [("uid", uid), ("id", draft.Id), ("text", draft.Text), ("search", draft.SearchText), ("attributes", draft.Attributes), ("anchor", draft.Anchor), ("hash", draft.Hash), ("now", now)], ct, transaction).ConfigureAwait(false))
             {
                 written[draft.Id] = new WrittenRecord(draft.Id, row.GetInt64(0), row.GetInt64(0) == 1 ? PutOutcome.Created : PutOutcome.Replaced, row.GetInt64(1));
             }
@@ -180,11 +188,11 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         if (ids.Count == 0) return rows;
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"""
-            SELECT id, text, attributes, anchor, version, indexed_version, created_at, updated_at
+            SELECT id, text, attributes, anchor, version, indexed_version, created_at, updated_at, search_text
             FROM {_p}records WHERE collection_uid = @uid AND id IN {Dialect.Strings("@ids")}
             """, [("uid", uid), ("ids", Json(ids))], ct).ConfigureAwait(false))
         {
-            rows.Add(new RecordRow(row.GetString(0), row.GetString(1), row.GetString(2), row.IsDBNull(3) ? null : row.GetString(3), row.GetInt64(4), row.GetInt64(5),
+            rows.Add(new RecordRow(row.GetString(0), row.GetString(1), row.IsDBNull(8) ? null : row.GetString(8), row.GetString(2), row.IsDBNull(3) ? null : row.GetString(3), row.GetInt64(4), row.GetInt64(5),
                 DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(6)), DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(7))));
         }
 

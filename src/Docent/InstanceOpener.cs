@@ -55,7 +55,7 @@ internal static class InstanceOpener
             connection.CheckLimits(facts.Limits);
             if (facts.Format < InstanceFacts.CurrentFormat)
             {
-                // Earlier formats lack tables, not content: they are added, and the records stay as they are.
+                // Earlier formats lack tables and columns, not content: they are added, and the records stay as they are.
                 await using (await store.LockCreationAsync(ct).ConfigureAwait(false))
                 {
                     facts = facts with { Format = InstanceFacts.CurrentFormat };

@@ -84,6 +84,17 @@ public abstract class RerankTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_reranker_reads_the_search_text_of_a_record_too()
+    {
+        _models.Prefer = "단가";
+        await using var docent = await Store.OpenAsync(Reranked);
+        var c = await docent.Collections.EnsureAsync("c");
+        await c.PutAsync([new DocentRecord("plain", "오븐 온도 3,500"), new DocentRecord("row", "A-102 3,500") { SearchText = "품목 단가" }]);
+
+        Assert.Equal(["A-102 3,500", "오븐 온도 3,500"], (await c.SearchAsync("오븐 온도")).Hits.Select(h => h.Text));
+    }
+
+    [Fact]
     public async Task A_reranker_that_fails_leaves_the_order_and_says_so()
     {
         var before = await FilledAsync();

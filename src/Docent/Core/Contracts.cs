@@ -3,13 +3,13 @@ namespace Docent.Core;
 /// <summary>What an instance knows about itself.</summary>
 internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Space, InstanceLimits Limits)
 {
-    public const int CurrentFormat = 2;
+    public const int CurrentFormat = 3;
     public const string Creating = "creating";
     public const string Ready = "ready";
 }
 
 /// <summary>A record as it sits in the store.</summary>
-internal sealed record RecordRow(string Id, string Text, string Attributes, string? Anchor, long Version, long IndexedVersion, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+internal sealed record RecordRow(string Id, string Text, string? SearchText, string Attributes, string? Anchor, long Version, long IndexedVersion, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {
     public IndexState Index => IndexedVersion == Version ? IndexState.Current : IndexedVersion == 0 ? IndexState.NotIndexed : IndexState.Lagging;
 }

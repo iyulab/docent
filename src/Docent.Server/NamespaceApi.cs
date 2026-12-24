@@ -63,6 +63,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
             var body = await context.JsonAsync<RecordsBody>();
             var results = await instance.PutAsync(row, [.. (body.Records ?? []).Select(r => r is null ? null! : new DocentRecord(r.Id!, r.Text!)
             {
+                SearchText = r.SearchText,
                 Attributes = r.Attributes?.ToDictionary() ?? [],
                 Anchor = r.Anchor is null ? null : Anchor.Parse(r.Anchor.Text),
             })], ct);

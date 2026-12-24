@@ -79,7 +79,7 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     {
         var drafts = Rules.Records(collection, records, Limits);
         if (drafts.Length == 0) return [];
-        var body = new RecordsBody([.. drafts.Select(d => new RecordBody(d.Id, d.Text, Wire.Values(collection, Rules.FromJson(d.Attributes)), d.Anchor is null ? null : new RawJson(d.Anchor)))]);
+        var body = new RecordsBody([.. drafts.Select(d => new RecordBody(d.Id, d.Text, Wire.Values(collection, Rules.FromJson(d.Attributes)), d.Anchor is null ? null : new RawJson(d.Anchor), d.SearchText))]);
         return (await http.SendAsync<PutResultsBody>(HttpMethod.Post, Path(collection) + "/records", body, collection.Uid, ct).ConfigureAwait(false)).Results;
     }
 

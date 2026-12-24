@@ -104,9 +104,10 @@ internal static partial class Rules
             if (!positions.TryAdd(record.Id, i))
                 throw DocentException.Invalid("duplicate_id", $"Records #{positions[record.Id] + 1} and #{i + 1} of the batch have the same ID '{record.Id}', so it is unclear which one is meant.", "id", i);
             Text(record.Text, limits.MaxTextLength, position);
+            if (record.SearchText is { } search) SearchText(search, limits.MaxTextLength, position);
             var attributes = ToJson(Attributes(collection, record.Attributes, position));
             var anchor = record.Anchor?.Json;
-            drafts[i] = new RecordDraft(record.Id, record.Text, attributes, anchor, Hash(record.Text, attributes, anchor));
+            drafts[i] = new RecordDraft(record.Id, record.Text, record.SearchText, attributes, anchor, Hash(record.Text, attributes, anchor, record.SearchText));
         }
 
         return drafts;
@@ -143,6 +144,16 @@ internal static partial class Rules
             throw DocentException.Invalid("text_too_long", $"{At(index)}The text is {text.Length} characters long; this instance accepts {limit}. Split it into several records.", "text", index);
         if (text.Contains('\0') || HasLoneSurrogate(text))
             throw DocentException.Invalid("invalid_text", $"{At(index)}The text contains a NUL character or a broken surrogate pair, so it could not be returned as sent.", "text", index);
+    }
+
+    private static void SearchText(string text, int limit, int? index)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw DocentException.Invalid("empty_search_text", $"{At(index)}The search text is blank. Leave it out when there is none.", "search_text", index);
+        if (text.Length > limit)
+            throw DocentException.Invalid("search_text_too_long", $"{At(index)}The search text is {text.Length} characters long; this instance accepts {limit}.", "search_text", index);
+        if (text.Contains('\0') || HasLoneSurrogate(text))
+            throw DocentException.Invalid("invalid_search_text", $"{At(index)}The search text contains a NUL character or a broken surrogate pair, so it could not be returned as sent.", "search_text", index);
     }
 
     /// <summary>Normalizes attribute values against a collection's dictionary, ordered by name.</summary>
@@ -218,11 +229,14 @@ internal static partial class Rules
         return result;
     }
 
-    /// <summary>The fingerprint of a record's content. Each part carries its length, so parts cannot run into each other.</summary>
-    public static string Hash(string text, string attributes, string? anchor)
+    /// <summary>
+    /// The fingerprint of a record's content. Each part carries its length, so parts cannot run into each other. A record
+    /// without a search text has the fingerprint that versions gave it which knew of none.
+    /// </summary>
+    public static string Hash(string text, string attributes, string? anchor, string? searchText = null)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var part in new[] { text, attributes, anchor ?? "" })
+        foreach (var part in searchText is null ? [text, attributes, anchor ?? ""] : new[] { text, attributes, anchor ?? "", searchText })
         {
             var bytes = Encoding.UTF8.GetBytes(part);
             sha.AppendData(BitConverter.GetBytes((long)bytes.Length));

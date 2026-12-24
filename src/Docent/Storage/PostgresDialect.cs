@@ -79,6 +79,8 @@ internal sealed class PostgresDialect : SqlDialect
 
     public override string Bytes => "BYTEA";
 
+    public override string HasColumn(string table, string column) => $"SELECT 1 FROM pg_attribute WHERE attrelid = '{_schema}.{table}'::regclass AND attname = '{column}' AND NOT attisdropped";
+
     public override string Strings(string parameter) => $"(SELECT jsonb_array_elements_text({parameter}::jsonb))";
 
     public override async Task<bool> ExistsAsync(CancellationToken ct)

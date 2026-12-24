@@ -24,6 +24,9 @@ internal abstract class SqlDialect : IAsyncDisposable
     /// <summary>The type of a column that holds bytes.</summary>
     public abstract string Bytes { get; }
 
+    /// <summary>Asks for one row when the table, named without the prefix, has the column.</summary>
+    public abstract string HasColumn(string table, string column);
+
     /// <summary>A subquery over the strings of a JSON array parameter.</summary>
     public abstract string Strings(string parameter);
 

@@ -25,7 +25,7 @@ internal sealed record SearchConditions(IReadOnlyList<SearchCondition> All)
 }
 
 /// <summary>A record as it goes into the store.</summary>
-internal sealed record RecordDraft(string Id, string Text, string Attributes, string? Anchor, string Hash);
+internal sealed record RecordDraft(string Id, string Text, string? SearchText, string Attributes, string? Anchor, string Hash);
 
 /// <summary>A file as it was seen: what its content is, and the signs that tell cheaply whether it may have changed.</summary>
 /// <param name="Hash">The SHA-256 of its content; null when it could not be read.</param>

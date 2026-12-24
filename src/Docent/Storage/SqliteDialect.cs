@@ -35,6 +35,8 @@ internal sealed class SqliteDialect : SqlDialect
 
     public override string Bytes => "BLOB";
 
+    public override string HasColumn(string table, string column) => $"SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}'";
+
     public override string Strings(string parameter) => $"(SELECT value FROM json_each({parameter}))";
 
     public override async Task<bool> ExistsAsync(CancellationToken ct)

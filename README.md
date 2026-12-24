@@ -75,6 +75,12 @@ var narrowed = await meetings.SearchAsync("예산", where: new Dictionary<string
 
 `SearchRequest.WhereAny` takes conditions of which one value is enough, also for a `multi` attribute: records tagged «예산» or «분기». `SearchRequest.Among` keeps a search to records by ID, or to documents by name, up to 1,000 of them.
 
+A record can carry further words that help to find it: the headings above it, or the header row of the table it was a row of. They are searched and reranked together with the text, and never become a part of it, so what is quoted stays what the source says:
+
+```csharp
+new DocentRecord("row-17", "A-102 | 3,500 | 대한상사") { SearchText = "품목 | 단가 | 공급처" }
+```
+
 ### Use a real model
 
 `Embedding=deterministic` needs no model, and compares the characters of texts rather than their meaning. It is meant for tests and for a first try. To search by meaning inside your own process, download a model once:
@@ -313,7 +319,7 @@ A missing or wrong item stops `OpenAsync` with an error that names it. Secrets s
    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA docent, docent_engine TO app;
    ```
 
-With these the application's role opens the instance, declares collections, puts records and searches; none of that changes the database's structure. Where the instance has not been prepared, or the grants are missing, `OpenAsync` stops with the rule `store_refused` and PostgreSQL's code `42501`.
+With these the application's role opens the instance, declares collections, puts records and searches; none of that changes the database's structure. Where the instance has not been prepared, or the grants are missing, `OpenAsync` stops with the rule `store_refused` and PostgreSQL's code `42501`. The same happens after an update that brings a new storage format, which the changelog says: open the instance once more with the role that owns it. The grants stay as they are.
 
 ## What you can rely on
 
@@ -327,7 +333,7 @@ With these the application's role opens the instance, declares collections, puts
 
 Refusals are `DocentException`s with a `Kind` (invalid input, not found, conflict, unavailable), a stable `Rule` such as `unknown_attribute`, and the `Subject` the rule points at.
 
-Keep a record to about a passage of text. An embedding model reads only so much (512 tokens for `multilingual-e5-small`); beyond that a record is found by its words only.
+Keep a record to about a passage of text. An embedding model reads only so much (512 tokens for `multilingual-e5-small`); beyond that a record is found by its words only. A `SearchText` counts, and comes first.
 
 ## The sample
 
