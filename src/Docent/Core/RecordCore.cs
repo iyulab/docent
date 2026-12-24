@@ -109,7 +109,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     public async Task<SearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         Rules.Search(request, facts.Limits);
-        var conditions = Rules.Conditions(collection, request.Where);
+        var conditions = Rules.Conditions(collection, request);
         var lagging = await LaggingAsync(collection, ct).ConfigureAwait(false);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
 

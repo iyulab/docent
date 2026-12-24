@@ -98,6 +98,12 @@ public sealed record SearchRequest(string Query)
     /// several for an attribute that holds one value mean «is one of them».
     /// </summary>
     public IDictionary<string, object> Where { get; init; } = new Dictionary<string, object>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Further conditions on attributes, which must hold as well: of each attribute's values here one is enough, also for
+    /// a multi attribute.
+    /// </summary>
+    public IDictionary<string, object> WhereAny { get; init; } = new Dictionary<string, object>(StringComparer.Ordinal);
 }
 
 /// <summary>One search result. Everything but the score comes from the source of truth.</summary>

@@ -228,6 +228,29 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_of_several_values_of_a_multi_attribute_can_be_enough()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(
+        [
+            new("both", "budget review") { Attributes = { ["tags"] = new[] { "x", "y" }, ["who"] = "kim" } },
+            new("x", "budget review of march") { Attributes = { ["tags"] = "x", ["who"] = "lee" } },
+            new("y", "budget review of april") { Attributes = { ["tags"] = new[] { "y", "z" }, ["who"] = "kim" } },
+            new("z", "budget review of may") { Attributes = { ["tags"] = "z", ["who"] = "kim" } },
+            new("none", "budget review of june"),
+        ]);
+        var tags = Where("tags", new[] { "x", "y" });
+
+        var any = await notes.SearchAsync(new SearchRequest("budget review") { WhereAny = tags });
+        Assert.Equal(["both", "x", "y"], any.Hits.Select(h => h.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(3, any.Explanation.VectorCandidates);
+        Assert.Equal(["both"], (await notes.SearchAsync(new SearchRequest("budget review") { Where = tags })).Hits.Select(h => h.Id));
+        Assert.Equal(["both", "y"], (await notes.SearchAsync(new SearchRequest("budget review") { Where = Where("who", "kim"), WhereAny = tags })).Hits.Select(h => h.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(["y"], (await notes.SearchAsync(new SearchRequest("budget review") { Where = Where("tags", "z"), WhereAny = tags })).Hits.Select(h => h.Id));
+    }
+
+    [Fact]
     public async Task Searches_are_refused_by_rule_rather_than_bent()
     {
         await using var docent = await Store.OpenAsync();
@@ -243,6 +266,8 @@ public abstract class RecordContract : IAsyncLifetime
         Assert.Equal("date_without_offset", await Rule(new("q") { Where = Where("when", "2026-04-12") }));
         Assert.Equal("empty_attribute", await Rule(new("q") { Where = Where("who", Array.Empty<string>()) }));
         Assert.Equal("too_many_alternatives", await Rule(new("q") { Where = Where("size", Enumerable.Range(0, DocentLimits.MaxConditionCombinations + 1).ToArray()) }));
+        Assert.Equal("too_many_alternatives", await Rule(new("q") { WhereAny = Where("tags", Enumerable.Range(0, DocentLimits.MaxConditionCombinations + 1).Select(i => $"t{i}").ToArray()) }));
+        Assert.Equal("unknown_attribute", await Rule(new("q") { WhereAny = Where("room", 1) }));
     }
 
     [Fact]

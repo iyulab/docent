@@ -84,15 +84,15 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
     public Task<Legs> SearchAsync(ItemKind kind, string collectionUid, string query, float[] vector, SearchConditions? conditions, IReadOnlyCollection<string>? onlyIds, int depth, CancellationToken ct) => Guard(async () =>
     {
         // Presence keys combine with «and» only, so every allowed combination is looked up by itself. A score does not
-        // depend on what a search is narrowed by, so the parts can be put together by score. One after another: a search
-        // takes no more connections than before.
+        // depend on what a search is narrowed by, so the parts can be put together by score. An item with several of the
+        // wanted values is in several parts, with the same score. One after another: a search takes no more connections than before.
         var combinations = (conditions ?? SearchConditions.None).Combinations();
         if (combinations.Count == 1) return await LegsAsync(combinations[0]).ConfigureAwait(false);
         var parts = new List<Legs>();
         foreach (var combination in combinations) parts.Add(await LegsAsync(combination).ConfigureAwait(false));
         return new Legs(Best(parts.SelectMany(p => p.Vector)), Best(parts.SelectMany(p => p.Keyword)));
 
-        IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates) => [.. candidates.OrderByDescending(c => c.Score).Take(depth)];
+        IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates) => [.. candidates.DistinctBy(c => c.Id).OrderByDescending(c => c.Score).Take(depth)];
 
         async Task<Legs> LegsAsync(IReadOnlyList<(string Name, string Value)> wanted)
         {

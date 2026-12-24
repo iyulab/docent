@@ -73,6 +73,8 @@ A search can be narrowed by the declared attributes. All conditions must hold; s
 var narrowed = await meetings.SearchAsync("예산", where: new Dictionary<string, object> { ["speaker"] = new[] { "김대리", "이과장" }, ["tags"] = "예산" });
 ```
 
+`SearchRequest.WhereAny` takes conditions of which one value is enough, also for a `multi` attribute: records tagged «예산» or «분기».
+
 ### Use a real model
 
 `Embedding=deterministic` needs no model, and compares the characters of texts rather than their meaning. It is meant for tests and for a first try. To search by meaning inside your own process, download a model once:

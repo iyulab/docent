@@ -68,7 +68,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     public async Task<DocumentSearchResult> SearchAsync(CollectionRow collection, SearchRequest request, CancellationToken ct)
     {
         Rules.Search(request, limits);
-        var conditions = Rules.Conditions(collection, request.Where);
+        var conditions = Rules.Conditions(collection, request);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
         for (var depth = RecordCore.FirstDepth(limits); ; depth *= 4)
         {

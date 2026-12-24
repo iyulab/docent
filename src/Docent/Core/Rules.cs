@@ -100,13 +100,17 @@ internal static partial class Rules
 
     /// <summary>
     /// Normalizes the conditions of a search. Several values for an attribute that holds one are alternatives; for a multi
-    /// attribute all of them are wanted.
+    /// attribute all of them are wanted, unless they are asked for as alternatives.
     /// </summary>
-    public static SearchConditions Conditions(CollectionRow collection, IEnumerable<KeyValuePair<string, object>>? values)
+    public static SearchConditions Conditions(CollectionRow collection, SearchRequest request)
     {
-        var normalized = Normalize(collection, values, null, severalForOne: true);
+        var wanted = Normalize(collection, request.Where, null, severalForOne: true);
+        var alternatives = Normalize(collection, request.WhereAny, null, severalForOne: true);
         var conditions = new SearchConditions(
-            [.. normalized.Select(c => new SearchCondition(c.Key, c.Value, AnyOf: !collection.Attributes.First(a => a.Name == c.Key).Multi))]);
+        [
+            .. wanted.Select(c => new SearchCondition(c.Key, c.Value, AnyOf: !collection.Attributes.First(a => a.Name == c.Key).Multi)),
+            .. alternatives.Select(c => new SearchCondition(c.Key, c.Value, AnyOf: true)),
+        ]);
         var ways = conditions.All.Where(c => c.AnyOf).Aggregate(1L, (n, c) => Math.Min(n * c.Values.Count, int.MaxValue));
         if (ways > DocentLimits.MaxConditionCombinations)
             throw DocentException.Invalid("too_many_alternatives", $"The conditions allow {ways} combinations of values; the limit is {DocentLimits.MaxConditionCombinations}. Name fewer values, or search several times.", conditions.All.Where(c => c.AnyOf).MaxBy(c => c.Values.Count)!.Name);
