@@ -5,7 +5,8 @@ namespace Docent.Server;
 /// <summary>What the server is told when it starts. Messages name the settings, never their values.</summary>
 internal sealed record ServerSettings
 {
-    public const string ConnectionName = "DOCENT_CONNECTION", OperatorKeyName = "DOCENT_OPERATOR_KEY", UploadName = "DOCENT_MAX_UPLOAD_MB";
+    public const string ConnectionName = "DOCENT_CONNECTION", OperatorKeyName = "DOCENT_OPERATOR_KEY", UploadName = "DOCENT_MAX_UPLOAD_MB",
+        ModelCallsName = "DOCENT_MAX_MODEL_CALLS", WorkersName = "DOCENT_READERS";
     private const int ShortestKey = 16;
 
     /// <summary>Where the instance is and which model it uses: the same connection string a program with the instance inside it takes.</summary>
@@ -16,6 +17,12 @@ internal sealed record ServerSettings
 
     /// <summary>The largest file accepted, in bytes.</summary>
     public long MaxUpload { get; init; } = 512L << 20;
+
+    /// <summary>The most calls to the embedding model at once.</summary>
+    public int MaxModelCalls { get; init; } = 4;
+
+    /// <summary>How many files are read at once.</summary>
+    public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
 
     public static ServerSettings From(IConfiguration configuration)
     {
@@ -28,7 +35,9 @@ internal sealed record ServerSettings
         {
             Connection = connection,
             OperatorKey = key,
-            MaxUpload = Whole(UploadName, 512, 2047) * (1L << 20),
+            MaxUpload = Whole(UploadName, 512, 900) * (1L << 20),
+            MaxModelCalls = Whole(ModelCallsName, 4, 1000),
+            Workers = Whole(WorkersName, Math.Clamp(Environment.ProcessorCount / 2, 2, 8), 64),
         };
 
         int Whole(string name, int standard, int most) => Value(name) is not { } text ? standard

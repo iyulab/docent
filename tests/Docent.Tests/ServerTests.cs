@@ -43,9 +43,9 @@ public abstract class ServerTests : IAsyncLifetime
         var mine = await KeyAsync("t1", "write");
         var theirs = await KeyAsync("t2", "write");
         await SendAsync(theirs, "PUT", "/v1/collections/secret", "{}");
-        await SendAsync(theirs, "PUT", "/v1/collections/secret/documents/a.txt", "비밀 문서");
+        await SendAsync(theirs, "PUT", "/v1/collections/secret/documents/a.txt?wait=30", "비밀 문서");
         await SendAsync(theirs, "PUT", "/v1/collections/shared", "{}");
-        await SendAsync(theirs, "PUT", "/v1/collections/shared/documents/a.txt", "비밀 문서");
+        await SendAsync(theirs, "PUT", "/v1/collections/shared/documents/a.txt?wait=30", "비밀 문서");
         await SendAsync(mine, "PUT", "/v1/collections/shared", "{}");
         var id = JsonDocument.Parse((await SendAsync(theirs, "POST", "/v1/collections/shared/documents/search", """{"query":"비밀"}""")).Body).RootElement.GetProperty("passages")[0].GetProperty("id").GetString();
 
@@ -76,7 +76,7 @@ public abstract class ServerTests : IAsyncLifetime
         var write = await KeyAsync("t1", "write");
         var read = await KeyAsync("t1", "read");
         await SendAsync(write, "PUT", "/v1/collections/c", "{}");
-        await SendAsync(write, "PUT", "/v1/collections/c/documents/a.txt", "문서");
+        await SendAsync(write, "PUT", "/v1/collections/c/documents/a.txt?wait=30", "문서");
 
         foreach (var (method, path, body) in new[]
                  {
@@ -117,7 +117,7 @@ public abstract class ServerTests : IAsyncLifetime
         {
             var key = await KeyAsync(ns, "write");
             await SendAsync(key, "PUT", "/v1/collections/c", "{}");
-            await SendAsync(key, "PUT", "/v1/collections/c/documents/a.txt", $"문서 {ns}-marker");
+            await SendAsync(key, "PUT", "/v1/collections/c/documents/a.txt?wait=30", $"문서 {ns}-marker");
         }
 
         Refused(HttpStatusCode.BadRequest, "confirmation_required", await SendAsync(RemoteStore.OperatorKey, "DELETE", "/v1/namespaces?namespace=t1"));

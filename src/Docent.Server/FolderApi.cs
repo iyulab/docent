@@ -72,6 +72,7 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUploa
             app.MapPost(Base + call, async (HttpContext context, string collection) =>
             {
                 var row = await NamespaceApi.CollectionAsync(instance, gate, context, collection, needed);
+                Turns.WorkFor(row.Namespace);
                 var body = await context.JsonAsync<FolderCall>();
                 await context.AnswerAsync(await answer(await instance.FolderTargetAsync(row, context.RequestAborted), row, body, context.RequestAborted));
             });

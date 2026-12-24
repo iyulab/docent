@@ -110,6 +110,12 @@ internal sealed record RecordHitsBody(IReadOnlyList<StoredRecordBody> Hits, Sear
 /// <summary>Where a document is on its way to being found.</summary>
 internal enum DocumentState
 {
+    /// <summary>Its file was accepted and waits for its turn.</summary>
+    Queued,
+
+    /// <summary>The text is being taken out of its file.</summary>
+    Reading,
+
     /// <summary>It is stored, but its text is not in the index yet.</summary>
     Stored,
 
@@ -120,26 +126,43 @@ internal enum DocumentState
     NotReadable,
 }
 
+/// <summary>
+/// A document. While a file is on its way, the state is that of the file; what is there besides describes the document as
+/// it is stored until then, and <paramref name="Searchable"/> says whether a search finds that.
+/// </summary>
 internal sealed record DocumentBody(
-    string Name, DocumentState State, string? Reason, string? Detail, long Version, long Passages, IReadOnlyDictionary<string, object> Attributes,
-    long Size, string? Hash, string Reader, DateTimeOffset UpdatedAt)
+    string Name, DocumentState State, string? Reason = null, string? Detail = null, long? Version = null, long? Passages = null, IReadOnlyDictionary<string, object>? Attributes = null,
+    long? Size = null, string? Hash = null, string? Reader = null, DateTimeOffset? UpdatedAt = null, bool? Searchable = null)
 {
     public static DocumentBody From(DocumentInfo d) => new(
         d.Name, !d.IsReadable ? DocumentState.NotReadable : d.Index == IndexState.Current ? DocumentState.Searchable : DocumentState.Stored,
         d.Reason, d.Detail, d.Version, d.Passages, d.Attributes, d.Size, d.Hash, d.Reader, d.UpdatedAt);
 
+    /// <summary>Whether there is a document yet, or only a file on its way.</summary>
+    public bool IsStored() => Version is not null;
+
+    /// <summary>The document while another file for it is on its way.</summary>
+    public DocumentBody Awaiting(DocumentState state) => this with { State = state, Searchable = State == DocumentState.Searchable };
+
     public DocumentInfo ToInfo(CollectionRow collection) => new(
-        Name, Wire.Typed(collection, Attributes), Passages, Reason, Detail, State == DocumentState.Searchable ? IndexState.Current : IndexState.NotIndexed, Version, Size, Hash, Reader, UpdatedAt);
+        Name, Wire.Typed(collection, Attributes), Passages ?? 0, Reason, Detail, State == DocumentState.Searchable || Searchable == true ? IndexState.Current : IndexState.NotIndexed,
+        Version ?? 0, Size ?? 0, Hash, Reader ?? "", UpdatedAt ?? default);
 }
 
-internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents);
+/// <summary>The files on their way: how many wait, how many are being worked on, and for how long the first has been waiting.</summary>
+internal sealed record QueueBody(long Waiting, long Working, long? OldestWaitingSeconds);
 
-internal sealed record ChangeBody(DocumentOutcome Outcome, DocumentBody Document, string? Problem)
-{
-    public static ChangeBody From(DocumentChange c) => new(c.Outcome, DocumentBody.From(c.Document), c.Problem);
+internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents, QueueBody Queue);
 
-    public DocumentChange ToChange(CollectionRow collection) => new(Outcome, Document.ToInfo(collection), null, Problem);
-}
+/// <summary>A file that was accepted. When it is done, <paramref name="Outcome"/> and <paramref name="Document"/> say what came of it.</summary>
+/// <param name="Upload">Its number, to ask about it again.</param>
+/// <param name="Name">The document's name.</param>
+/// <param name="State">Where it is.</param>
+/// <param name="Ahead">How many files of the namespace were there before it and are not done.</param>
+/// <param name="Outcome">What happened to the document.</param>
+/// <param name="Document">The document as it is now.</param>
+/// <param name="Problem">Why it is not searchable yet, when it is stored and is not. The server tries again by itself.</param>
+internal sealed record UploadBody(string Upload, string Name, DocumentState State, long? Ahead = null, DocumentOutcome? Outcome = null, DocumentBody? Document = null, string? Problem = null);
 
 /// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
 internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null)

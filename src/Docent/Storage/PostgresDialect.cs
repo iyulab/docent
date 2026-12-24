@@ -77,6 +77,8 @@ internal sealed class PostgresDialect : SqlDialect
 
     public override string SkipLocked => "FOR UPDATE SKIP LOCKED";
 
+    public override string Bytes => "BYTEA";
+
     public override string Strings(string parameter) => $"(SELECT jsonb_array_elements_text({parameter}::jsonb))";
 
     public override async Task<bool> ExistsAsync(CancellationToken ct)
@@ -92,6 +94,19 @@ internal sealed class PostgresDialect : SqlDialect
     }
 
     public override async Task<DbConnection> OpenAsync(CancellationToken ct) => await _source.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+    public override async Task ReclaimAsync(string table, CancellationToken ct)
+    {
+        await using var command = _source.CreateCommand($"""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM {table}) AND pg_total_relation_size('{table}') > 65536 THEN
+                    LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE;
+                    IF NOT EXISTS (SELECT 1 FROM {table}) THEN TRUNCATE {table}; END IF;
+                END IF;
+            END $$
+            """);
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 
     public override async Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct)
     {

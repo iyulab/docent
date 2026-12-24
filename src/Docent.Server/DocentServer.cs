@@ -1,5 +1,6 @@
 using System.Reflection;
 using Docent.Core;
+using Docent.Embeddings;
 using Docent.Remote;
 using Docent.Storage;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -19,8 +20,9 @@ internal sealed class DocentServer : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly LocalInstance _instance;
     private readonly SqlDialect _dialect;
+    private readonly Intake _intake;
 
-    private DocentServer(WebApplication app, LocalInstance instance, SqlDialect dialect) => (_app, _instance, _dialect) = (app, instance, dialect);
+    private DocentServer(WebApplication app, LocalInstance instance, Intake intake, SqlDialect dialect) => (_app, _instance, _intake, _dialect) = (app, instance, intake, dialect);
 
     public static string Version { get; } = typeof(DocentServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
@@ -29,12 +31,18 @@ internal sealed class DocentServer : IAsyncDisposable
     public static async Task<DocentServer> StartAsync(ServerSettings settings, string? address = null, CancellationToken ct = default)
     {
         var connection = ConnectionInfo.Parse(settings.Connection);
-        var instance = new LocalInstance(await InstanceOpener.OpenAsync(connection, ct).ConfigureAwait(false));
+        var turns = new Turns(settings.MaxModelCalls);
+        var instance = new LocalInstance(await InstanceOpener.OpenAsync(connection,
+            async (recorded, location) => new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct).ConfigureAwait(false));
         var dialect = InstanceOpener.DialectFor(connection);
+        Intake? intake = null;
         try
         {
             var keys = new KeyStore(dialect);
             await keys.PrepareAsync(ct).ConfigureAwait(false);
+            var uploads = new UploadStore(dialect);
+            await uploads.PrepareAsync(ct).ConfigureAwait(false);
+            intake = new Intake(instance, uploads, settings.Workers);
 
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
@@ -50,15 +58,17 @@ internal sealed class DocentServer : IAsyncDisposable
             app.Use(Failures.AnswerAsync);
             var gate = new Gate(settings.OperatorKey, keys);
             app.MapGet("/health", () => Results.Text("ok"));
-            new NamespaceApi(instance, gate, settings.MaxUpload).Map(app);
+            new NamespaceApi(instance, gate, intake, uploads, settings.MaxUpload).Map(app);
             new FolderApi(instance, gate, settings.MaxUpload).Map(app);
-            new OperatorApi(instance, gate, keys).Map(app);
+            new OperatorApi(instance, gate, keys, intake, uploads).Map(app);
             app.MapFallback(_ => throw DocentException.Missing("no_such_address", "docent has nothing at this address and method."));
+            await intake.StartAsync(ct).ConfigureAwait(false);
             await app.StartAsync(ct).ConfigureAwait(false);
-            return new DocentServer(app, instance, dialect);
+            return new DocentServer(app, instance, intake, dialect);
         }
         catch
         {
+            if (intake is not null) await intake.DisposeAsync().ConfigureAwait(false);
             await instance.DisposeAsync().ConfigureAwait(false);
             await dialect.DisposeAsync().ConfigureAwait(false);
             throw;
@@ -70,6 +80,7 @@ internal sealed class DocentServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync().ConfigureAwait(false);
+        await _intake.DisposeAsync().ConfigureAwait(false);
         await _instance.DisposeAsync().ConfigureAwait(false);
         await _dialect.DisposeAsync().ConfigureAwait(false);
     }

@@ -4,7 +4,7 @@ using Docent.Remote;
 namespace Docent.Server;
 
 /// <summary>What the operator does: keys and whole namespaces. Nothing here shows what a namespace holds.</summary>
-internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore keys)
+internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore keys, Intake intake, UploadStore uploads)
 {
     private sealed record IssueBody(string? Namespace, KeyAccess? Access, string? Label);
 
@@ -60,13 +60,19 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
 
             // Keys first, so that nobody fills the namespace while it is being emptied.
             foreach (var key in await keys.ListAsync(ns, ct)) await keys.RevokeAsync(key.Id, ct);
-            foreach (var row in await instance.Core.Store.ListCollectionsAsync(ns, ct)) await instance.DeleteCollectionAsync(ns!, row.Name, row.Name, ct);
+            foreach (var row in await instance.Core.Store.ListCollectionsAsync(ns, ct)) await intake.DeleteCollectionAsync(row, row.Name, ct);
             await context.AnswerAsync((await NamespacesAsync(ns, ct)).SingleOrDefault() ?? new NamespaceBody(ns!, 0, 0, 0, 0));
         });
         app.MapGet("/v1/status", async (HttpContext context) =>
         {
             await gate.EnterOperatorAsync(context);
-            await context.AnswerAsync(await instance.SyncStatusAsync(null, context.RequestAborted));
+            var ct = context.RequestAborted;
+            var status = await instance.SyncStatusAsync(null, ct);
+            await context.AnswerAsync(new
+            {
+                DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
+                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead,
+            });
         });
     }
 

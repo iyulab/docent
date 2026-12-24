@@ -16,7 +16,7 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
 
     private readonly HttpListener _listener = new();
     private readonly Task _loop;
-    private int _requests;
+    private int _requests, _running, _mostAtOnce;
 
     private MockEmbeddingServer(int port, string? refuse)
     {
@@ -43,6 +43,9 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
 
     /// <summary>How many requests have arrived.</summary>
     public int Requests => _requests;
+
+    /// <summary>The most requests that were being answered at the same time.</summary>
+    public int MostAtOnce => _mostAtOnce;
 
     /// <summary>The last Authorization header seen, to show that the key travels only to the server.</summary>
     public string? LastAuthorization { get; private set; }
@@ -85,6 +88,8 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
 
     private async Task AnswerAsync(HttpListenerContext context)
     {
+        var running = Interlocked.Increment(ref _running);
+        for (var most = _mostAtOnce; running > most; most = _mostAtOnce) Interlocked.CompareExchange(ref _mostAtOnce, running, most);
         try
         {
             await AnswerOneAsync(context);
@@ -92,6 +97,10 @@ internal sealed class MockEmbeddingServer : IAsyncDisposable
         catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or IOException)
         {
             // The caller went away.
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _running);
         }
     }
 

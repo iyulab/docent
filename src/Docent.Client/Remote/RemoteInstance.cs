@@ -8,6 +8,9 @@ namespace Docent.Remote;
 /// </summary>
 internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentInstance
 {
+    /// <summary>How long one request waits for a file to be done, in seconds: less than what proxies take for a dead connection.</summary>
+    private const int LongestWait = 25;
+
     public static async Task<IDocentInstance> OpenAsync(RemoteConnection connection, CancellationToken ct)
     {
         var http = new Http(connection);
@@ -101,8 +104,12 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
         Rules.DocumentName(name);
         var normalized = Rules.FromJson(Rules.DocumentAttributes(collection, name, attributes ?? new Dictionary<string, object>()));
         using var file = Http.File(content, normalized.Count == 0 ? null : Wire.Values(collection, normalized));
-        var body = await http.SendOrNullAsync<ChangeBody>(HttpMethod.Put, DocumentPath(collection, name), file, collection.Uid, ct).ConfigureAwait(false);
-        return body!.ToChange(collection);
+        var upload = (await http.SendOrNullAsync<UploadBody>(HttpMethod.Put, $"{DocumentPath(collection, name)}?wait={LongestWait}", file, collection.Uid, ct).ConfigureAwait(false))!;
+
+        // The server has it now, whatever happens here. This only waits to hear what came of it.
+        while (upload.Outcome is null)
+            upload = await http.SendAsync<UploadBody>(HttpMethod.Get, $"{Path(collection)}/uploads/{upload.Upload}?wait={LongestWait}", null, collection.Uid, ct).ConfigureAwait(false);
+        return new DocumentChange(upload.Outcome.Value, upload.Document!.ToInfo(collection), null, upload.Problem);
     }
 
     public async Task<StoredDocument?> GetDocumentAsync(CollectionRow collection, string name, CancellationToken ct)
@@ -121,7 +128,7 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     public async Task<IReadOnlyList<DocumentInfo>> ListDocumentsAsync(CollectionRow collection, CancellationToken ct)
     {
         var body = await http.SendAsync<DocumentsBody>(HttpMethod.Get, Path(collection) + "/documents", null, collection.Uid, ct).ConfigureAwait(false);
-        return [.. body.Documents.Select(d => d.ToInfo(collection))];
+        return [.. body.Documents.Where(d => d.IsStored()).Select(d => d.ToInfo(collection))];
     }
 
     public async Task<DocumentCounts> CountDocumentsAsync(CollectionRow collection, CancellationToken ct) =>

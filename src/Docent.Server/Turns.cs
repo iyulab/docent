@@ -1,0 +1,111 @@
+using Docent.Core;
+
+namespace Docent.Server;
+
+/// <summary>
+/// Shares the calls to the model. There are never more at once than the setting allows. Questions go first, for somebody
+/// waits for the answer; what is being indexed takes turns by namespace, so that much of one does not hold up the others.
+/// </summary>
+internal sealed class Turns(int most)
+{
+    private static readonly AsyncLocal<string?> Asking = new();
+    private readonly Lock _lock = new();
+    private readonly Queue<TaskCompletionSource> _questions = [];
+    private readonly LinkedList<(string Namespace, Queue<TaskCompletionSource> Waiting)> _indexing = [];
+    private int _running;
+
+    /// <summary>Says for which namespace this flow of execution works.</summary>
+    public static void WorkFor(string ns) => Asking.Value = ns;
+
+    public async Task<T> TakeAsync<T>(bool isQuestion, Func<Task<T>> call, CancellationToken ct)
+    {
+        await WaitAsync(isQuestion, ct).ConfigureAwait(false);
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        finally
+        {
+            Next();
+        }
+    }
+
+    private async Task WaitAsync(bool isQuestion, CancellationToken ct)
+    {
+        TaskCompletionSource mine;
+        lock (_lock)
+        {
+            if (_running < most)
+            {
+                _running++;
+                return;
+            }
+
+            mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (isQuestion) _questions.Enqueue(mine);
+            else Of(Asking.Value ?? "").Enqueue(mine);
+        }
+
+        // Whoever gives up is passed over when the turn comes.
+        await using (ct.Register(() => mine.TrySetCanceled(ct)).ConfigureAwait(false)) await mine.Task.ConfigureAwait(false);
+    }
+
+    private Queue<TaskCompletionSource> Of(string ns)
+    {
+        foreach (var (name, waiting) in _indexing)
+            if (name == ns) return waiting;
+        return _indexing.AddLast((ns, new Queue<TaskCompletionSource>())).Value.Waiting;
+    }
+
+    private void Next()
+    {
+        lock (_lock)
+        {
+            while (_questions.TryDequeue(out var question))
+                if (question.TrySetResult()) return;
+            while (_indexing.First is { } first)
+            {
+                // The namespace goes to the end of the line whether or not its turn is taken.
+                _indexing.RemoveFirst();
+                var given = false;
+                while (!given && first.Value.Waiting.TryDequeue(out var next)) given = next.TrySetResult();
+                if (first.Value.Waiting.Count > 0) _indexing.AddLast(first);
+                if (given) return;
+            }
+
+            _running--;
+        }
+    }
+}
+
+/// <summary>The instance's model behind the shared turns. It remembers how the last call went.</summary>
+internal sealed class SharedEmbedder(IEmbedder inner, Turns turns) : IEmbedder
+{
+    /// <summary>Why the last call failed; null when it did not.</summary>
+    public string? Trouble { get; private set; }
+
+    public EmbeddingSpace Space => inner.Space;
+
+    public TokenMeter? Tokens => inner.Tokens;
+
+    public Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) => turns.TakeAsync(false, () => NoteAsync(inner.EmbedRecordsAsync(texts, ct)), ct);
+
+    public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => turns.TakeAsync(true, () => NoteAsync(inner.EmbedQueryAsync(query, ct)), ct);
+
+    public ValueTask DisposeAsync() => inner.DisposeAsync();
+
+    private async Task<T> NoteAsync<T>(Task<T> call)
+    {
+        try
+        {
+            var result = await call.ConfigureAwait(false);
+            Trouble = null;
+            return result;
+        }
+        catch (DocentException e) when (e.Rule != IndexLoader.EmbeddingRefused)
+        {
+            Trouble = e.Message;
+            throw;
+        }
+    }
+}

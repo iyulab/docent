@@ -65,14 +65,26 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
         // Rules first: what is refused is not read.
         Rules.DocumentName(name);
         var normalized = Rules.DocumentAttributes(collection, name, attributes ?? new Dictionary<string, object>());
-        var (files, documents) = (Files(), core.Documents);
-        var extraction = await Task.Run(() => files.Read(name, content), ct).ConfigureAwait(false);
-        var file = new FileFacts(Convert.ToHexStringLower(SHA256.HashData(content)), content.LongLength, 0, files.ReaderFor(name).Version);
-        var written = await documents.WriteAsync(collection, documents.Draft(name, false, file, extraction, normalized), ct).ConfigureAwait(false);
+        var documents = core.Documents;
+        var written = await StoreFileAsync(collection, name, content, await ReadFileAsync(name, content, ct).ConfigureAwait(false), normalized, ct).ConfigureAwait(false);
         var problems = written.IndexedVersion == written.Version ? null : await documents.LoadAsync(collection, [written.Id], ct).ConfigureAwait(false);
         var row = await documents.Store.GetAsync(collection.Uid, written.Id, ct).ConfigureAwait(false)
             ?? throw DocentException.NotAvailable("document_changed", $"The document '{name}' was deleted while it was being stored. Store it again.", subject: name);
         return new DocumentChange(FolderSync.OutcomeOf(written.Outcome), row.Present(collection), null, problems?.GetValueOrDefault(written.Id));
+    }
+
+    /// <summary>Takes the text out of a file.</summary>
+    public Task<Extraction> ReadFileAsync(string name, byte[] content, CancellationToken ct)
+    {
+        var files = Files();
+        return Task.Run(() => files.Read(name, content), ct);
+    }
+
+    /// <summary>Stores what was read of a file that was put by itself. It is not in the index yet.</summary>
+    public Task<WrittenDocument> StoreFileAsync(CollectionRow collection, string name, byte[] content, Extraction extraction, string attributes, CancellationToken ct)
+    {
+        var file = new FileFacts(Convert.ToHexStringLower(SHA256.HashData(content)), content.LongLength, 0, Files().ReaderFor(name).Version);
+        return core.Documents.WriteAsync(collection, core.Documents.Draft(name, false, file, extraction, attributes), ct);
     }
 
     // A collection that is gone has no documents either, so what comes back empty is looked at once more: an old handle

@@ -4,9 +4,10 @@ using Docent.Remote;
 namespace Docent.Server;
 
 /// <summary>What programs do with the namespace their key belongs to.</summary>
-internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUpload)
+internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake intake, UploadStore uploads, long maxUpload)
 {
     private const string One = "/v1/collections/{collection}";
+    private const int LongestWait = 60;
 
     public void Map(IEndpointRouteBuilder app)
     {
@@ -18,7 +19,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
         app.MapGet("/v1/sync", async (HttpContext context) =>
         {
             var key = await gate.EnterAsync(context, KeyAccess.Read);
-            await context.AnswerAsync(await StatusAsync(key.Namespace, context.RequestAborted));
+            await context.AnswerAsync(await SyncBodyAsync(key.Namespace, context.RequestAborted));
         });
         app.MapPost("/v1/sync", async (HttpContext context) =>
         {
@@ -48,7 +49,8 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
         app.MapDelete(One, async (HttpContext context, string collection) =>
         {
             var key = await gate.EnterAsync(context, KeyAccess.Write);
-            await instance.DeleteCollectionAsync(key.Namespace, collection, context.Request.Query["confirm"], context.RequestAborted);
+            Rules.Confirmation(collection, context.Request.Query["confirm"]);
+            await intake.DeleteCollectionAsync(await instance.GetCollectionAsync(key.Namespace, collection, context.RequestAborted), collection, context.RequestAborted);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         });
         On(HttpMethods.Get, One + "/sync", KeyAccess.Read, async (context, row, ct) => await context.AnswerAsync(await instance.SyncStatusAsync(row, ct)));
@@ -77,7 +79,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
         });
 
         On(HttpMethods.Get, One + "/documents", KeyAccess.Read, async (context, row, ct) =>
-            await context.AnswerAsync(new DocumentsBody([.. (await instance.ListDocumentsAsync(row, ct)).Select(DocumentBody.From)])));
+            await context.AnswerAsync(new DocumentsBody(await DocumentsAsync(row, ct), Queue(await uploads.LineAsync(row.Namespace, ct)))));
         On(HttpMethods.Post, One + "/documents/search", KeyAccess.Read, async (context, row, ct) =>
         {
             var found = await instance.SearchDocumentsAsync(row, (await context.JsonAsync<SearchBody>()).ToRequest(), ct);
@@ -89,17 +91,27 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
             Rules.DocumentName(name);
             if (context.Request.ContentLength > maxUpload) throw Failures.TooLarge(maxUpload);
             var (content, attributes) = await context.FileAsync();
-            await context.AnswerAsync(ChangeBody.From(await instance.PutDocumentAsync(row, name, content, attributes?.ToDictionary(), ct)));
+            var normalized = Rules.DocumentAttributes(row, name, attributes ?? new Dictionary<string, object>());
+            await AnswerUploadAsync(context, row, await intake.AcceptAsync(row, name, normalized, content, ct));
         });
+        On(HttpMethods.Get, One + "/uploads/{id}", KeyAccess.Read, async (context, row, _) => await AnswerUploadAsync(context, row, (string)context.GetRouteValue("id")!));
         On(HttpMethods.Get, One + "/documents/{**name}", KeyAccess.Read, async (context, row, ct) =>
         {
-            var document = await instance.GetDocumentAsync(row, context.Tail("/documents/"), ct) ?? throw NoDocument();
-            var body = DocumentBody.From(document.Info);
-            await context.AnswerAsync(context.Request.Query["include"] == "text" ? new StoredDocumentBody(body, document.Text, [.. document.Passages.Select(p => PassageBody.From(p))]) : body);
+            var name = context.Tail("/documents/");
+            if (context.Request.Query["include"] == "text")
+            {
+                var document = await instance.GetDocumentAsync(row, name, ct) ?? throw NoDocument();
+                await context.AnswerAsync(new StoredDocumentBody(DocumentBody.From(document.Info), document.Text, [.. document.Passages.Select(p => PassageBody.From(p))]));
+                return;
+            }
+
+            await context.AnswerAsync(await DocumentAsync(row, name, ct) ?? throw NoDocument());
         });
         On(HttpMethods.Delete, One + "/documents/{**name}", KeyAccess.Write, async (context, row, ct) =>
         {
-            if (!await instance.DeleteDocumentAsync(row, context.Tail("/documents/"), ct)) throw NoDocument();
+            var name = context.Tail("/documents/");
+            Rules.ListedName(name);
+            if (!await intake.DeleteAsync(row, name, ct)) throw NoDocument();
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         });
         On(HttpMethods.Get, One + "/passages/{**id}", KeyAccess.Read, async (context, row, ct) =>
@@ -109,7 +121,12 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
         });
 
         void On(string method, string pattern, KeyAccess needed, Func<HttpContext, CollectionRow, CancellationToken, Task> answer) =>
-            app.MapMethods(pattern, [method], async (HttpContext context, string collection) => await answer(context, await CollectionAsync(instance, gate, context, collection, needed), context.RequestAborted));
+            app.MapMethods(pattern, [method], async (HttpContext context, string collection) =>
+            {
+                var row = await CollectionAsync(instance, gate, context, collection, needed);
+                Turns.WorkFor(row.Namespace);
+                await answer(context, row, context.RequestAborted);
+            });
     }
 
     /// <summary>The collection a request names, within the namespace of its key.</summary>
@@ -120,9 +137,66 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, long maxUp
         return context.Request.Headers[Wire.CollectionHeader] is [{ Length: > 0 } generation] && generation != row.Uid ? throw Rules.MissingCollection(name) : row;
     }
 
+    public static QueueBody Queue(LineFacts line) =>
+        new(line.Waiting, line.Working, line.OldestReceivedAt is { } oldest ? Math.Max(0, (long)(DateTimeOffset.UtcNow - oldest).TotalSeconds) : null);
+
     private static DocentException NoRecord() => DocentException.Missing("record_not_found", "There is no such record in this collection.", "id");
 
     private static DocentException NoDocument() => DocentException.Missing("document_not_found", "There is no such document in this collection.", "name");
+
+    /// <summary>Says how far a file is: at once or, with «wait», when it is done or that many seconds have passed.</summary>
+    private async Task AnswerUploadAsync(HttpContext context, CollectionRow row, string id)
+    {
+        var ct = context.RequestAborted;
+        var upload = await intake.WaitAsync(row.Uid, id, TimeSpan.FromSeconds(Math.Clamp(context.Whole("wait") ?? 0, 0, LongestWait)), ct).ConfigureAwait(false)
+            ?? throw DocentException.Missing("upload_not_found", "There is no such upload: it was done a while ago, or the document was deleted before it was read.", "upload");
+        if (upload.State != UploadState.Done)
+        {
+            await context.AnswerAsync(new UploadBody(id, upload.Name, StateOf(upload), await uploads.CountAheadAsync(row.Namespace, id, ct).ConfigureAwait(false)), StatusCodes.Status202Accepted).ConfigureAwait(false);
+            return;
+        }
+
+        var (outcome, problem) = Intake.ResultOf(upload);
+        var document = await instance.Core.Documents.Store.FindAsync(row.Uid, upload.Name, ct).ConfigureAwait(false)
+            ?? throw DocentException.NotAvailable("document_changed", $"The document '{upload.Name}' was deleted while it was being stored. Store it again.", subject: upload.Name);
+        var body = DocumentBody.From(document.Present(row));
+        await context.AnswerAsync(new UploadBody(id, upload.Name, body.State, null, FolderSync.OutcomeOf(outcome), body, problem)).ConfigureAwait(false);
+    }
+
+    private static DocumentState StateOf(UploadRow upload) => upload.State switch
+    {
+        UploadState.Queued => DocumentState.Queued,
+        UploadState.Reading => DocumentState.Reading,
+        _ => DocumentState.Stored,
+    };
+
+    /// <summary>The documents of a collection by name, with the files that are on their way.</summary>
+    private async Task<IReadOnlyList<DocumentBody>> DocumentsAsync(CollectionRow row, CancellationToken ct)
+    {
+        // The files first: one that is done in between shows as the document it became.
+        var open = await uploads.ListOpenAsync(row.Uid, ct).ConfigureAwait(false);
+        var documents = (await instance.ListDocumentsAsync(row, ct).ConfigureAwait(false)).Select(DocumentBody.From).ToDictionary(d => d.Name, StringComparer.Ordinal);
+        foreach (var upload in open) documents[upload.Name] = Awaiting(documents.GetValueOrDefault(upload.Name), upload);
+        return [.. documents.Values.OrderBy(d => d.Name, StringComparer.Ordinal)];
+    }
+
+    private async Task<DocumentBody?> DocumentAsync(CollectionRow row, string name, CancellationToken ct)
+    {
+        Rules.ListedName(name);
+        var open = (await uploads.ListOpenAsync(row.Uid, ct).ConfigureAwait(false)).LastOrDefault(u => u.Name == name);
+        var stored = await instance.Core.Documents.Store.FindAsync(row.Uid, name, ct).ConfigureAwait(false) is { } found ? DocumentBody.From(found.Present(row)) : null;
+        return open is null ? stored : Awaiting(stored, open);
+    }
+
+    /// <summary>A document with a file on its way. Once the text is stored, the document itself says how far it is.</summary>
+    private static DocumentBody Awaiting(DocumentBody? stored, UploadRow upload) =>
+        stored is null ? new DocumentBody(upload.Name, StateOf(upload)) : upload.State == UploadState.Indexing ? stored : stored.Awaiting(StateOf(upload));
+
+    private async Task<object> SyncBodyAsync(string ns, CancellationToken ct)
+    {
+        var status = await StatusAsync(ns, ct).ConfigureAwait(false);
+        return new { status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, Queue = Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)) };
+    }
 
     private async Task<DocumentCounts?> CountsAsync(CollectionRow row, CancellationToken ct) => await instance.Core.Documents.CountsAsync(row, ct).ConfigureAwait(false);
 

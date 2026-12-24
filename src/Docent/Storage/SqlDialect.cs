@@ -21,6 +21,9 @@ internal abstract class SqlDialect : IAsyncDisposable
     /// <summary>Passes over rows another transaction is working on.</summary>
     public abstract string SkipLocked { get; }
 
+    /// <summary>The type of a column that holds bytes.</summary>
+    public abstract string Bytes { get; }
+
     /// <summary>A subquery over the strings of a JSON array parameter.</summary>
     public abstract string Strings(string parameter);
 
@@ -33,6 +36,9 @@ internal abstract class SqlDialect : IAsyncDisposable
     public abstract Task<DbConnection> OpenAsync(CancellationToken ct);
 
     public abstract Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct);
+
+    /// <summary>Gives back the space of a table's deleted rows, so that nothing of them stays on the disk. Does nothing while the table has rows.</summary>
+    public abstract Task ReclaimAsync(string table, CancellationToken ct);
 
     /// <summary>Whether the failure is the configuration's fault rather than an outage.</summary>
     public abstract bool IsRefusal(DbException e);

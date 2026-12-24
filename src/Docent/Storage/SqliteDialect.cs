@@ -33,6 +33,8 @@ internal sealed class SqliteDialect : SqlDialect
 
     public override string SkipLocked => "";
 
+    public override string Bytes => "BLOB";
+
     public override string Strings(string parameter) => $"(SELECT value FROM json_each({parameter}))";
 
     public override async Task<bool> ExistsAsync(CancellationToken ct)
@@ -59,6 +61,11 @@ internal sealed class SqliteDialect : SqlDialect
         try
         {
             await connection.OpenAsync(ct).ConfigureAwait(false);
+
+            // What is deleted is overwritten, not only marked as free.
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA secure_delete = ON";
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             return connection;
         }
         catch
@@ -66,6 +73,18 @@ internal sealed class SqliteDialect : SqlDialect
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    public override async Task ReclaimAsync(string table, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM {table})";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) != 0) return;
+
+        // Deleting has overwritten the rows in the database (see OpenAsync); the log still holds them until it is cut.
+        command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public override async Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct)
