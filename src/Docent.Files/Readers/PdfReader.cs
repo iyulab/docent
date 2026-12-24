@@ -42,6 +42,7 @@ internal static partial class PdfReader
         var missing = new List<int>();
         var pictured = new List<int>();
         var undecoded = false;
+        long hidden = 0;
         foreach (var page in document.Each("pages"))
         {
             var number = (int)page.Number("number");
@@ -49,6 +50,7 @@ internal static partial class PdfReader
 
             // From a broken part or a broken font come words that are cut off, and letters that were never written. Which ones, nothing says.
             var broken = page.Number("undecodable_content_streams") > 0 || page.Each("damaged_fonts").Any();
+            hidden += (long)page.Number("hidden_layer_text_chars");
             var unknown = false;
             foreach (var element in broken ? [] : page.Each("elements"))
             {
@@ -89,6 +91,7 @@ internal static partial class PdfReader
         var details = new List<string>();
         if (missing.Count > 0) details.Add($"{Pages(missing)} could not be read, or not wholly");
         if (pictured.Count > 0) details.Add($"a picture covers most of {Pages(pictured)}, and words that are part of it are not read");
+        if (hidden > 0) details.Add($"it holds {hidden} characters in layers that are turned off, which are left out");
         return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
     }
 

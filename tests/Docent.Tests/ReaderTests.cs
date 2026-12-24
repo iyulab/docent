@@ -171,6 +171,19 @@ public sealed class ReaderTests
         Assert.Equal(places.Order(), places);
     }
 
+    [Fact]
+    public void Words_in_a_layer_that_is_off_are_left_out_and_told()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("""
+            BT /F1 11 Tf 60 760 Td (The boiler is drained every Friday.) Tj ET
+            /OC /L1 BDC BT /F1 11 Tf 60 700 Td (Old draft) Tj ET EMC
+            """));
+
+        Assert.Equal((DocumentReason.Partial, "it holds 8 characters in layers that are turned off, which are left out"), (read.Reason, read.Detail));
+        Assert.Contains("The boiler is drained every Friday.", read.Text);
+        Assert.DoesNotContain("draft", read.Text);
+    }
+
     /// <summary>A PDF of one page. The layer «L1» is off.</summary>
     private static byte[] Pdf(string drawn)
     {
