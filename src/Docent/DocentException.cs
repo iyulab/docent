@@ -9,7 +9,7 @@ public enum DocentErrorKind
     /// <summary>The collection or record does not exist (or belongs to another namespace).</summary>
     NotFound,
 
-    /// <summary>The request contradicts what the instance already holds.</summary>
+    /// <summary>The request contradicts what the instance already holds, or the program's packages do not fit each other. Sending it again unchanged fails again.</summary>
     Conflict,
 
     /// <summary>Something docent depends on did not answer. The same request can succeed later.</summary>
@@ -68,8 +68,8 @@ public sealed class DocentException : Exception
     internal static DocentException Missing(string rule, string message, string? subject = null) =>
         new(DocentErrorKind.NotFound, rule, message, subject);
 
-    internal static DocentException Conflicting(string rule, string message, string? subject = null) =>
-        new(DocentErrorKind.Conflict, rule, message, subject);
+    internal static DocentException Conflicting(string rule, string message, string? subject = null, Exception? inner = null) =>
+        new(DocentErrorKind.Conflict, rule, message, subject, null, inner);
 
     internal static DocentException NotAvailable(string rule, string message, Exception? inner = null, string? subject = null) =>
         new(DocentErrorKind.Unavailable, rule, message, subject, null, inner);

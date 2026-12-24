@@ -191,8 +191,23 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         }
         catch (Exception e) when (e is not DocentException and not OperationCanceledException)
         {
-            var code = (e as DbException ?? e.GetBaseException() as DbException)?.SqlState;
-            throw DocentException.NotAvailable("index_unavailable", $"The search index of the instance at {dialect.Location} failed ({e.GetBaseException().GetType().Name}{(code is null ? "" : $", code {code}")}). The records themselves are safe.", e);
+            throw Refusal(e, dialect.Location);
         }
+    }
+
+    /// <summary>What the caller is told when the engine fails.</summary>
+    internal static DocentException Refusal(Exception e, string location)
+    {
+        var cause = e.GetBaseException();
+
+        // Not a fault that passes: the program was put together from packages that do not fit each other.
+        if (cause is TypeLoadException or MissingMemberException)
+        {
+            return DocentException.Conflicting("packages_mismatch",
+                $"The search index cannot run with the packages this program was built with ({cause.GetType().Name}: {cause.Message}).\nThe usual cause is Entity Framework Core in two versions. A program that uses EF Core 11 has to reference Microsoft.EntityFrameworkCore.Sqlite 11 as well.", inner: e);
+        }
+
+        var code = (e as DbException ?? cause as DbException)?.SqlState;
+        return DocentException.NotAvailable("index_unavailable", $"The search index of the instance at {location} failed ({cause.GetType().Name}{(code is null ? "" : $", code {code}")}). The records themselves are safe.", e);
     }
 }
