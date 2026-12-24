@@ -2,7 +2,7 @@
 
 Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding.Local` and `Docent.Files`. They share one version.
 
-## Unreleased
+## 0.4.1
 
 - Fixed: a paragraph of a PDF file in a fixed-width font, such as a command or a serial number, was left out without a word when the rest of the file was in another font.
 - Fixed: a page of a PDF file whose letters are drawn as shapes was taken for a blank one. It is now named among the pages that could not be read, as is any page without words that shows something. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
