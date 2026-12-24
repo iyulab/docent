@@ -175,6 +175,28 @@ public sealed class ReaderTests
         Assert.Contains("Oven 3 is checked every Monday.", read.Text);
     }
 
+    [Fact]
+    public void Lines_in_a_fixed_width_font_are_read_like_the_others()
+    {
+        var read = Read(Own("fixed-width.pdf"));
+
+        Assert.Null(read.Reason);
+        Assert.Equal(
+            ["The unit is delivered with this number:", "SN-2024-000317", "Start the service with these two commands:", "stop oven --now\nstart oven --line 3", "Then wait for the green light."],
+            Blocks(read));
+    }
+
+    /// <summary>Page 2 has its letters drawn as shapes, 3 is empty, 4 is gray all over, 5 has only its number.</summary>
+    [Fact]
+    public void A_page_that_shows_something_but_has_no_letters_is_told_and_a_blank_one_is_not()
+    {
+        var read = Read(Own("drawn-letters.pdf"));
+
+        Assert.Equal(DocumentReason.Partial, read.Reason);
+        Assert.Equal("page 2 could not be read, or not wholly", read.Detail);
+        Assert.Contains("The boiler is drained every Friday.", read.Text);
+    }
+
     [Theory]
     [InlineData("/Length 20 /Filter /FlateDecode", false)]
     [InlineData("/Type /ObjStm /N 3 /Filter /FlateDecode", false)]

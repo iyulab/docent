@@ -5,7 +5,7 @@ using Unpdf;
 
 namespace Docent.Readers;
 
-/// <summary>PDF: paragraphs and tables, page by page.</summary>
+/// <summary>PDF: paragraphs, tables and lines in a fixed-width font, page by page.</summary>
 internal static class PdfReader
 {
     public static Extraction Read(byte[] content)
@@ -23,7 +23,7 @@ internal static class PdfReader
             // Without a page that the file says it has, the numbers of those after it may be wrong as well.
             if (quality.PagesIncomplete) return Extraction.Unreadable(DocumentReason.Damaged, "pages of the file are missing, so the numbers of the others cannot be told");
             using var json = Json.Parse(document.ToJson(false));
-            return Read(json.RootElement);
+            return Read(json.RootElement, number => IsBlank(document, number));
         }
         catch (UnpdfException e)
         {
@@ -34,7 +34,7 @@ internal static class PdfReader
         }
     }
 
-    private static Extraction Read(JsonElement document)
+    private static Extraction Read(JsonElement document, Func<int, bool> isBlank)
     {
         var builder = new ExtractionBuilder();
         var missing = new List<int>();
@@ -47,6 +47,7 @@ internal static class PdfReader
 
             // From a broken part come words that are cut off, and letters that were never written. Which ones, nothing says.
             var broken = page.Number("undecodable_content_streams") > 0;
+            var unknown = false;
             foreach (var element in broken ? [] : page.Each("elements"))
             {
                 switch (element.Word("type"))
@@ -58,13 +59,26 @@ internal static class PdfReader
                         if (element.Word("caption") is { } caption) builder.Add(caption, 0, number);
                         foreach (var row in element.Each("rows")) builder.AddRow(row.Each("cells").Select(c => string.Join(' ', c.Each("content").Select(Words))), number);
                         break;
+                    case "code" or "raw":
+                        builder.Add(element.Word("content") ?? "", 0, number);
+                        break;
+                    case "image" or "horizontal_rule" or "page_break" or "section_break":
+                        break;
+
+                    // The reader has learned to tell something apart that this code does not know. It may hold words.
+                    default:
+                        unknown = true;
+                        break;
                 }
             }
 
-            // A page with pictures and no words is one whose words nobody read; a blank page misses nothing.
-            var silent = page.Number("image_op_count") > 0 && builder.Count == before;
+            // A page without words that shows something is one whose words nobody read: a scan, or letters drawn as shapes.
+            // A blank page misses nothing, and neither does one with only its number, which is left out on purpose.
+            var pictures = page.Number("image_op_count") > 0;
+            var numbered = page.Number("omitted_page_number_chars") > 0 && !pictures && page.Number("fill_op_count") == 0;
+            var silent = builder.Count == before && !numbered && (pictures || !isBlank(number));
             var lost = broken || page.Number("suppressed_text_runs") > 0;
-            if (silent || lost) missing.Add(number);
+            if (silent || lost || unknown) missing.Add(number);
             else if (IsPicture(page)) pictured.Add(number);
             undecoded |= lost;
         }
@@ -84,6 +98,20 @@ internal static class PdfReader
     /// What stands typed on such a page, a number, a stamp or a title, does not say whether the picture holds words too.
     /// </summary>
     private static bool IsPicture(JsonElement page) => page.Number("image_coverage") >= 0.5 && page.Number("invisible_text_chars") == 0;
+
+    /// <summary>Whether a page is of one color all over. What it is drawn with does not say so: a plain background can take many shapes, a page of letters a single one.</summary>
+    private static bool IsBlank(UnpdfDocument document, int page)
+    {
+        try
+        {
+            var drawn = document.RenderPage(page, new RenderPageOptions { Dpi = 36 });
+            return drawn.Gaps.IsEmpty && Picture.IsPlain(drawn.Png);
+        }
+        catch (UnpdfException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The words of a paragraph. The number or sign a list item begins with stands on the page like any other letter, and the reader gives it apart.</summary>
     private static string Words(JsonElement paragraph)
