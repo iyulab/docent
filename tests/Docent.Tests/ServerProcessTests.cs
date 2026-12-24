@@ -160,6 +160,42 @@ public abstract class RecoveryTests : ServerProcessTests
     }
 
     [Fact]
+    public async Task A_good_file_is_not_lost_when_the_server_stops_on_it_again_and_again()
+    {
+        var key = await CollectionAsync("t1");
+        var text = string.Concat(Enumerable.Range(0, 150_000).Select(i => $"Line {i} of a long file that takes a while to read.\n\n"));
+        await _server.PutAsync(key, "long.md", text);
+        for (var i = 0; i < 2; i++)
+        {
+            while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") is var state && state != "reading") Assert.Equal("queued", state);
+            _server.Kill();
+            await _server.DisposeAsync();
+            _server = await StartAsync();
+        }
+
+        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") is "queued" or "reading") await Task.Delay(50);
+        var document = await _server.GetAsync(key, "/documents/long.md");
+        Assert.False(document.TryGetProperty("reason", out _), document.GetRawText());
+        Assert.True(document.GetProperty("passages").GetInt32() > 1000);
+    }
+
+    [Fact]
+    public async Task A_document_is_deleted_while_the_model_still_works_on_it()
+    {
+        var key = await CollectionAsync("t1");
+        _model.Delay = TimeSpan.FromSeconds(1);
+        await _server.PutAsync(key, "long.md", string.Concat(Enumerable.Range(0, 5_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n")));
+        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") != "stored") await Task.Delay(20);
+
+        var watch = Stopwatch.StartNew();
+        var (status, body) = await _server.SendAsync(key, HttpMethod.Delete, "/v1/collections/c/documents/long.md");
+        Assert.True(status == HttpStatusCode.NoContent, body);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"it took {watch.Elapsed}");
+        Assert.Equal(HttpStatusCode.NotFound, (await _server.SendAsync(key, HttpMethod.Get, "/v1/collections/c/documents/long.md")).Status);
+        await _server.SettledAsync(key);
+    }
+
+    [Fact]
     public async Task A_file_the_model_cannot_take_yet_is_stored_and_comes_after_by_itself()
     {
         var key = await CollectionAsync("t1");
@@ -269,17 +305,36 @@ public abstract class QuietTests : ServerProcessTests
     }
 }
 
+/// <summary>Reading a file apart from the server.</summary>
+public sealed class ReadingApartTests
+{
+    [Fact]
+    public async Task It_reads_what_the_server_reads_and_ends_alone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var content = await File.ReadAllBytesAsync(Path.Combine(SampleDocuments.Readable, "공정", "oven-manual.pdf"), ct);
+        var here = Docent.Core.Satellite.Find<Docent.Core.IFileReading>("Docent.Files")!.Read("a \"b\".pdf", content);
+        var apart = await Docent.Server.ReadingApart.ReadAsync("a \"b\".pdf", content, ct, ServerProcess.Server);
+        Assert.Equal((here.Text, here.Reason, here.Detail), (apart.Text, apart.Reason, apart.Detail));
+        Assert.Equal(here.Blocks, apart.Blocks);
+
+        var ended = await Docent.Server.ReadingApart.ReadAsync("a.md", new byte[64 << 20], ct, ServerProcess.Server, memory: 32 << 20);
+        Assert.Equal("damaged", ended.Reason);
+    }
+}
+
 /// <summary>A server in a process of its own.</summary>
 internal sealed class ServerProcess : IAsyncDisposable
 {
     public const int MaxModelCalls = 3;
     private const string OperatorKey = "operator-key-of-the-tests";
-    private static readonly string Server = typeof(ServerProcess).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Server").Value!;
+    internal static readonly string Server = typeof(ServerProcess).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Server").Value!;
     private readonly Process _process;
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _log = new();
     private Task _reading = Task.CompletedTask;
     private bool _isDisposed;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    // A system may take only 128 new connections at a time.
+    private readonly HttpClient _http = new(new SocketsHttpHandler { MaxConnectionsPerServer = 64 }) { Timeout = TimeSpan.FromSeconds(60) };
 
     private ServerProcess(Process process) => _process = process;
 

@@ -28,7 +28,7 @@ internal enum UploadState
 /// <param name="Name">The document's name.</param>
 /// <param name="Attributes">The document's attributes, normalized.</param>
 /// <param name="State">How far it is.</param>
-/// <param name="Attempts">How often reading it was begun.</param>
+/// <param name="Attempts">How often reading it was begun and not ended by the server itself.</param>
 /// <param name="ReceivedAt">When it arrived.</param>
 /// <param name="Result">What came of it, once it is done: the answer as JSON.</param>
 internal sealed record UploadRow(string Id, string CollectionUid, string Namespace, string Name, string Attributes, UploadState State, int Attempts, DateTimeOffset ReceivedAt, string? Result);
@@ -72,12 +72,15 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
         }).ConfigureAwait(false);
     }
 
-    /// <summary>The first file in each namespace's line. Files of one name go one after the other, so what lies behind one that is being worked on waits.</summary>
-    public Task<IReadOnlyList<UploadRow>> ListNextAsync(CancellationToken ct) => SelectAsync($"""
-        WHERE id IN (SELECT MIN(u.id) FROM {_table} u WHERE u.state = '{UploadState.Queued}'
-            AND NOT EXISTS (SELECT 1 FROM {_table} o WHERE o.collection_uid = u.collection_uid AND o.name = u.name AND o.state IN ('{UploadState.Reading}', '{UploadState.Indexing}'))
+    /// <summary>
+    /// The first file in each namespace's line, leaving out those that were begun too often. Files of one name go one after
+    /// the other, so what lies behind one that is not done waits.
+    /// </summary>
+    public Task<IReadOnlyList<UploadRow>> ListNextAsync(int attempts, CancellationToken ct) => SelectAsync($"""
+        WHERE id IN (SELECT MIN(u.id) FROM {_table} u WHERE u.state = '{UploadState.Queued}' AND u.attempts < @attempts
+            AND NOT EXISTS (SELECT 1 FROM {_table} o WHERE o.collection_uid = u.collection_uid AND o.name = u.name AND o.id < u.id AND o.state <> '{UploadState.Done}')
             GROUP BY u.namespace)
-        """, [], ct);
+        """, [("attempts", attempts)], ct);
 
     /// <summary>Begins to read a file; null when it was taken back meanwhile.</summary>
     public Task<byte[]?> BeginAsync(string id, CancellationToken ct) => Guard(async () =>
@@ -89,8 +92,9 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
         return content;
     });
 
-    public Task RequeueAsync(string id, bool forgive, CancellationToken ct) =>
-        Once($"UPDATE {_table} SET state = '{UploadState.Queued}'{(forgive ? ", attempts = attempts - 1" : "")} WHERE id = @id AND state = '{UploadState.Reading}'", [("id", id)], ct);
+    /// <summary>Puts a file back in line that the server has let go of itself. Only what a stop interrupts counts as an attempt.</summary>
+    public Task RequeueAsync(string id, CancellationToken ct) =>
+        Once($"UPDATE {_table} SET state = '{UploadState.Queued}', attempts = attempts - 1 WHERE id = @id AND state = '{UploadState.Reading}'", [("id", id)], ct);
 
     /// <summary>Notes that a file's text is stored, and drops the file.</summary>
     public Task StoredAsync(string id, CancellationToken ct) => MoveAsync(id, $"state = '{UploadState.Indexing}'", [], ct);

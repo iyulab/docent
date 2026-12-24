@@ -13,6 +13,9 @@ try
         case ["prepare-model", var repository, var folder]:
             await LocalModel.PrepareAsync(repository, folder);
             return 0;
+        case [ReadingApart.Command, var name]:
+            await ReadingApart.RunAsync(name);
+            return 0;
         case ["health"]:
             return await HealthCheck.RunAsync();
     }

@@ -14,10 +14,13 @@ internal sealed record UploadResult(PutOutcome Outcome, string? Problem);
 /// </summary>
 internal sealed class Intake : IAsyncDisposable
 {
-    /// <summary>How often a file is begun before it counts as one that stops the server.</summary>
-    private const int MaxAttempts = 3;
+    /// <summary>How often the server itself may fail on a file, without being stopped by it, before it gives the file up.</summary>
+    private const int MaxFailures = 3;
 
-    private static readonly TimeSpan KeepResults = TimeSpan.FromMinutes(10), Idle = TimeSpan.FromMinutes(1), LongestPause = TimeSpan.FromMinutes(5);
+    /// <summary>How often a file may be begun without an end before it has to wait.</summary>
+    private const int FreeAttempts = 3;
+
+    private static readonly TimeSpan KeepResults = TimeSpan.FromMinutes(10), Idle = TimeSpan.FromSeconds(10), LongestPause = TimeSpan.FromMinutes(5);
 
     private readonly LocalInstance _instance;
     private readonly UploadStore _uploads;
@@ -29,6 +32,8 @@ internal sealed class Intake : IAsyncDisposable
     private readonly Dictionary<string, (int Running, long LastServed)> _namespaces = new(StringComparer.Ordinal);
     private Task _running = Task.CompletedTask;
     private TaskCompletionSource _changed = NewSignal();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _failures = new(StringComparer.Ordinal);
+    private readonly long _started = Environment.TickCount64;
     private long _served;
     private long _filesRead;
 
@@ -140,7 +145,7 @@ internal sealed class Intake : IAsyncDisposable
         try
         {
             var most = Math.Max(1, _workers - 1);
-            var next = (await _uploads.ListNextAsync(ct).ConfigureAwait(false))
+            var next = (await _uploads.ListNextAsync(AllowedAttempts(), ct).ConfigureAwait(false))
                 .Where(row => _namespaces.GetValueOrDefault(row.Namespace).Running < most)
                 .OrderBy(row => _namespaces.GetValueOrDefault(row.Namespace).LastServed).ThenBy(row => row.Id, StringComparer.Ordinal);
             foreach (var row in next)
@@ -158,6 +163,12 @@ internal sealed class Intake : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// A file during which the server stopped again and again waits, longer each time, until the server has run for a while.
+    /// It is not given up: stops may have nothing to do with it. But if they do, there is time for everybody else.
+    /// </summary>
+    private int AllowedAttempts() => FreeAttempts + (int)Math.Log2(1 + ((Environment.TickCount64 - _started) / 10_000.0));
+
     private async Task HandleAsync(UploadRow row, byte[] content, CancellationToken stop)
     {
         Turns.WorkFor(row.Namespace);
@@ -172,11 +183,10 @@ internal sealed class Intake : IAsyncDisposable
                 return;
             }
 
-            // A file that was begun this often and never finished takes the server down with it.
-            var isPoison = row.Attempts > MaxAttempts;
-            if (!isPoison) Interlocked.Increment(ref _filesRead);
-            var extraction = isPoison
-                ? Extraction.Unreadable(DocumentReason.Damaged, $"reading it did not come to an end {MaxAttempts} times")
+            // A file that was begun before and has no end was being read when the server stopped.
+            Interlocked.Increment(ref _filesRead);
+            var extraction = _failures.GetValueOrDefault(row.Id) >= MaxFailures ? Extraction.Unreadable(DocumentReason.Damaged, $"docent failed on it {MaxFailures} times")
+                : row.Attempts > 1 ? await ReadingApart.ReadAsync(row.Name, content, stop).ConfigureAwait(false)
                 : await _instance.ReadFileAsync(row.Name, content, stop).ConfigureAwait(false);
             WrittenDocument written;
             using (await AloneAsync(row.CollectionUid, row.Name, stop).ConfigureAwait(false))
@@ -193,7 +203,7 @@ internal sealed class Intake : IAsyncDisposable
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             // The next start puts it back in line; stopping in order is not the file's fault.
-            await TryAsync(() => _uploads.RequeueAsync(row.Id, forgive: true, CancellationToken.None)).ConfigureAwait(false);
+            await TryAsync(() => _uploads.RequeueAsync(row.Id, CancellationToken.None)).ConfigureAwait(false);
         }
         catch (DocentException e) when (e.Kind == DocentErrorKind.NotFound)
         {
@@ -202,8 +212,9 @@ internal sealed class Intake : IAsyncDisposable
         catch (Exception e)
         {
             _log.FileFailed(row.Namespace, collection?.Name ?? "", row.Name, e);
+            if (e is not DocentException) _failures.AddOrUpdate(row.Id, 1, (_, times) => times + 1);
             await PauseAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
-            await TryAsync(() => _uploads.RequeueAsync(row.Id, forgive: e is DocentException, CancellationToken.None)).ConfigureAwait(false);
+            await TryAsync(() => _uploads.RequeueAsync(row.Id, CancellationToken.None)).ConfigureAwait(false);
         }
         finally
         {
