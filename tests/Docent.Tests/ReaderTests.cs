@@ -194,6 +194,29 @@ public sealed class ReaderTests
         Assert.Equal(whole, PdfStreams.AreWhole(File(packed.ToArray())));
     }
 
+    [Fact]
+    public void A_part_without_content_or_without_its_checksum_is_whole()
+    {
+        var rest = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(2, 200).Select(n => $"{n} 0 obj\n<< /Type /Page /Parent {n * 31} 0 R >>\nendobj\n")));
+        byte[] Around(ReadOnlySpan<byte> part, string end = "\nendstream\nendobj\n") => [.. "1 0 obj\n<< /Length 9 /Filter /FlateDecode >>\nstream\n"u8, .. part, .. Encoding.ASCII.GetBytes(end), .. rest];
+        using var packed = new MemoryStream();
+        using (var deflate = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, true)) deflate.Write(Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(0, 200).Select(n => $"BT ({n * 7919}) Tj ET "))));
+        var bytes = packed.ToArray();
+
+        Assert.True(PdfStreams.AreWhole(Around([])));
+        Assert.True(PdfStreams.AreWhole(Around([], "endstream\nendobj\n")));
+        for (var missing = 1; missing <= 4; missing++)
+        {
+            Assert.True(PdfStreams.AreWhole(Around(bytes.AsSpan(..^missing))), $"{missing} bytes of the checksum missing");
+            Assert.True(PdfStreams.AreWhole(Around(bytes.AsSpan(..^missing), "endstream\nendobj\n")), $"{missing} bytes missing, no line break");
+        }
+
+        // Letters are missing, or what is left of the checksum says that they are others.
+        foreach (var left in new[] { 3, bytes.Length / 2, bytes.Length - 8, bytes.Length - 5 }) Assert.False(PdfStreams.AreWhole(Around(bytes.AsSpan(..left))), $"cut after {left} of {bytes.Length} bytes");
+        bytes[^3] ^= 0xFF;
+        Assert.False(PdfStreams.AreWhole(Around(bytes.AsSpan(..^2))));
+    }
+
     private static byte[] Ascii85(byte[] bytes)
     {
         var text = new StringBuilder();

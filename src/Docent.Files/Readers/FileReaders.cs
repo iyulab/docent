@@ -14,7 +14,7 @@ internal sealed record FileReader(string Version, Func<byte[], Extraction> Read,
 internal static class FileReaders
 {
     /// <summary>Raise this with every change in what any reader here gives, or documents that are stored keep what they had.</summary>
-    private const string Own = "8";
+    private const string Own = "9";
 
     private static readonly FileReader Pdf = With<Unpdf.UnpdfDocument>("unpdf", PdfReader.Read, () => Unpdf.UnpdfDocument.Version);
     private static readonly FileReader Word = With<Undoc.UndocDocument>("undoc", WordReader.Read, () => Undoc.UndocDocument.Version);
