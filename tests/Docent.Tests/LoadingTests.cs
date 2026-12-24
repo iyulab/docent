@@ -92,11 +92,18 @@ public abstract class LoadingTests : IAsyncLifetime
         await using var core = await CoreAsync();
         var c = await CollectionAsync(core);
 
-        // The first loader stalls for longer than its lease just before writing; another one loads version 2
-        // meanwhile; then the first one's late write lands on top.
+        // The first loader loses its lease just before writing, as one does whose machine was asleep; another one loads
+        // version 2 meanwhile; then the first one's late write lands on top.
         _index.OnceBeforeReplace = async () =>
         {
-            await Task.Delay(1500);
+            await using (var dialect = await DialectAsync())
+            await using (var connection = await dialect.OpenAsync(default))
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = $"UPDATE {dialect.Prefix}records SET lease_owner = NULL, lease_until = NULL";
+                Assert.Equal(1, await command.ExecuteNonQueryAsync());
+            }
+
             Assert.Equal(IndexState.Current, Assert.Single(await core.PutAsync(c, [new DocentRecord("a", "two")], default)).Index);
         };
 
@@ -267,6 +274,26 @@ public abstract class LoadingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_slow_index_does_not_lose_the_lease_of_what_it_takes_in_or_gives_up()
+    {
+        await using var core = await CoreAsync();
+        var c = await CollectionAsync(core);
+        var written = await core.Documents.WriteAsync(c, Draft(core, "긴 글"), default);
+        async Task TryToSteal()
+        {
+            await Task.Delay(1500);
+            Assert.Empty(await core.Store.Documents.Items.LeaseAsync(c.Uid, [written.Id], "thief", TimeSpan.FromMinutes(1), default));
+        }
+
+        _index.OnceBeforeReplace = TryToSteal;
+        Assert.Empty(await core.Documents.LoadAsync(c, [written.Id], default));
+        _index.OnceBeforeDelete = TryToSteal;
+        Assert.True(await core.Documents.DeleteAsync(c, written.Id, default));
+
+        Assert.Equal((1, 1), (_index.Replaced, _index.Deleted));
+    }
+
+    [Fact]
     public async Task A_refused_passage_holds_back_its_document_and_no_other()
     {
         await using var core = await CoreAsync(new Picky());
@@ -379,6 +406,12 @@ public abstract class LoadingTests : IAsyncLifetime
 
         public Func<Task>? OnceAfterReplace { get; set; }
 
+        public Func<Task>? OnceBeforeDelete { get; set; }
+
+        public int Replaced { get; private set; }
+
+        public int Deleted { get; private set; }
+
         public Task ProvisionAsync(CancellationToken ct) => Task.CompletedTask;
 
         public Task OpenAsync(CancellationToken ct) => Task.CompletedTask;
@@ -386,6 +419,7 @@ public abstract class LoadingTests : IAsyncLifetime
         public async Task ReplaceAsync(IReadOnlyList<IndexEntry> entries, CancellationToken ct)
         {
             Check();
+            Replaced++;
             if (OnceBeforeReplace is { } before)
             {
                 OnceBeforeReplace = null;
@@ -401,11 +435,17 @@ public abstract class LoadingTests : IAsyncLifetime
             }
         }
 
-        public Task DeleteAsync(ItemKey key, CancellationToken ct)
+        public async Task DeleteAsync(ItemKey key, CancellationToken ct)
         {
             Check();
+            Deleted++;
+            if (OnceBeforeDelete is { } before)
+            {
+                OnceBeforeDelete = null;
+                await before();
+            }
+
             Texts.TryRemove(key.Id, out _);
-            return Task.CompletedTask;
         }
 
         public Task PurgeAsync(string collectionUid, CancellationToken ct)

@@ -20,6 +20,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
 - `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.
 - Deleting a document or a record no longer waits until all of it is embedded.
+- Fixed: a document that took the index longer than 20 seconds to write or to delete, such as one of thousands of passages on a busy machine, was taken over by another worker and loaded again from the start, over and over.
 - Fixed: a handle of a deleted collection could still put documents into a new collection of the same name.
 - A document's name may not hold `..` as a part of its path.
 

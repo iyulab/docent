@@ -72,7 +72,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
                 case true:
                     try
                     {
-                        await index.DeleteAsync(key, ct).ConfigureAwait(false);
+                        await using (KeepAlive(key.CollectionUid, [key.Id], owner)) await index.DeleteAsync(key, ct).ConfigureAwait(false);
                         if (await items.DeleteLeasedAsync(key, owner, ct).ConfigureAwait(false)) return true;
                     }
                     catch
@@ -141,9 +141,9 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     {
         var parts = leased.SelectMany(item => item.Parts.Select(part => (Item: item.Key.Id, Part: part))).ToArray();
         var vectors = new Dictionary<string, float[]>(StringComparer.Ordinal);
-        await using (KeepAlive(uid, [.. leased.Select(l => l.Key.Id)], owner))
-            foreach (var batch in parts.Chunk(EmbeddingBatch))
-                if (batch.Where(p => !_unwanted.ContainsKey(new ItemKey(items.Kind, uid, p.Item))).ToArray() is { Length: > 0 } wanted) await EmbedAsync(wanted, vectors, problems, ct).ConfigureAwait(false);
+        await using var alive = KeepAlive(uid, [.. leased.Select(l => l.Key.Id)], owner);
+        foreach (var batch in parts.Chunk(EmbeddingBatch))
+            if (batch.Where(p => !_unwanted.ContainsKey(new ItemKey(items.Kind, uid, p.Item))).ToArray() is { Length: > 0 } wanted) await EmbedAsync(wanted, vectors, problems, ct).ConfigureAwait(false);
 
         counted?.Invoke(vectors.Count);
 
@@ -197,8 +197,8 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
     private string Noun => items.Kind.ToString().ToLowerInvariant();
 
     /// <summary>
-    /// Renews leases while the model works. So a lease can be short: what a process that died was loading is free again
-    /// soon, and a model that takes its time loses nothing.
+    /// Renews leases while the model and the index work. So a lease can be short: what a process that died was loading is
+    /// free again soon, and a model or a disk that takes its time loses nothing.
     /// </summary>
     private Heartbeat KeepAlive(string uid, string[] ids, string owner) => new(timing.Lease / 4, async ct =>
     {
