@@ -88,10 +88,16 @@ internal static partial class PdfReader
         }
 
         if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for");
+        var leftOut = new List<string>();
+        if (hidden > 0) leftOut.Add($"it holds {hidden} characters in layers that are turned off, which are left out");
+        var fields = document.Each("form_fields").Count(f => f.Word("field_type") is not ("PushButton" or "Signature"));
+        if (fields > 0) leftOut.Add($"it is a form, and what is filled into its {(fields == 1 ? "field" : $"{fields} fields")} is not read");
+        if (builder.Count == 0 && leftOut.Count > 0) return Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {string.Join("; ", leftOut)}");
+
         var details = new List<string>();
         if (missing.Count > 0) details.Add($"{Pages(missing)} could not be read, or not wholly");
-        if (pictured.Count > 0) details.Add($"a picture covers most of {Pages(pictured)}, and words that are part of it are not read");
-        if (hidden > 0) details.Add($"it holds {hidden} characters in layers that are turned off, which are left out");
+        if (pictured.Count > 0) details.Add($"what {Pages(pictured)} {(pictured.Count == 1 ? "shows" : "show")} is mostly a picture, and words that are part of it are not read");
+        details.AddRange(leftOut);
         return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
     }
 
@@ -113,14 +119,28 @@ internal static partial class PdfReader
     [GeneratedRegex(@"^\s*(?:xref|\d+\s+\d+\s+obj)")]
     private static partial Regex Table();
 
-    private static string Pages(List<int> numbers) =>
-        $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", numbers.Take(20))}{(numbers.Count > 20 ? $" and {numbers.Count - 20} more" : "")}";
+    /// <summary>Pages by their numbers, those that follow each other as one stretch: «pages 2, 5-9».</summary>
+    internal static string Pages(List<int> numbers)
+    {
+        var stretches = new List<string>();
+        for (var i = 0; i < numbers.Count;)
+        {
+            var first = numbers[i++];
+            var last = first;
+            while (i < numbers.Count && numbers[i] == last + 1) last = numbers[i++];
+            stretches.Add(first == last ? $"{first}" : $"{first}-{last}");
+        }
+
+        return $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", stretches)}";
+    }
 
     /// <summary>
-    /// Whether a picture covers most of the page and comes without the unseen letters a scanner lays over it when it reads the page.
-    /// What stands typed on such a page, a number, a stamp or a title, does not say whether the picture holds words too.
+    /// Whether what the page shows is mostly a picture: one covers half of it, or a good part of it with hardly a line of letters beside,
+    /// such as a page number and a title. A scanner that read the page lays unseen letters over the picture; then nothing is missing.
+    /// What stands typed on such a page does not say whether the picture holds words too.
     /// </summary>
-    private static bool IsPicture(JsonElement page) => page.Number("image_coverage") >= 0.5 && page.Number("invisible_text_chars") == 0;
+    private static bool IsPicture(JsonElement page) => page.Number("invisible_text_chars") == 0
+        && page.Number("image_coverage") >= (page.Number("painted_text_chars") < 50 ? 0.1 : 0.5);
 
     /// <summary>Whether a page is of one color all over. What it is drawn with does not say so: a plain background can take many shapes, a page of letters a single one.</summary>
     private static bool IsBlank(UnpdfDocument document, int page)

@@ -184,17 +184,54 @@ public sealed class ReaderTests
         Assert.DoesNotContain("draft", read.Text);
     }
 
-    /// <summary>A PDF of one page. The layer «L1» is off.</summary>
-    private static byte[] Pdf(string drawn)
+    [Fact]
+    public void A_pdf_whose_only_text_is_in_a_layer_that_is_off_says_so()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("/OC /L1 BDC BT /F1 11 Tf 60 700 Td (Old draft) Tj ET EMC"));
+
+        Assert.Equal((DocumentReason.NoText, "it holds no other text: it holds 8 characters in layers that are turned off, which are left out"), (read.Reason, read.Detail));
+    }
+
+    [Fact]
+    public void What_is_filled_into_a_form_is_told_as_not_read()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("BT /F1 11 Tf 60 760 Td (Name of the applicant) Tj ET", "/Annots [7 0 R]", "/AcroForm << /Fields [7 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Kim) /Rect [200 755 400 775] >>"));
+
+        Assert.Equal((DocumentReason.Partial, "it is a form, and what is filled into its field is not read"), (read.Reason, read.Detail));
+        Assert.Contains("Name of the applicant", read.Text);
+    }
+
+    /// <summary>The picture covers a quarter of the page. With a page number and a title it is what the page shows; beside a paragraph it is a figure.</summary>
+    [Theory]
+    [InlineData("Annex 1", true)]
+    [InlineData("The boiler is drained every Friday, and the oven is checked every Monday.", false)]
+    public void A_page_with_hardly_more_than_a_picture_is_told(string words, bool told)
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf($"BT /F1 11 Tf 60 760 Td ({words}) Tj ET q 400 0 0 300 90 300 cm /I1 Do Q", "", "",
+            "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\nA\nendstream"));
+
+        Assert.Equal(told ? "what page 1 shows is mostly a picture, and words that are part of it are not read" : null, read.Detail);
+        Assert.Contains(words, read.Text);
+    }
+
+    [Theory]
+    [InlineData("page 4", 4)]
+    [InlineData("pages 1, 3-5, 9-10", 1, 3, 4, 5, 9, 10)]
+    public void Pages_are_all_named(string named, params int[] numbers) => Assert.Equal(named, PdfReader.Pages([.. numbers]));
+
+    /// <summary>A PDF of one page. The layer «L1» is off. The part given last is number 7, and the picture «I1» if it is one.</summary>
+    private static byte[] Pdf(string drawn, string page = "", string catalog = "", string? part = null)
     {
         string[] parts =
         [
-            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] /Order [6 0 R] >> >> >>",
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] /Order [6 0 R] >> >> " + catalog + " >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> /Properties << /L1 6 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> /Properties << /L1 6 0 R >>" + (part is null ? "" : " /XObject << /I1 7 0 R >>") + " >> " + page + " >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             $"<< /Length {drawn.Length} >>\nstream\n{drawn}\nendstream",
             "<< /Type /OCG /Name (Draft) >>",
+            .. part is null ? Array.Empty<string>() : [part],
         ];
         var file = new StringBuilder("%PDF-1.7\n");
         var places = new List<int>();
@@ -246,7 +283,7 @@ public sealed class ReaderTests
         var read = Read(Own("numbered-scan.pdf"));
 
         Assert.Equal(DocumentReason.Partial, read.Reason);
-        Assert.Equal("a picture covers most of pages 1, 2, 3, and words that are part of it are not read", read.Detail);
+        Assert.Equal("what pages 1-3 show is mostly a picture, and words that are part of it are not read", read.Detail);
         Assert.Contains("Oven 3 is checked every Monday.", read.Text);
     }
 
@@ -256,7 +293,7 @@ public sealed class ReaderTests
         var read = Read(Own("stamped-scan.pdf"));
 
         Assert.Equal(DocumentReason.Partial, read.Reason);
-        Assert.Equal("a picture covers most of page 1, and words that are part of it are not read", read.Detail);
+        Assert.Equal("what page 1 shows is mostly a picture, and words that are part of it are not read", read.Detail);
         Assert.Contains("COPY", read.Text);
         Assert.Contains("The boiler is drained every Friday.", read.Text);
         Assert.Contains("Oven 3 is checked every Monday.", read.Text);
