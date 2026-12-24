@@ -66,7 +66,7 @@ if (wanted.Contains("legs"))
 {
     var (run, left) = GoOn("legs");
     await using var _ = run;
-    var core = Field(collection, "_core");
+    var core = Property(Field(collection, "_instance"), "Core");
     var uid = (string)Property(Field(collection, "_row"), "Uid");
     var (index, embedder) = (Field(core, "<index>P"), Field(core, "<embedder>P"));
     var contract = index.GetType().Assembly.GetType("Docent.Core.ISearchIndex")!;
