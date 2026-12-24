@@ -188,7 +188,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     }
 
     private static IReadOnlyList<Candidate> Merge(IReadOnlyList<Candidate> first, IReadOnlyList<Candidate> second) =>
-        [.. first.Concat(second).GroupBy(c => c.Id, StringComparer.Ordinal).Select(g => g.MaxBy(c => c.Score)).OrderByDescending(c => c.Score)];
+        [.. first.Concat(second).GroupBy(c => c.Id, StringComparer.Ordinal).Select(g => g.MaxBy(c => c.Score)).OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal)];
 
     private static StoredRecord Present(CollectionRow collection, RecordRow row, Dictionary<string, string[]> attributes) => new(
         row.Id, row.Text, Rules.Typed(collection, attributes), row.Anchor is null ? null : Anchor.Parse(row.Anchor), row.Version, row.CreatedAt, row.UpdatedAt, row.Index);

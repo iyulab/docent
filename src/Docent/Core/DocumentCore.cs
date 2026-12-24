@@ -109,7 +109,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
             return new FoundPassages([.. ordered.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason, rerank);
         }
 
-        static IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates, int depth) => [.. candidates.OrderByDescending(c => c.Score).Take(depth)];
+        static IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates, int depth) => [.. candidates.OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal).Take(depth)];
     }
 
     public async Task<PassageWindow> ReadAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct)

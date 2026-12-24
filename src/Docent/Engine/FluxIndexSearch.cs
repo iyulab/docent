@@ -92,7 +92,8 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         foreach (var combination in combinations) parts.Add(await LegsAsync(combination).ConfigureAwait(false));
         return new Legs(Best(parts.SelectMany(p => p.Vector)), Best(parts.SelectMany(p => p.Keyword)));
 
-        IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates) => [.. candidates.DistinctBy(c => c.Id).OrderByDescending(c => c.Score).Take(depth)];
+        // Equal scores go by ID, so that the same search gives the same order wherever the instance is.
+        IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates) => [.. candidates.DistinctBy(c => c.Id).OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal).Take(depth)];
 
         async Task<Legs> LegsAsync(IReadOnlyList<(string Name, string Value)> wanted)
         {
@@ -105,8 +106,8 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
             var matching = _keywords!.SearchAsync(query, new KeywordSearchOptions { MaxResults = depth, MetadataFilter = filter }, ct);
             await Task.WhenAll(nearest, matching).ConfigureAwait(false);
             return new Legs(
-                [.. (await nearest.ConfigureAwait(false)).Select(c => new Candidate(IdOf(c), c.Score ?? 0))],
-                [.. (await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score))]);
+                Best((await nearest.ConfigureAwait(false)).Select(c => new Candidate(IdOf(c), c.Score ?? 0))),
+                Best((await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score))));
         }
     });
 

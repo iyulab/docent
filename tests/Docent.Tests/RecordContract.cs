@@ -261,6 +261,16 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Records_that_fit_equally_well_come_in_the_order_of_their_ids()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        foreach (var id in new[] { "d", "b", "e", "a", "c" }) await notes.PutAsync(new DocentRecord(id, "the budget review is on Thursday"));
+
+        Assert.Equal(["a", "b", "c", "d", "e"], (await notes.SearchAsync("budget review")).Hits.Select(h => h.Id));
+    }
+
+    [Fact]
     public async Task A_search_among_named_records_is_not_crowded_out_by_the_others()
     {
         await using var docent = await Store.OpenAsync();
