@@ -4,6 +4,8 @@ A document knowledge layer for .NET. Put a folder of files or your own records i
 
 docent works like a database. You open an instance with a connection string, declare your own collections, and use it. The instance keeps its own configuration, so any other program with the connection string sees the same thing. Your code wires up no storage, no search engine and no embedding model.
 
+It runs inside your program, or as [a server](#as-a-server) that programs in any language and AI agents share. The C# code is the same for both.
+
 > Status: early. The API can still change between 0.x versions.
 
 ## Quick start
@@ -135,6 +137,145 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 
 Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a component developed with reference to Hancom's published file format: 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
+## As a server
+
+One container holds the instance. It takes files over HTTP, and AI agents search it over [MCP](https://modelcontextprotocol.io). It needs no internet when it runs. You need Docker on, or with emulation of, Linux x64.
+
+### Start it
+
+There is no published image yet, so build it, and a second image that holds nothing but the embedding model:
+
+```sh
+git clone https://github.com/iyulab/docent && cd docent
+docker build --platform linux/amd64 -t docent .
+docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .
+```
+
+Copy the model into a volume, make up the operator key, and start the server:
+
+```sh
+docker rm $(docker create --platform linux/amd64 -v docent-model:/models docent-model files)
+
+export OPERATOR_KEY=$(openssl rand -hex 24)
+docker run -d --platform linux/amd64 --name docent -p 127.0.0.1:8080:8080 \
+  -v docent-data:/data -v docent-model:/models:ro \
+  -e DOCENT_OPERATOR_KEY=$OPERATOR_KEY docent
+
+curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/health
+```
+
+The last line waits for `{"status":"ready"}`. If it does not come, `docker logs docent` names what is missing.
+
+The operator key only issues keys and looks after the server. Everything else takes a key for one **namespace**, such as a tenant, that may `write` or only `read`. What is in another namespace does not exist for it:
+
+```sh
+curl -sS http://localhost:8080/v1/keys -H "Authorization: Bearer $OPERATOR_KEY" \
+  --json '{"namespace":"acme","access":"write"}'
+```
+
+```json
+{"id":"…","namespace":"acme","access":"write","created_at":"…","key":"dk_…"}
+```
+
+The key is in this answer and nowhere else.
+
+### Put files in and find passages
+
+The commands need `curl` 7.82 or later, which has `--json`.
+
+```sh
+export KEY=dk_…
+api() { curl -sS -w '\n' -H "Authorization: Bearer $KEY" "$@"; }
+at=http://localhost:8080/v1/collections/manuals
+
+api -X PUT $at --json '{}'                                              # create the collection
+api -T samples/documents/readable/공정/oven-manual.pdf $at/documents/oven-manual.pdf   # upload a file
+api $at/documents                                                       # how far each one is
+api $at/documents/search --json '{"query":"오븐 온도","top":3}'           # search
+api -X DELETE $at/documents/oven-manual.pdf                             # delete one
+api -X DELETE "$at?confirm=manuals"                                     # delete all of them
+```
+
+- **An upload is answered as soon as the file is safe**, with 202 and the state `queued`. Then it is `reading`, and `searchable` or `not_readable` with one of the [reasons](#files) above. `partial` means that a part was left out, and says which. Add `?wait=60` to wait up to a minute for the end, or ask again.
+- **A file that was accepted is not lost** when the server stops: it goes on where it was. The bytes of a file are deleted once it has been read. Only its text is kept.
+- **The same name replaces the document.** The earlier text is found until the new one is ready.
+- **Names may hold `/`**, and other characters escaped as in any URL.
+- **Attributes** are declared when a collection is created, and do not change afterwards. Send them beside the file, as a form:
+
+  ```sh
+  at=http://localhost:8080/v1/collections/rules
+  api -X PUT $at --json '{"attributes":[{"name":"team","type":"string"}]}'
+  api -X PUT "$at/documents/leave-rule.hwpx?wait=60" -F file=@samples/documents/readable/인사/leave-rule.hwpx -F 'attributes={"team":"HR"}'
+  api $at/documents/search --json '{"query":"연차","where":{"team":"HR"}}'
+  ```
+
+A refusal has a `rule` that does not change, such as `unknown_attribute`, and a `message` that says what to do. <http://localhost:8080/openapi.json> describes every address.
+
+### The same C# code
+
+```sh
+dotnet add package Docent.Client
+```
+
+`Docent.Client` is all a program needs that only talks to a server. The code stays as it is above, and the connection string names the server:
+
+```
+Endpoint=http://localhost:8080; Key=dk_…
+```
+
+`SyncFolderAsync` still reads a folder on the machine of the program, and uploads only what changed.
+
+### Agents
+
+Connect an agent to `http://localhost:8080/mcp` (streamable HTTP) with a `read` key as its bearer token. In a client that reads `mcpServers`:
+
+```json
+{ "mcpServers": { "docent": { "type": "http", "url": "http://localhost:8080/mcp", "headers": { "Authorization": "Bearer dk_…" } } } }
+```
+
+It gets three tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, and `find` looks for exact words in a document. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
+
+### A folder on the server
+
+Give the server a folder that has one folder for each namespace, named like it, and collections can follow what is below:
+
+```sh
+docker run … -v /srv/documents:/folders:ro -e DOCENT_FOLDERS=/folders docent
+api -X POST "$at/folder/sync?wait=60" --json '{"folder":"manuals"}'      # /srv/documents/acme/manuals
+```
+
+It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"preview":true` only says what would change. The container's user (1654) must be able to read the files. A path that leads outside the folder of the namespace is refused, also through a link.
+
+### Settings
+
+| Variable | Meaning |
+|---|---|
+| `DOCENT_OPERATOR_KEY` | Required, at least 16 characters. |
+| `DOCENT_CONNECTION` | The [connection string](#connection-strings) of the instance. `Data Source=/data; Embedding=local; Model=/models/multilingual-e5-small` by default. |
+| `DOCENT_MAX_UPLOAD_MB` | The largest file, 512 by default and 900 at most. |
+| `DOCENT_READERS` | How many files are read at once. Half of the processors by default, between 2 and 8. |
+| `DOCENT_MAX_MODEL_CALLS` | The most calls to the embedding model at once, 4 by default. |
+| `DOCENT_FOLDERS` | Where the folders to follow are. None by default. |
+
+- **Plan about 1 GB of memory** for the local model, and more for large files.
+- **One server for one instance.** It is not made to run several times on the same data.
+- **There is no TLS.** Put a reverse proxy in front of it before anybody reaches it over a network, and let the proxy pass bodies as large as your files.
+- **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
+- **The log has names of documents and numbers**, and never a text, a question or a key.
+- **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
+- `/licenses` in the image lists the license of everything in it.
+
+### Where there is no internet
+
+Carry the two images over as files:
+
+```sh
+docker save docent docent-model | gzip > docent-images.tar.gz     # where there is internet
+docker load -i docent-images.tar.gz                               # where there is none
+```
+
+and go on from «Copy the model into a volume». Nothing in the container downloads anything.
+
 ## Connection strings
 
 | Item | Meaning |
@@ -146,11 +287,15 @@ Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a compon
 | `Model` | `local`: a `.onnx` or `.gguf` file, or a folder that holds one. `openai`: the model's name. |
 | `Embedding Endpoint`, `Embedding Key`, `Dimensions` | `openai`: the server's base address, its key if it needs one, and the length of the model's vectors. |
 | `Query Prefix`, `Passage Prefix` | `openai`: what the model expects in front of a query and in front of a text that is to be found, as its model card says. Many models find less without it, and docent cannot know it. Quote a value that ends in a space: `Query Prefix="query: "`. The passage prefix is part of the instance: opened with another one, it refuses. A local model brings its own. |
+| `Rerank Endpoint`, `Rerank Model`, `Rerank Key` | Optional: a server with a `/rerank` address, as vLLM, llama.cpp and Jina have, and the model's name. It puts the first results of a search in a better order. When it fails or is late, the search answers in the order it had, and its explanation says so. |
+| `Rerank Depth`, `Rerank Timeout` | How many results it orders (20 by default), and how many seconds it gets (10 by default). |
 | `Max Text Length`, `Max Batch Size`, `Max Results`, `Max Query Length`, `Max Passage Length` | Limits, fixed when the instance is created. Documents are cut into passages of at most `Max Passage Length` characters (1000 by default), and never longer than the model reads. |
 
 ```
 Store=postgres; Host=localhost; Database=app; Username=app; Password=…; Embedding=openai; Embedding Endpoint=http://localhost:8080/v1; Model=bge-m3; Dimensions=1024
 ```
+
+With `Endpoint` and `Key`, and nothing else, the connection string leads to [a server](#as-a-server).
 
 A missing or wrong item stops `OpenAsync` with an error that names it. Secrets stay in the connection string: they are not stored in the instance and do not appear in descriptions or errors.
 
@@ -194,6 +339,7 @@ Keep a record to about a passage of text. An embedding model reads only so much 
 dotnet run --project samples/Docent.Quickstart -- prepare-model   # once, about 500 MB; optional
 dotnet run --project samples/Docent.Quickstart -- all
 dotnet run --project samples/Docent.Quickstart -- all --connection "Store=postgres; Host=localhost; …; Embedding=deterministic"
+dotnet run --project samples/Docent.Quickstart -- server-all      # builds the image and needs Docker
 ```
 
 ## Building

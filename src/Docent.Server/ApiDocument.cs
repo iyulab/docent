@@ -30,7 +30,7 @@ internal static class ApiDocument
         new("get", "/v1/sync", "read", "How far the index follows what is stored in the namespace, and how many files are on their way.", null, typeof(NamespaceApi.SyncBody), 200),
         new("post", "/v1/sync", "write", "Indexes at once what is stored and not indexed yet. The server also does this by itself.", null, typeof(ReconcileResult), 200),
         new("get", "/v1/collections", "read", "The collections of the namespace.", null, typeof(CollectionsBody), 200),
-        new("put", Collection, "write", "Creates the collection, or answers with the one that is there. Attributes can be added later, and not changed.", typeof(DeclareBody), typeof(CollectionBody), 201),
+        new("put", Collection, "write", "Creates the collection, or answers with the one that is there. Its attributes are declared here, once: other ones than it has are refused.", typeof(DeclareBody), typeof(CollectionBody), 201),
         new("get", Collection, "read", "One collection, with how many documents it has and how many of them are found.", null, typeof(CollectionBody), 200),
         new("delete", Collection, "write", "Deletes the collection with everything in it.", null, null, 204, "confirm!: The name of the collection once more."),
         new("get", Collection + "/sync", "read", "How far the index follows what is stored in the collection.", null, typeof(SyncStatus), 200),
