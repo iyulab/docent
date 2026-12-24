@@ -9,6 +9,9 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
     private const string One = "/v1/collections/{collection}";
     private const int LongestWait = 60;
 
+    /// <summary>How far the index follows what is stored, and what is on its way.</summary>
+    internal sealed record SyncBody(long LaggingRecords, long LaggingDocuments, long ExpiredLeases, long PendingPurges, bool IsInSync, QueueBody Queue);
+
     public void Map(IEndpointRouteBuilder app)
     {
         app.MapGet("/v1", async (HttpContext context) =>
@@ -192,10 +195,10 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
     private static DocumentBody Awaiting(DocumentBody? stored, UploadRow upload) =>
         stored is null ? new DocumentBody(upload.Name, StateOf(upload)) : upload.State == UploadState.Indexing ? stored : stored.Awaiting(StateOf(upload));
 
-    private async Task<object> SyncBodyAsync(string ns, CancellationToken ct)
+    private async Task<SyncBody> SyncBodyAsync(string ns, CancellationToken ct)
     {
         var status = await StatusAsync(ns, ct).ConfigureAwait(false);
-        return new { status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, Queue = Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)) };
+        return new SyncBody(status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)));
     }
 
     private async Task<DocumentCounts?> CountsAsync(CollectionRow row, CancellationToken ct) => await instance.Core.Documents.CountsAsync(row, ct).ConfigureAwait(false);

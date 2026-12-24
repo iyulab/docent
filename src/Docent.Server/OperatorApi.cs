@@ -6,18 +6,21 @@ namespace Docent.Server;
 /// <summary>What the operator does: keys and whole namespaces. Nothing here shows what a namespace holds.</summary>
 internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore keys, Intake intake, UploadStore uploads, Health health)
 {
-    private sealed record IssueBody(string? Namespace, KeyAccess? Access, string? Label);
+    internal sealed record IssueBody(string? Namespace, KeyAccess? Access, string? Label);
 
-    private sealed record KeyBody(string Id, string Namespace, KeyAccess Access, string? Label, DateTimeOffset CreatedAt, string? Key = null)
+    internal sealed record KeyBody(string Id, string Namespace, KeyAccess Access, string? Label, DateTimeOffset CreatedAt, string? Key = null)
     {
         public static KeyBody From(KeyRow row, string? key = null) => new(row.Id, row.Namespace, row.Access, row.Label, row.CreatedAt, key);
     }
 
-    private sealed record KeysBody(IReadOnlyList<KeyBody> Keys);
+    internal sealed record KeysBody(IReadOnlyList<KeyBody> Keys);
 
-    private sealed record NamespaceBody(string Namespace, int Collections, long Records, long Documents, long Passages);
+    internal sealed record NamespaceBody(string Namespace, int Collections, long Records, long Documents, long Passages);
 
-    private sealed record NamespacesBody(IReadOnlyList<NamespaceBody> Namespaces);
+    internal sealed record NamespacesBody(IReadOnlyList<NamespaceBody> Namespaces);
+
+    internal sealed record StatusBody(
+        string Version, long LaggingRecords, long LaggingDocuments, long ExpiredLeases, long PendingPurges, bool IsInSync, QueueBody Queue, long FilesReadSinceStart, string? ModelTrouble, string? RerankTrouble);
 
     public void Map(IEndpointRouteBuilder app)
     {
@@ -68,11 +71,8 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
             await gate.EnterOperatorAsync(context);
             var ct = context.RequestAborted;
             var status = await instance.SyncStatusAsync(null, ct);
-            await context.AnswerAsync(new
-            {
-                DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
-                Queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)), FilesReadSinceStart = intake.FilesRead, health.ModelTrouble, health.RerankTrouble,
-            });
+            await context.AnswerAsync(new StatusBody(DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
+                NamespaceApi.Queue(await uploads.LineAsync(null, ct)), intake.FilesRead, health.ModelTrouble, health.RerankTrouble));
         });
     }
 

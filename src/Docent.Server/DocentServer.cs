@@ -81,6 +81,7 @@ internal sealed class DocentServer : IAsyncDisposable
             folders = new FolderRuns(instance, gate, settings.Folders, log);
             folders.Map(app);
             new OperatorApi(instance, gate, keys, intake, uploads, health).Map(app);
+            ApiDocument.Map(app);
             app.MapFallback(_ => throw DocentException.Missing("no_such_address", "docent has nothing at this address and method."));
             await intake.StartAsync(ct).ConfigureAwait(false);
             await app.StartAsync(ct).ConfigureAwait(false);
@@ -95,6 +96,9 @@ internal sealed class DocentServer : IAsyncDisposable
             throw;
         }
     }
+
+    /// <summary>The addresses it answers, for the tests.</summary>
+    internal IReadOnlyList<Endpoint> Endpoints => _app.Services.GetRequiredService<EndpointDataSource>().Endpoints;
 
     public Task WaitAsync() => _app.WaitForShutdownAsync();
 

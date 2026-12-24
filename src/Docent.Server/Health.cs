@@ -10,6 +10,8 @@ internal sealed class Health(KeyStore keys, SharedEmbedder model, SharedReranker
     private Answer _last = new(true, true);
     private long? _lookedAt;
 
+    internal sealed record HealthBody(string Status, string? Store = null, string? Model = null);
+
     private sealed record Answer(bool Store, bool Model)
     {
         public bool IsReady => Store && Model;
@@ -24,11 +26,11 @@ internal sealed class Health(KeyStore keys, SharedEmbedder model, SharedReranker
     public void Map(IEndpointRouteBuilder app)
     {
         // For whoever restarts a server that hangs: a store or a model that is away is no reason to.
-        app.MapGet("/health/live", (HttpContext context) => context.AnswerAsync(new { Status = "live" }));
+        app.MapGet("/health/live", (HttpContext context) => context.AnswerAsync(new HealthBody("live")));
         app.MapGet("/health", async (HttpContext context) =>
         {
             var answer = await LookAsync(context.RequestAborted);
-            await context.AnswerAsync(new { Status = answer.IsReady ? "ready" : "not_ready", Store = Word(answer.Store), Model = Word(answer.Model) }, answer.IsReady ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+            await context.AnswerAsync(new HealthBody(answer.IsReady ? "ready" : "not_ready", Word(answer.Store), Word(answer.Model)), answer.IsReady ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
         });
     }
 

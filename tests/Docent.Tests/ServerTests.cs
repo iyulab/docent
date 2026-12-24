@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Docent.Server;
+using Microsoft.AspNetCore.Routing;
 using Xunit;
 
 namespace Docent.Tests;
@@ -205,6 +206,40 @@ public abstract class ServerTests : IAsyncLifetime
 
         Assert.Equal((rule, name), (refusal.Rule, refusal.Subject));
         Assert.DoesNotContain("short-secret", refusal.Message);
+    }
+
+    [Fact]
+    public async Task The_description_of_the_interface_has_every_address_and_the_key_it_takes()
+    {
+        var (status, body) = await SendAsync(null, "GET", "/openapi.json");
+        var document = JsonDocument.Parse(body).RootElement;
+        var described = document.GetProperty("paths").EnumerateObject().SelectMany(p => p.Value.EnumerateObject().Select(m => (Path: p.Name, Method: m.Name.ToUpperInvariant(), Body: m.Value))).ToList();
+
+        // The calls of docent's own client are left out: they change with it.
+        var answered = _server.Endpoints.OfType<RouteEndpoint>().SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/').Replace("**", "")}"))
+            .Where(a => !a.Contains("/mcp") && !(a.Contains("/folder/") && !a.EndsWith("/folder/sync")));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(answered.Order(StringComparer.Ordinal), described.Select(d => $"{d.Method} {d.Path}").Order(StringComparer.Ordinal));
+
+        var references = System.Text.RegularExpressions.Regex.Matches(body, "\"\\$ref\":\"#/([^\"]*)\"").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.NotEmpty(references);
+        foreach (var reference in references)
+        {
+            var at = document;
+            foreach (var step in reference.Split('/')) Assert.True(at.ValueKind == JsonValueKind.Array ? int.Parse(step) < at.GetArrayLength() && (at = at[int.Parse(step)]).ValueKind != JsonValueKind.Undefined : at.TryGetProperty(step, out at), reference);
+        }
+
+        var (reader, writer) = (await KeyAsync("t9", "read"), await KeyAsync("t9", "write"));
+        foreach (var (path, method, operation) in described.Where(d => !d.Body.TryGetProperty("security", out _)))
+        {
+            var address = System.Text.RegularExpressions.Regex.Replace(path, @"\{\w+\}", "x");
+            Refused(HttpStatusCode.Unauthorized, "missing_key", await SendAsync(null, method, address, "{}"));
+            var takes = operation.GetProperty("description").GetString();
+            var (_, answer) = await SendAsync(reader, method, address, "{}");
+            Assert.Equal(takes == "Takes a key that may write.", answer.Contains("\"read_only_key\""));
+            (_, answer) = await SendAsync(writer, method, address, "{}");
+            Assert.Equal(takes == "Takes the operator key.", answer.Contains("\"operator_only\""));
+        }
     }
 
     private static void Refused(HttpStatusCode status, string rule, (HttpStatusCode Status, string Body) answer)
