@@ -75,21 +75,49 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
         return new DocumentChange(FolderSync.OutcomeOf(written.Outcome), row.Present(collection), null, problems?.GetValueOrDefault(written.Id));
     }
 
-    public Task<StoredDocument?> GetDocumentAsync(CollectionRow collection, string name, CancellationToken ct) => core.Documents.GetAsync(collection, name, ct);
+    // A collection that is gone has no documents either, so what comes back empty is looked at once more: an old handle
+    // is refused, whatever is asked of it.
+    public async Task<StoredDocument?> GetDocumentAsync(CollectionRow collection, string name, CancellationToken ct) =>
+        await StillThereAsync(collection, await core.Documents.GetAsync(collection, name, ct).ConfigureAwait(false), found => found is null, ct).ConfigureAwait(false);
 
-    public Task<bool> DeleteDocumentAsync(CollectionRow collection, string name, CancellationToken ct) => core.Documents.DeleteByNameAsync(collection, name, ct);
+    public async Task<bool> DeleteDocumentAsync(CollectionRow collection, string name, CancellationToken ct) =>
+        await StillThereAsync(collection, await core.Documents.DeleteByNameAsync(collection, name, ct).ConfigureAwait(false), deleted => !deleted, ct).ConfigureAwait(false);
 
-    public Task<IReadOnlyList<DocumentInfo>> ListDocumentsAsync(CollectionRow collection, CancellationToken ct) => core.Documents.ListAsync(collection, ct);
+    public async Task<IReadOnlyList<DocumentInfo>> ListDocumentsAsync(CollectionRow collection, CancellationToken ct) =>
+        await StillThereAsync(collection, await core.Documents.ListAsync(collection, ct).ConfigureAwait(false), list => list.Count == 0, ct).ConfigureAwait(false);
 
-    public Task<DocumentCounts> CountDocumentsAsync(CollectionRow collection, CancellationToken ct) => core.Documents.CountsAsync(collection, ct);
+    public async Task<DocumentCounts> CountDocumentsAsync(CollectionRow collection, CancellationToken ct) =>
+        await StillThereAsync(collection, await core.Documents.CountsAsync(collection, ct).ConfigureAwait(false), counts => counts.Documents == 0, ct).ConfigureAwait(false);
 
-    public Task<DocumentSearchResult> SearchDocumentsAsync(CollectionRow collection, SearchRequest request, CancellationToken ct) => core.Documents.SearchAsync(collection, request, ct);
+    public async Task<DocumentSearchResult> SearchDocumentsAsync(CollectionRow collection, SearchRequest request, CancellationToken ct) =>
+        await StillThereAsync(collection, await core.Documents.SearchAsync(collection, request, ct).ConfigureAwait(false), found => found.Hits.Count == 0, ct).ConfigureAwait(false);
 
-    public Task<PassageWindow> ReadPassageAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct) => core.Documents.ReadAsync(collection, location, before, after, ct);
+    public async Task<PassageWindow> ReadPassageAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct)
+    {
+        try
+        {
+            return await core.Documents.ReadAsync(collection, location, before, after, ct).ConfigureAwait(false);
+        }
+        catch (DocentException e) when (e.Kind == DocentErrorKind.NotFound)
+        {
+            await core.RequireAsync(collection, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
 
-    public Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct) => Task.FromResult<IFolderTarget>(new LocalFolderTarget(core.Documents, Files(), collection));
+    public async Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct)
+    {
+        await core.RequireAsync(collection, ct).ConfigureAwait(false);
+        return new LocalFolderTarget(core.Documents, Files(), collection);
+    }
 
     public ValueTask DisposeAsync() => core.DisposeAsync();
+
+    private async Task<T> StillThereAsync<T>(CollectionRow collection, T result, Func<T, bool> isEmpty, CancellationToken ct)
+    {
+        if (isEmpty(result)) await core.RequireAsync(collection, ct).ConfigureAwait(false);
+        return result;
+    }
 
     private IFileReading Files() => _files.Value ?? throw DocentException.Conflicting("missing_package",
         $"Reading files inside this process needs the package {FilesPackage}, which is not part of this application. Add it, or connect to a server.", FilesPackage);

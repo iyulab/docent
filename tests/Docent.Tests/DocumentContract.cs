@@ -464,7 +464,7 @@ public abstract class DocumentContract : IAsyncLifetime
 
         Assert.Equal(0, (await Documents.SyncFolderAsync(_folder.Path)).Removed);
         Assert.Equal("memo.txt", (await Documents.SearchAsync("회의 메모", 1)).Passages[0].Document.Name);
-        await RefusedAsync("invalid_document_name", () => Documents.PutAsync("a/", [1]));
+        foreach (var name in new[] { "a/", "..", "a/../b.txt" }) await RefusedAsync("invalid_document_name", () => Documents.PutAsync(name, [1]));
         await RefusedAsync("unknown_attribute", () => Documents.PutAsync("b.txt", "x"u8.ToArray(), new Dictionary<string, object> { ["room"] = "3층" }));
         Assert.True(await Documents.DeleteAsync("memo.txt"));
         Assert.False(await Documents.DeleteAsync("memo.txt"));
@@ -549,8 +549,12 @@ public abstract class DocumentContract : IAsyncLifetime
         _manuals = await _docent.Collections.EnsureAsync("manuals");
 
         Assert.Equal(EmptyReason.EmptyCollection, (await Documents.SearchAsync("오븐 온도")).Explanation.EmptyReason);
-        Assert.Empty(await old.ListAsync());
-        await RefusedAsync("collection_not_found", () => old.SyncFolderAsync(SampleDocuments.Readable));
+        foreach (var use in new Func<Task>[]
+                 {
+                     () => old.ListAsync(), () => old.CountAsync(), () => old.GetAsync("a.txt"), () => old.DeleteAsync("a.txt"), () => old.SearchAsync("오븐 온도"),
+                     () => old.ReadAsync(new PassageLocation("d", 1, 1)), () => old.PutAsync("a.txt", "하나"u8.ToArray()),
+                     () => old.PreviewFolderAsync(SampleDocuments.Readable), () => old.SyncFolderAsync(SampleDocuments.Readable),
+                 }) await RefusedAsync("collection_not_found", use);
     }
 
     [Fact]

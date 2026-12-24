@@ -166,6 +166,9 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         await store.DisposeAsync().ConfigureAwait(false);
     }
 
+    /// <summary>Refuses a collection that was deleted since its handle was obtained.</summary>
+    public Task RequireAsync(CollectionRow collection, CancellationToken ct) => LaggingAsync(collection, ct);
+
     private async Task PurgeAsync(string uid, CancellationToken ct)
     {
         await index.PurgeAsync(uid, ct).ConfigureAwait(false);

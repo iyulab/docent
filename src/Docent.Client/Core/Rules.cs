@@ -36,8 +36,8 @@ internal static partial class Rules
 
     public static void DocumentName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > DocentLimits.MaxDocumentNameLength || name[^1] == '/' || HasForbidden(name))
-            throw DocentException.Invalid("invalid_document_name", $"The document name {Quote(name)} is not usable. Use 1 to {DocentLimits.MaxDocumentNameLength} characters, without control characters and without '/' at the end.", "name");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > DocentLimits.MaxDocumentNameLength || name[^1] == '/' || HasForbidden(name) || name.Split('/').Any(part => part is "." or ".."))
+            throw DocentException.Invalid("invalid_document_name", $"The document name {Quote(name)} is not usable. Use 1 to {DocentLimits.MaxDocumentNameLength} characters, without control characters, without '/' at the end and without '.' or '..' as a path segment.", "name");
     }
 
     /// <summary>
