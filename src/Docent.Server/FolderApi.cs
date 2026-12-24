@@ -83,8 +83,7 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUploa
         var row = await NamespaceApi.CollectionAsync(instance, gate, context, collection, KeyAccess.Write);
         var name = context.Tail(after);
         Rules.DocumentName(name);
-        if (context.Request.ContentLength > maxUpload) throw Failures.TooLarge(maxUpload);
-        var (content, attributes) = await context.FileAsync();
+        var (content, attributes) = await context.FileAsync(maxUpload);
         return (row, await instance.FolderTargetAsync(row, context.RequestAborted), name, content, attributes);
     }
 

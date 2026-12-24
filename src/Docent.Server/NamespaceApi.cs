@@ -92,8 +92,7 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
         {
             var name = context.Tail("/documents/");
             Rules.DocumentName(name);
-            if (context.Request.ContentLength > maxUpload) throw Failures.TooLarge(maxUpload);
-            var (content, attributes) = await context.FileAsync();
+            var (content, attributes) = await context.FileAsync(maxUpload);
             var normalized = Rules.DocumentAttributes(row, name, attributes ?? new Dictionary<string, object>());
             await AnswerUploadAsync(context, row, await intake.AcceptAsync(row, name, normalized, content, ct));
         });

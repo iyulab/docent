@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Docent.Server;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Xunit;
 
@@ -159,7 +161,7 @@ public abstract class ServerTests : IAsyncLifetime
         foreach (var (connection, rule, item) in new[]
                  {
                      ("Endpoint=http://127.0.0.1:1;Key=k", "server_unavailable", "Endpoint"),
-                     ($"Endpoint={_server.Address}/elsewhere;Key={key}", "no_such_address", null),
+                     ($"Endpoint={_server.Address}/elsewhere;Key={key}", "invalid_connection_item", "Endpoint"),
                      ($"Endpoint={_server.Address};Key=dk_wrong", "invalid_key", "Key"),
                      ($"Endpoint={_server.Address};Key={RemoteStore.OperatorKey}", "operator_key", "Key"),
                  })
@@ -206,6 +208,52 @@ public abstract class ServerTests : IAsyncLifetime
 
         Assert.Equal((rule, name), (refusal.Rule, refusal.Subject));
         Assert.DoesNotContain("short-secret", refusal.Message);
+    }
+
+    [Fact]
+    public async Task What_the_server_does_not_know_is_refused_by_name()
+    {
+        var key = await KeyAsync("t10", "write");
+        await SendAsync(key, "PUT", "/v1/collections/c", "{}");
+        var (status, body) = await SendAsync(key, "POST", "/v1/collections/c/documents/search", """{"query":"x","wehre":{"a":"1"}}""");
+        Refused(HttpStatusCode.BadRequest, "unknown_field", (status, body));
+        Assert.Contains("wehre", body);
+        foreach (var (method, path) in new[] { ("GET", "/v3/x.json"), ("GET", "/nothing"), ("POST", "/v1/collections/c/documents/form.txt") })
+            Refused(HttpStatusCode.NotFound, "no_such_address", await SendAsync(key, method, path));
+    }
+
+    [Fact]
+    public async Task An_address_that_is_not_the_servers_is_refused_when_opening()
+    {
+        var key = await KeyAsync("t11", "read");
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateSlimBuilder();
+        await using var other = builder.Build();
+        other.Urls.Add("http://127.0.0.1:0");
+        other.Run(context => context.Response.WriteAsync("""{"hello":"world"}"""));
+        await other.StartAsync(TestContext.Current.CancellationToken);
+        foreach (var address in new[] { _server.Address + "/v1", _server.Address + "/mcp", other.Urls.First() })
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(() => DocentClient.OpenAsync($"Endpoint={address};Key={key}"));
+            Assert.Equal(("invalid_connection_item", "Endpoint"), (refusal.Rule, refusal.Subject));
+        }
+    }
+
+    [Fact]
+    public async Task A_file_that_is_too_large_is_refused_also_when_its_sender_does_not_say_how_large_it_is()
+    {
+        await using var place = new SqliteStore();
+        await using var server = await DocentServer.StartAsync(
+            new ServerSettings { Connection = $"{await place.PlaceAsync()};{Store.Deterministic}", OperatorKey = RemoteStore.OperatorKey, MaxUpload = 1 << 20 }, "http://127.0.0.1:0", TestContext.Current.CancellationToken);
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await RemoteStore.IssueAsync(server, "t1", "write"));
+        await http.PutAsync(server.Address + "/v1/collections/c", new StringContent("{}"));
+        foreach (var (size, expected) in new[] { (1 << 20, HttpStatusCode.Accepted), ((1 << 20) + 1, HttpStatusCode.RequestEntityTooLarge) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, server.Address + "/v1/collections/c/documents/a.txt") { Content = new ByteArrayContent(new byte[size]) };
+            request.Headers.TransferEncodingChunked = true;
+            using var answer = await http.SendAsync(request);
+            Assert.Equal(expected, answer.StatusCode);
+        }
     }
 
     [Fact]

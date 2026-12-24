@@ -16,7 +16,9 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
         var http = new Http(connection);
         try
         {
-            return new RemoteInstance(http, await http.SendAsync<InstanceBody>(HttpMethod.Get, "v1", null, null, ct).ConfigureAwait(false));
+            // Other servers answer in JSON too.
+            var about = await http.SendAsync<InstanceBody>(HttpMethod.Get, "v1", null, null, ct).ConfigureAwait(false);
+            return about is { Version: not null, Namespace: not null, Store: not null, EmbeddingSpace: not null, Limits: not null } ? new RemoteInstance(http, about) : throw http.NotDocent();
         }
         catch
         {

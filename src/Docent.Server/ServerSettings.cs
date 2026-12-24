@@ -8,6 +8,7 @@ internal sealed record ServerSettings
     public const string ConnectionName = "DOCENT_CONNECTION", OperatorKeyName = "DOCENT_OPERATOR_KEY", UploadName = "DOCENT_MAX_UPLOAD_MB",
         ModelCallsName = "DOCENT_MAX_MODEL_CALLS", WorkersName = "DOCENT_READERS", FoldersName = "DOCENT_FOLDERS";
     private const int ShortestKey = 16;
+    private static readonly string[] Names = [ConnectionName, OperatorKeyName, UploadName, ModelCallsName, WorkersName, FoldersName];
 
     /// <summary>Where the instance is and which model it uses: the same connection string a program with the instance inside it takes.</summary>
     public required string Connection { get; init; }
@@ -30,6 +31,21 @@ internal sealed record ServerSettings
     /// <summary>Whether to write to the console what happens.</summary>
     public bool Log { get; init; }
 
+    /// <summary>The names in the environment that look like settings and are none. They change nothing.</summary>
+    public IReadOnlyList<string> Unknown { get; init; } = [];
+
+    /// <summary>The least memory for a server with a model inside, in MB: what the model takes while it works, and room for a file.</summary>
+    private const int LeastMemory = 1536;
+
+    /// <summary>Tells what is probably not meant.</summary>
+    public void Doubts(Action<string> tell)
+    {
+        foreach (var name in Unknown) tell($"{name} is not a setting of docent and changes nothing");
+        const string Limit = "/sys/fs/cgroup/memory.max";
+        if (ConnectionInfo.Parse(Connection).Provider == "local" && File.Exists(Limit) && long.TryParse(File.ReadAllText(Limit), out var limit) && limit >> 20 < LeastMemory)
+            tell($"the container may use {limit >> 20} MB of memory; with a local model it needs at least {LeastMemory}, and may be ended while it works");
+    }
+
     public static ServerSettings From(IConfiguration configuration)
     {
         string? Value(string name) => configuration[name] is { Length: > 0 } value ? value : null;
@@ -40,6 +56,10 @@ internal sealed record ServerSettings
         return new ServerSettings
         {
             Log = true,
+
+            // An orchestrator may add names of its own for a service that is called docent.
+            Unknown = [.. configuration.AsEnumerable().Select(p => p.Key).Where(k => k.StartsWith("DOCENT_", StringComparison.OrdinalIgnoreCase) && !k.StartsWith("DOCENT_PORT", StringComparison.OrdinalIgnoreCase)
+                && !k.StartsWith("DOCENT_SERVICE_", StringComparison.OrdinalIgnoreCase) && !Names.Contains(k, StringComparer.OrdinalIgnoreCase)).Order(StringComparer.Ordinal)],
             Connection = connection,
             OperatorKey = key,
             MaxUpload = Whole(UploadName, 512, 900) * (1L << 20),

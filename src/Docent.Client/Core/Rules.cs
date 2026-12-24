@@ -133,7 +133,7 @@ internal static partial class Rules
             throw DocentException.Invalid("confirmation_required", $"Deleting the collection '{name}' removes all its records and documents. Pass its name again as 'confirm' to go ahead.", name);
     }
 
-    public static DocentException MissingCollection(string name) => DocentException.Missing("collection_not_found", $"The collection '{name}' does not exist here, or was deleted since this handle was obtained.", name);
+    public static DocentException MissingCollection(string name) => DocentException.Missing("collection_not_found", $"The collection '{name}' does not exist here, or was deleted.", name);
 
     public static void Text(string? text, int limit, int? index)
     {

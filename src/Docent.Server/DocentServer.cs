@@ -18,6 +18,9 @@ internal sealed class DocentServer : IAsyncDisposable
     /// <summary>The largest JSON body. A batch of records at the standard limits fits.</summary>
     private const long MaxJson = 128L << 20;
 
+    /// <summary>Every other address, also one that looks like a file's.</summary>
+    internal const string Unknown = "{*path}";
+
     private const string LogCategory = "docent";
 
     private readonly WebApplication _app;
@@ -70,6 +73,8 @@ internal sealed class DocentServer : IAsyncDisposable
             var app = builder.Build();
             var log = new ServerLog(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory));
             intake = new Intake(instance, uploads, settings.Workers, log);
+            if (reranker is not null) reranker.Changed = log.RerankChanged;
+            settings.Doubts(log.Doubt);
             var health = new Health(keys, model!, reranker, log);
             app.Use(log.WriteAsync);
             app.Use(Failures.AnswerAsync);
@@ -82,7 +87,7 @@ internal sealed class DocentServer : IAsyncDisposable
             folders.Map(app);
             new OperatorApi(instance, gate, keys, intake, uploads, health).Map(app);
             ApiDocument.Map(app);
-            app.MapFallback(_ => throw DocentException.Missing("no_such_address", "docent has nothing at this address and method."));
+            app.MapFallback(Unknown, _ => throw DocentException.Missing(Wire.NoSuchAddress, "docent has nothing at this address and method."));
             await intake.StartAsync(ct).ConfigureAwait(false);
             await app.StartAsync(ct).ConfigureAwait(false);
             return new DocentServer(app, instance, intake, folders, dialect);

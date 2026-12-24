@@ -48,7 +48,7 @@ internal sealed class Http : IDisposable
 
         if (status == HttpStatusCode.NoContent) return null;
         if ((int)status is >= 200 and < 300) return Read<T>(answer);
-        throw Read<ErrorBody>(answer) is { Kind: not null, Rule: not null, Message: not null } error ? error.ToException() : NotDocent();
+        throw Read<ErrorBody>(answer) is { Kind: not null, Rule: not (null or Wire.NoSuchAddress), Message: not null } error ? error.ToException() : NotDocent();
     }
 
     public static HttpContent? Json(object? body)
@@ -82,5 +82,5 @@ internal sealed class Http : IDisposable
         }
     }
 
-    private DocentException NotDocent() => ConnectionItems.Bad("invalid_connection_item", RemoteConnection.Endpoint, $"names {Address}, but what answers there is not a docent server of a version this client knows");
+    public DocentException NotDocent() => ConnectionItems.Bad("invalid_connection_item", RemoteConnection.Endpoint, $"names {Address}, but what answers there is not a docent server of a version this client knows");
 }

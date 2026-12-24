@@ -11,6 +11,9 @@ internal static class Wire
     /// <summary>Names the generation of the collection a handle was given for, so that an old handle does not reach a new collection of the same name.</summary>
     public const string CollectionHeader = "Docent-Collection";
 
+    /// <summary>What a server says to an address it does not have. To a client that means that this is not the server it was made for.</summary>
+    public const string NoSuchAddress = "no_such_address";
+
     public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web)
     {
         TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(),

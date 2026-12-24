@@ -30,7 +30,7 @@ internal sealed partial class ServerLog(ILogger logger)
         if (path.StartsWithSegments("/health")) return;
 
         var pattern = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
-        var line = new StringBuilder(pattern is null or "{*path:nonfile}" ? "(unknown address)" : $"{context.Request.Method} /{pattern.TrimStart('/')}");
+        var line = new StringBuilder(pattern is null or DocentServer.Unknown ? "(unknown address)" : $"{context.Request.Method} /{pattern.TrimStart('/')}");
         line.Append(' ').Append(context.RequestAborted.IsCancellationRequested ? "aborted" : context.Response.StatusCode).Append(" in ").Append(Environment.TickCount64 - started).Append(" ms");
         if (context.Items[NamespaceItem] is string ns) line.Append(" · namespace ").Append(Quote(ns));
         if (context.GetRouteValue("collection") is string collection) line.Append(" · collection ").Append(Quote(collection));
@@ -60,6 +60,11 @@ internal sealed partial class ServerLog(ILogger logger)
         Failure($"folder {Quote(folder)} failed · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
 
     public void ReadinessChanged(string store, string model, string? trouble) => Readiness($"store {store} · model {model}{(trouble is null ? "" : $": {trouble}")}");
+
+    public void RerankChanged(string? trouble) => Readiness(trouble is null ? "the reranker answers again" : $"searches go without the reranker: {trouble}");
+
+    /// <summary>Something about the settings that is probably not meant.</summary>
+    public void Doubt(string what) => Readiness(what);
 
     [LoggerMessage(1, LogLevel.Warning, "{Line}")]
     private partial void Readiness(string line);

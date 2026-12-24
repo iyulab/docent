@@ -84,6 +84,9 @@ internal sealed class SharedReranker(IReranker inner, Turns turns) : IReranker
     /// <summary>Why the last call failed; null when it did not.</summary>
     public string? Trouble { get; private set; }
 
+    /// <summary>Hears when the reranker begins to fail and, with null, when it works again.</summary>
+    public Action<string?>? Changed { get; set; }
+
     public string Model => inner.Model;
 
     public int Depth => inner.Depth;
@@ -91,7 +94,11 @@ internal sealed class SharedReranker(IReranker inner, Turns turns) : IReranker
     public async Task<RerankScores> ScoreAsync(string query, IReadOnlyList<string> texts, CancellationToken ct)
     {
         var scores = await turns.TakeAsync(true, () => inner.ScoreAsync(query, texts, ct), ct).ConfigureAwait(false);
-        Trouble = scores.Problem;
+        var (before, now) = (Trouble, scores.Problem);
+        Trouble = now;
+
+        // The words count the seconds until the next try, so only the change between working and not is told.
+        if (before is null != now is null) Changed?.Invoke(now);
         return scores;
     }
 
