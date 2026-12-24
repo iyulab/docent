@@ -53,3 +53,22 @@ jobs:
       # The package must be producible on every commit, long before anything is published.
       - name: Pack
         run: dotnet pack Docent.slnx --configuration Release --no-build --output artifacts
+
+  # The server as its users get it: the image is built, started and used, on the system it is for.
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build the sample
+        run: dotnet build samples/Docent.Quickstart --configuration Release
+
+      - name: Use the server
+        run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- server-all --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"
