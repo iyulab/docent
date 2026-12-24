@@ -217,6 +217,9 @@ public abstract class ServerTests : IAsyncLifetime
         await SendAsync(key, "PUT", "/v1/collections/c", "{}");
         var (status, body) = await SendAsync(key, "POST", "/v1/collections/c/documents/search", """{"query":"x","wehre":{"a":"1"}}""");
         Refused(HttpStatusCode.BadRequest, "unknown_field", (status, body));
+        var choice = await SendAsync(RemoteStore.OperatorKey, "POST", "/v1/keys", """{"namespace":"t10","access":"admin"}""");
+        Refused(HttpStatusCode.BadRequest, "invalid_json", choice);
+        Assert.Matches("read.*or.*write", choice.Body);
         Assert.Contains("wehre", body);
         foreach (var (method, path) in new[] { ("GET", "/v3/x.json"), ("GET", "/nothing"), ("POST", "/v1/collections/c/documents/form.txt") })
             Refused(HttpStatusCode.NotFound, "no_such_address", await SendAsync(key, method, path));

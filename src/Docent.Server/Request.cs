@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Docent.Remote;
@@ -93,7 +94,10 @@ internal static class Request
             // The message of the parser may quote the body.
             var at = e is JsonException { Path: { Length: > 1 } path } ? $" at {path}" : "";
             if (e.Message.Contains("could not be mapped", StringComparison.Ordinal)) throw DocentException.Invalid("unknown_field", $"The body has a field that this request does not take{at}. {DocumentedAt}", "body");
-            throw DocentException.Invalid("invalid_json", $"The body is not the JSON this request takes{at}.", "body");
+            var choices = e is JsonException { Path: ['$', '.', .. var field] } && typeof(T).GetProperty(field.Replace("_", "", StringComparison.Ordinal), BindingFlags.IgnoreCase | BindingFlags.Public | BindingFlags.Instance) is { } property
+                && (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) is { IsEnum: true } type
+                    ? $" It takes {string.Join(" or ", Enum.GetValues(type).Cast<object>().Select(v => JsonSerializer.Serialize(v, type, Wire.Json)))}." : "";
+            throw DocentException.Invalid("invalid_json", $"The body is not the JSON this request takes{at}.{choices}", "body");
         }
     }
 
