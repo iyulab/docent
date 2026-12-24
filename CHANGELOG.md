@@ -5,6 +5,9 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 ## Unreleased
 
 - Fixed: a PDF file was refused as a whole (`damaged`) when one of its compressed parts was empty or ended without its checksum, as some programs write them. Nothing is missing from such a file, and it is now read. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- PDF files (Unpdf 0.59.3): lines that begin alike are no longer read column by column, the last row of a table that runs onto the next page keeps its words together, a number in the last row of a page is no longer taken for the page number, and a table inside one of two columns stays in its place.
+- An OpenAI compatible embedding server gets up to 32 texts in one request, as an array, instead of one request for each (FluxIndex 0.116.0). Loading into an instance with a remote model is faster by most of the round trips.
+- Searches of a large collection in SQLite take less time: the records a search is limited to are looked up once, not once for every word.
 - `SearchRequest.WhereAny`: conditions of which one value is enough, also for a `multi` attribute. `Where` keeps its meaning.
 - `SearchRequest.Among` keeps a search to up to 1,000 records by ID, or documents by name. The index looks only at those, so the others cannot crowd them out.
 - `PreviewFolderAsync` says what `SyncFolderAsync` would do with a folder, and changes nothing: look at `Removed` before a scheduled sync takes documents away because a part of the folder is not connected.

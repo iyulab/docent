@@ -4,15 +4,15 @@
   </PropertyGroup>
   <!-- Every package version in this repository is declared here, once. -->
   <ItemGroup Label="Product">
-    <PackageVersion Include="FluxIndex.SDK" Version="0.115.0" />
-    <PackageVersion Include="FluxIndex.Storage.SQLite" Version="0.115.0" />
-    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.115.0" />
-    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.115.0" />
+    <PackageVersion Include="FluxIndex.SDK" Version="0.116.0" />
+    <PackageVersion Include="FluxIndex.Storage.SQLite" Version="0.116.0" />
+    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.116.0" />
+    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.116.0" />
     <PackageVersion Include="LMSupply.Embedder" Version="0.145.0" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
     <PackageVersion Include="Undoc" Version="0.32.0" />
     <PackageVersion Include="Unhwp" Version="0.26.0" />
-    <PackageVersion Include="Unpdf" Version="0.59.2" />
+    <PackageVersion Include="Unpdf" Version="0.59.3" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
