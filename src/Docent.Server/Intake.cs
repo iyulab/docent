@@ -29,7 +29,10 @@ internal sealed class Intake : IAsyncDisposable
     private readonly ServerLog _log;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _claiming = new(1);
-    private readonly SemaphoreSlim[] _names = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1))];
+
+    /// <summary>One at a time for a document's name, so that a deletion and a file on its way do not cross.</summary>
+    private readonly OneAtATime<(string Uid, string Name)> _names = new();
+
     private readonly Dictionary<string, (int Running, long LastServed)> _namespaces = new(StringComparer.Ordinal);
     private Task _running = Task.CompletedTask;
     private TaskCompletionSource _changed = NewSignal();
@@ -83,7 +86,7 @@ internal sealed class Intake : IAsyncDisposable
     /// <summary>Deletes a document, stored or still on its way; false when it was neither.</summary>
     public async Task<bool> DeleteAsync(CollectionRow collection, string name, CancellationToken ct)
     {
-        using (await AloneAsync(collection.Uid, name, ct).ConfigureAwait(false))
+        using (await _names.EnterAsync((collection.Uid, name), ct).ConfigureAwait(false))
         {
             var open = await _uploads.RemoveAsync(collection.Uid, name, ct).ConfigureAwait(false);
             var stored = await _instance.DeleteDocumentAsync(collection, name, ct).ConfigureAwait(false);
@@ -190,7 +193,7 @@ internal sealed class Intake : IAsyncDisposable
                 : row.Attempts > 1 ? await ReadingApart.ReadAsync(row.Name, content, stop).ConfigureAwait(false)
                 : await _instance.ReadFileAsync(row.Name, content, stop).ConfigureAwait(false);
             WrittenDocument written;
-            using (await AloneAsync(row.CollectionUid, row.Name, stop).ConfigureAwait(false))
+            using (await _names.EnterAsync((row.CollectionUid, row.Name), stop).ConfigureAwait(false))
             {
                 if (await _uploads.FindAsync(row.CollectionUid, row.Id, stop).ConfigureAwait(false) is null) return;
                 written = await _instance.StoreFileAsync(collection, row.Name, content, extraction, row.Attributes, stop).ConfigureAwait(false);
@@ -276,14 +279,6 @@ internal sealed class Intake : IAsyncDisposable
     private async Task<CollectionRow?> CollectionAsync(UploadRow row, CancellationToken ct) =>
         (await _instance.Core.Store.ListCollectionsAsync(row.Namespace, ct).ConfigureAwait(false)).FirstOrDefault(c => c.Uid == row.CollectionUid);
 
-    /// <summary>One at a time for a document's name, so that a deletion and a file on its way do not cross.</summary>
-    private async Task<IDisposable> AloneAsync(string uid, string name, CancellationToken ct)
-    {
-        var gate = _names[(uint)HashCode.Combine(uid, name) % _names.Length];
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        return new Leave(gate);
-    }
-
     private static async Task PauseAsync(TimeSpan pause, CancellationToken stop) => await Task.Delay(pause, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
     /// <summary>Does something that may fail while the store is down; it is done again later.</summary>
@@ -297,10 +292,5 @@ internal sealed class Intake : IAsyncDisposable
         {
             // See above.
         }
-    }
-
-    private sealed class Leave(SemaphoreSlim gate) : IDisposable
-    {
-        public void Dispose() => gate.Release();
     }
 }
