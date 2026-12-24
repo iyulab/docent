@@ -82,12 +82,36 @@ internal sealed class LocalEmbedderLoader : ILocalEmbedderLoader
 /// <summary>A model that runs in this process.</summary>
 internal sealed class LocalModelEmbedder(IEmbeddingModel model, EmbeddingSpace space, TokenMeter? tokens) : IEmbedder
 {
+    /// <summary>In characters: four passages of the standard length.</summary>
+    private const int MostAtOnce = 4_000;
+
+    private readonly SemaphoreSlim _turn = new(1);
+
     public EmbeddingSpace Space { get; } = space;
 
     public TokenMeter? Tokens { get; } = tokens;
 
-    public async Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct) =>
-        await Guard<float[][]>(async () => [.. await model.EmbedPassageAsync(texts, ct).ConfigureAwait(false)]).ConfigureAwait(false);
+    /// <summary>Texts go to the model a few at a time and from one caller at a time. More at once takes gigabytes, and is no faster: one call uses all processors.</summary>
+    public async Task<float[][]> EmbedRecordsAsync(IReadOnlyList<string> texts, CancellationToken ct)
+    {
+        var vectors = new List<float[]>(texts.Count);
+        while (vectors.Count < texts.Count)
+        {
+            var (count, length) = (0, 0);
+            while (vectors.Count + count < texts.Count && (count == 0 || length + texts[vectors.Count + count].Length <= MostAtOnce)) length += texts[vectors.Count + count++].Length;
+            await _turn.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                vectors.AddRange(await Guard(async () => await model.EmbedPassageAsync([.. texts.Skip(vectors.Count).Take(count)], ct).ConfigureAwait(false)).ConfigureAwait(false));
+            }
+            finally
+            {
+                _turn.Release();
+            }
+        }
+
+        return [.. vectors];
+    }
 
     public Task<float[]> EmbedQueryAsync(string query, CancellationToken ct) => Guard(() => model.EmbedQueryAsync(query, ct).AsTask());
 
