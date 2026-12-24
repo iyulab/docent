@@ -66,6 +66,11 @@ internal static partial class Rules
             throw DocentException.Invalid("query_too_long", $"The query is {request.Query.Length} characters long; this instance accepts {limits.MaxQueryLength}.", "query");
         if (request.Top < 1 || request.Top > limits.MaxResults)
             throw DocentException.Invalid("invalid_top", $"'Top' is {request.Top}; it must be 1 to {limits.MaxResults}.", "top");
+        if (request.Among is null) return;
+        if (request.Among.Count == 0 || request.Among.Any(string.IsNullOrEmpty))
+            throw DocentException.Invalid("empty_among", "'Among' names nothing to search in. Leave it out to search everything.", "among");
+        if (request.Among.Count > DocentLimits.MaxAmong)
+            throw DocentException.Invalid("too_many_among", $"'Among' names {request.Among.Count}; the limit is {DocentLimits.MaxAmong}. Give them an attribute and search by that.", "among");
     }
 
     public static void Dictionary(IReadOnlyCollection<AttributeDefinition> attributes)

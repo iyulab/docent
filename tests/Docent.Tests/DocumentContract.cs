@@ -323,6 +323,20 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_search_can_be_kept_to_documents_by_name()
+    {
+        foreach (var name in new[] { "a", "b", "sub/c" }) _folder.Write($"{name}.txt", $"{name} 금형 온도");
+        await Documents.SyncFolderAsync(_folder.Path);
+
+        async Task<string[]> Found(params string[] names) =>
+            [.. (await Documents.SearchAsync(new SearchRequest("금형 온도") { Among = names })).Passages.Select(p => p.Document.Name).Order(StringComparer.Ordinal)];
+
+        Assert.Equal(["a.txt", "sub/c.txt"], await Found("a.txt", "sub/c.txt", "gone.txt"));
+        Assert.Empty(await Found("gone.txt"));
+        Assert.Equal(EmptyReason.NothingMeetsConditions, (await Documents.SearchAsync(new SearchRequest("금형") { Among = ["gone.txt"] })).Explanation.EmptyReason);
+    }
+
+    [Fact]
     public async Task A_refused_attribute_leaves_everything_as_it_was()
     {
         _folder.Write("a.txt", "옛글");

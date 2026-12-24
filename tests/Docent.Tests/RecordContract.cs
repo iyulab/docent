@@ -251,6 +251,24 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_search_among_named_records_is_not_crowded_out_by_the_others()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+
+        // More records that match better than a search looks at in its first round, and those asked for match worst.
+        await notes.PutAsync(Enumerable.Range(0, 480).Select(i => new DocentRecord($"near-{i}", $"budget review {i}")));
+        await notes.PutAsync(Enumerable.Range(0, 480).Select(i => new DocentRecord($"far-{i}", $"lunch was served in hall {i}") { Attributes = { ["tags"] = i % 2 == 0 ? "x" : "y" } }));
+        var far = Enumerable.Range(0, 480).Select(i => $"far-{i}").Append("gone").ToArray();
+
+        var found = await notes.SearchAsync(new SearchRequest("budget review") { Among = far, Top = 100 });
+        Assert.Equal(100, found.Hits.Count);
+        Assert.All(found.Hits, h => Assert.StartsWith("far-", h.Id));
+        Assert.Equal(["far-4"], (await notes.SearchAsync(new SearchRequest("hall") { Among = ["far-4", "far-5"], WhereAny = Where("tags", new[] { "x", "z" }) })).Hits.Select(h => h.Id));
+        Assert.Equal(EmptyReason.NothingMeetsConditions, (await notes.SearchAsync(new SearchRequest("hall") { Among = ["gone"] })).Explanation.EmptyReason);
+    }
+
+    [Fact]
     public async Task Searches_are_refused_by_rule_rather_than_bent()
     {
         await using var docent = await Store.OpenAsync();
@@ -268,6 +286,8 @@ public abstract class RecordContract : IAsyncLifetime
         Assert.Equal("too_many_alternatives", await Rule(new("q") { Where = Where("size", Enumerable.Range(0, DocentLimits.MaxConditionCombinations + 1).ToArray()) }));
         Assert.Equal("too_many_alternatives", await Rule(new("q") { WhereAny = Where("tags", Enumerable.Range(0, DocentLimits.MaxConditionCombinations + 1).Select(i => $"t{i}").ToArray()) }));
         Assert.Equal("unknown_attribute", await Rule(new("q") { WhereAny = Where("room", 1) }));
+        Assert.Equal("empty_among", await Rule(new("q") { Among = [] }));
+        Assert.Equal("too_many_among", await Rule(new("q") { Among = [.. Enumerable.Range(0, DocentLimits.MaxAmong + 1).Select(i => $"r{i}")] }));
     }
 
     [Fact]

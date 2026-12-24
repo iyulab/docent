@@ -104,6 +104,12 @@ public sealed record SearchRequest(string Query)
     /// a multi attribute.
     /// </summary>
     public IDictionary<string, object> WhereAny { get; init; } = new Dictionary<string, object>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Searches only among these: the IDs of records or, for documents, their names. Null searches them all. What is not
+    /// there, or no longer, is passed over. At most <see cref="DocentLimits.MaxAmong"/>.
+    /// </summary>
+    public IReadOnlyCollection<string>? Among { get; init; }
 }
 
 /// <summary>One search result. Everything but the score comes from the source of truth.</summary>

@@ -69,10 +69,11 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     {
         Rules.Search(request, limits);
         var conditions = Rules.Conditions(collection, request);
+        var among = request.Among is null ? null : await store.FindIdsAsync(collection.Uid, request.Among, ct).ConfigureAwait(false);
         var vector = await embedder.EmbedQueryAsync(request.Query, ct).ConfigureAwait(false);
         for (var depth = RecordCore.FirstDepth(limits); ; depth *= 4)
         {
-            var legs = await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
+            var legs = among is { Count: 0 } ? new Legs([], []) : await index.SearchAsync(ItemKind.Document, collection.Uid, request.Query, vector, conditions, among, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
             var fused = Fusion.Fuse(legs, request.Query);
 
@@ -94,7 +95,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
             var reason = hits.Count > 0 ? EmptyReason.None
                 : counts.Documents == 0 ? EmptyReason.EmptyCollection
                 : counts.Searchable == 0 ? EmptyReason.NothingIndexed
-                : conditions.All.Count > 0 ? EmptyReason.NothingMeetsConditions
+                : conditions.All.Count > 0 || among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
             return new DocumentSearchResult([.. hits.Take(request.Top)], new DocumentSearchExplanation(
                 legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts.Lagging, counts.NotCovered, [.. notCovered.Select(d => Present(collection, d))], counts.Folder, reason));

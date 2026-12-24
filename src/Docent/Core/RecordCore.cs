@@ -115,12 +115,13 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
 
         // The index filters by the attributes it was given. A record whose new attributes are not there yet is judged
         // by the store and searched for by ID.
-        var late = conditions.All.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, ct).ConfigureAwait(false) : [];
+        var among = request.Among?.ToHashSet(StringComparer.Ordinal);
+        var late = conditions.All.Count > 0 && lagging > 0 ? await LateMatchesAsync(collection, conditions, among, ct).ConfigureAwait(false) : [];
         var latecomers = late.Count > 0 ? await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, null, late, late.Count, ct).ConfigureAwait(false) : null;
 
         for (var depth = FirstDepth(facts.Limits); ; depth *= 4)
         {
-            var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, null, depth, ct).ConfigureAwait(false);
+            var legs = await index.SearchAsync(ItemKind.Record, collection.Uid, request.Query, vector, conditions, among, depth, ct).ConfigureAwait(false);
             var exhausted = legs.Vector.Count < depth && legs.Keyword.Count < depth;
             if (latecomers is not null) legs = new Legs(Merge(legs.Vector, latecomers.Vector), Merge(legs.Keyword, latecomers.Keyword));
             var fused = Fusion.Fuse(legs, request.Query);
@@ -144,7 +145,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                 var (records, indexed) = await store.CountAsync(collection.Uid, ct).ConfigureAwait(false);
                 reason = records == 0 ? EmptyReason.EmptyCollection
                     : indexed == 0 ? EmptyReason.NothingIndexed
-                    : conditions.All.Count > 0 ? EmptyReason.NothingMeetsConditions
+                    : conditions.All.Count > 0 || among is not null ? EmptyReason.NothingMeetsConditions
                     : EmptyReason.NoCandidates;
             }
 
@@ -194,10 +195,10 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     private async Task<long> LaggingAsync(CollectionRow collection, CancellationToken ct) =>
         await store.CountLaggingAsync(collection.Uid, ct).ConfigureAwait(false) ?? throw Missing(collection.Name);
 
-    private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SearchConditions conditions, CancellationToken ct)
+    private async Task<IReadOnlyCollection<string>> LateMatchesAsync(CollectionRow collection, SearchConditions conditions, HashSet<string>? among, CancellationToken ct)
     {
         var keys = await store.Records.ListLaggingAsync(collection.Uid, null, MaxLaggingChecked, ct).ConfigureAwait(false);
-        var rows = await store.ReadAsync(collection.Uid, [.. keys.Select(k => k.Id)], ct).ConfigureAwait(false);
+        var rows = await store.ReadAsync(collection.Uid, [.. keys.Select(k => k.Id).Where(id => among is null || among.Contains(id))], ct).ConfigureAwait(false);
         return [.. rows.Where(r => Rules.Meets(Rules.FromJson(r.Attributes), conditions)).Select(r => r.Id)];
     }
 

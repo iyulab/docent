@@ -73,7 +73,7 @@ A search can be narrowed by the declared attributes. All conditions must hold; s
 var narrowed = await meetings.SearchAsync("예산", where: new Dictionary<string, object> { ["speaker"] = new[] { "김대리", "이과장" }, ["tags"] = "예산" });
 ```
 
-`SearchRequest.WhereAny` takes conditions of which one value is enough, also for a `multi` attribute: records tagged «예산» or «분기».
+`SearchRequest.WhereAny` takes conditions of which one value is enough, also for a `multi` attribute: records tagged «예산» or «분기». `SearchRequest.Among` keeps a search to records by ID, or to documents by name, up to 1,000 of them.
 
 ### Use a real model
 

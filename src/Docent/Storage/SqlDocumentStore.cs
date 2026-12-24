@@ -143,6 +143,9 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     public async Task<DocumentRow?> FindAsync(string uid, string name, CancellationToken ct) =>
         (await RowsAsync("AND d.name_key = @key", [("uid", uid), ("key", Key(name))], ct).ConfigureAwait(false)).SingleOrDefault();
 
+    public async Task<IReadOnlyCollection<string>> FindIdsAsync(string uid, IReadOnlyCollection<string> names, CancellationToken ct) =>
+        [.. (await RowsAsync($"AND d.name_key IN {Dialect.Strings("@keys")}", [("uid", uid), ("keys", Json([.. names.Select(Key)]))], ct).ConfigureAwait(false)).Select(d => d.Id)];
+
     public async Task<DocumentRow?> GetAsync(string uid, string id, CancellationToken ct) =>
         (await RowsAsync("AND d.id = @id", [("uid", uid), ("id", id)], ct).ConfigureAwait(false)).SingleOrDefault();
 

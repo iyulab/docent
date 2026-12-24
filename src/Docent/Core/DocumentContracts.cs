@@ -66,6 +66,9 @@ internal interface IDocumentStore
 
     Task<DocumentRow?> FindAsync(string uid, string name, CancellationToken ct);
 
+    /// <summary>The IDs of the documents with these names; names that are not there are passed over.</summary>
+    Task<IReadOnlyCollection<string>> FindIdsAsync(string uid, IReadOnlyCollection<string> names, CancellationToken ct);
+
     Task<DocumentRow?> GetAsync(string uid, string id, CancellationToken ct);
 
     Task<(DocumentRow Row, string Text)?> ReadTextAsync(string uid, string id, CancellationToken ct);

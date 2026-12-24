@@ -5,6 +5,7 @@ Changes that matter to someone who uses the packages `Docent`, `Docent.Embedding
 ## Unreleased
 
 - `SearchRequest.WhereAny`: conditions of which one value is enough, also for a `multi` attribute. `Where` keeps its meaning.
+- `SearchRequest.Among` keeps a search to up to 1,000 records by ID, or documents by name. The index looks only at those, so the others cannot crowd them out.
 - `PreviewFolderAsync` says what `SyncFolderAsync` would do with a folder, and changes nothing: look at `Removed` before a scheduled sync takes documents away because a part of the folder is not connected.
 - A program whose packages do not fit each other, such as one that uses EF Core 11 beside docent's EF Core 10, is refused as `packages_mismatch`, with what to reference. It used to be `index_unavailable`, as if trying again could help.
 

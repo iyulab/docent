@@ -21,6 +21,9 @@ public static class DocentLimits
     /// </summary>
     public const int MaxConditionCombinations = 32;
 
+    /// <summary>Most records or documents one search can be narrowed to by ID or name.</summary>
+    public const int MaxAmong = 1_000;
+
     /// <summary>Longest value of a string attribute, in characters.</summary>
     public const int MaxAttributeValueLength = 1000;
 
