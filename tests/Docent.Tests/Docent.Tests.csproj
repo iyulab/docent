@@ -30,6 +30,7 @@
     <EarlierVersion Include="0.1.2" />
     <EarlierVersion Include="0.2.0" />
     <EarlierVersion Include="0.3.0" />
+    <EarlierVersion Include="0.4.0" />
     <AssemblyMetadata Include="EarlierVersions" Value="@(EarlierVersion)" />
   </ItemGroup>
 
