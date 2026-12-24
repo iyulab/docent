@@ -24,6 +24,7 @@ internal sealed class Intake : IAsyncDisposable
 
     private readonly LocalInstance _instance;
     private readonly UploadStore _uploads;
+    private readonly FoldersInStep _inStep;
     private readonly int _workers;
     private readonly ServerLog _log;
     private readonly CancellationTokenSource _stop = new();
@@ -37,7 +38,7 @@ internal sealed class Intake : IAsyncDisposable
     private long _served;
     private long _filesRead;
 
-    public Intake(LocalInstance instance, UploadStore uploads, int workers, ServerLog log) => (_instance, _uploads, _workers, _log) = (instance, uploads, workers, log);
+    public Intake(LocalInstance instance, UploadStore uploads, FoldersInStep inStep, int workers, ServerLog log) => (_instance, _uploads, _inStep, _workers, _log) = (instance, uploads, inStep, workers, log);
 
     /// <summary>How many files were read since the server started.</summary>
     public long FilesRead => Interlocked.Read(ref _filesRead);
@@ -267,7 +268,7 @@ internal sealed class Intake : IAsyncDisposable
                     return;
                 }
 
-                pause = (await _instance.ReconcileAsync(stop).ConfigureAwait(false)).Problem is null ? TimeSpan.FromSeconds(5) : TimeSpan.FromTicks(Math.Min(pause.Ticks * 2, LongestPause.Ticks));
+                pause = (await _instance.Core.ReconcileAsync(stop, _inStep.Has).ConfigureAwait(false)).Problem is null ? TimeSpan.FromSeconds(5) : TimeSpan.FromTicks(Math.Min(pause.Ticks * 2, LongestPause.Ticks));
             }).ConfigureAwait(false);
         }
     }

@@ -72,7 +72,8 @@ internal sealed class DocentServer : IAsyncDisposable
             });
             var app = builder.Build();
             var log = new ServerLog(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LogCategory));
-            intake = new Intake(instance, uploads, settings.Workers, log);
+            var inStep = new FoldersInStep();
+            intake = new Intake(instance, uploads, inStep, settings.Workers, log);
             if (reranker is not null) reranker.Changed = log.RerankChanged;
             settings.Doubts(log.Doubt);
             var health = new Health(keys, model!, reranker, log);
@@ -82,8 +83,8 @@ internal sealed class DocentServer : IAsyncDisposable
             health.Map(app);
             AgentEndpoint.Map(app, gate);
             new NamespaceApi(instance, gate, intake, uploads, settings.MaxUpload).Map(app);
-            new FolderApi(instance, gate, settings.MaxUpload).Map(app);
-            folders = new FolderRuns(instance, gate, settings.Folders, log);
+            new FolderApi(instance, gate, inStep, settings.MaxUpload).Map(app);
+            folders = new FolderRuns(instance, gate, inStep, settings.Folders, log);
             folders.Map(app);
             new OperatorApi(instance, gate, keys, intake, uploads, health).Map(app);
             ApiDocument.Map(app);

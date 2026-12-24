@@ -41,7 +41,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         }
     }
 
-    public Task<string?> CatchUpAsync(CancellationToken ct) => _loader.CatchUpAsync(ct);
+    public Task<string?> CatchUpAsync(CancellationToken ct, Func<string, bool>? isLeft = null) => _loader.CatchUpAsync(ct, isLeft);
 
     public Task<bool> DeleteAsync(CollectionRow collection, string id, CancellationToken ct) => _loader.DeleteAsync(new ItemKey(ItemKind.Document, collection.Uid, id), ct);
 

@@ -143,14 +143,16 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         return await store.SyncStatusAsync(collection?.Uid, ct).ConfigureAwait(false);
     }
 
-    public async Task<ReconcileResult> ReconcileAsync(CancellationToken ct)
+    /// <param name="ct">Ends it.</param>
+    /// <param name="isLeft">Whether the documents of a collection are to be left to somebody who is loading them.</param>
+    public async Task<ReconcileResult> ReconcileAsync(CancellationToken ct, Func<string, bool>? isLeft = null)
     {
         string? problem = null;
         try
         {
             foreach (var uid in await store.ListPurgesAsync(ct).ConfigureAwait(false)) await PurgeAsync(uid, ct).ConfigureAwait(false);
             problem = await _loader.CatchUpAsync(ct).ConfigureAwait(false);
-            problem ??= await Documents.CatchUpAsync(ct).ConfigureAwait(false);
+            problem ??= await Documents.CatchUpAsync(ct, isLeft).ConfigureAwait(false);
         }
         catch (DocentException e) when (e.Rule == "index_unavailable")
         {

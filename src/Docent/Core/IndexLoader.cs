@@ -27,8 +27,8 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
         return problems;
     }
 
-    /// <summary>Loads whatever lags, in every collection; gives the first reason why something still does.</summary>
-    public async Task<string?> CatchUpAsync(CancellationToken ct)
+    /// <summary>Loads whatever lags, in every collection that is not left to somebody else; gives the first reason why something still does.</summary>
+    public async Task<string?> CatchUpAsync(CancellationToken ct, Func<string, bool>? isLeft = null)
     {
         string? problem = null;
         ItemKey? after = null;
@@ -36,7 +36,7 @@ internal sealed class IndexLoader(IIndexedItems items, ISearchIndex index, IEmbe
         {
             var page = await items.ListLaggingAsync(null, after, 500, ct).ConfigureAwait(false);
             if (page.Count == 0) return problem;
-            foreach (var group in page.GroupBy(k => k.CollectionUid))
+            foreach (var group in page.GroupBy(k => k.CollectionUid).Where(g => isLeft?.Invoke(g.Key) is not true))
                 problem ??= (await LoadAsync(group.Key, group.Select(k => k.Id), ct).ConfigureAwait(false)).Values.FirstOrDefault();
             after = page[^1];
         }

@@ -23,7 +23,7 @@ internal sealed record FolderPreviewBody(string Folder, int Added, int Changed, 
 /// Brings collections in step with folders the server can see. Each namespace has a folder of its own under the root of
 /// the settings, named like it, and nothing outside of that is read for it, also not through links.
 /// </summary>
-internal sealed class FolderRuns(LocalInstance instance, Gate gate, string? root, ServerLog log) : IAsyncDisposable
+internal sealed class FolderRuns(LocalInstance instance, Gate gate, FoldersInStep inStep, string? root, ServerLog log) : IAsyncDisposable
 {
     private const string Base = "/v1/collections/{collection}/folder";
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(60);
@@ -83,6 +83,7 @@ internal sealed class FolderRuns(LocalInstance instance, Gate gate, string? root
                 FolderRunBody ended;
                 try
                 {
+                    inStep.Begin(row.Uid);
                     var result = await sync.RunAsync(_stop.Token).ConfigureAwait(false);
                     ended = started with
                     {
@@ -100,6 +101,7 @@ internal sealed class FolderRuns(LocalInstance instance, Gate gate, string? root
                     ended = started with { State = "failed", Error = ErrorBody.From(e as DocentException ?? DocentException.NotAvailable("server_failed", $"The server failed on this synchronization ({e.GetType().Name}).")) };
                 }
 
+                inStep.End(row.Uid);
                 ended = ended with { EndedAt = DateTimeOffset.UtcNow };
                 log.FolderDone(row.Namespace, row.Name, name, ended);
                 lock (_lock) _runs[row.Uid] = (Task.CompletedTask, ended);

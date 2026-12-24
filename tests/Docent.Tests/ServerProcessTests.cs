@@ -111,6 +111,26 @@ public abstract class IntakeTests : ServerProcessTests
     }
 
     [Fact]
+    public async Task The_server_leaves_the_documents_of_a_folder_to_the_client_that_loads_and_counts_them()
+    {
+        var key = await CollectionAsync("t1");
+        var (_, stored) = await _server.SendAsync(key, HttpMethod.Put, "/v1/collections/c/folder/files/a.txt", "오븐 온도는 175도");
+        var id = Text(JsonDocument.Parse(stored).RootElement.GetProperty("written"), "id");
+
+        // Longer than the server waits between two looks at what lags.
+        await Task.Delay(TimeSpan.FromSeconds(7));
+        var (_, loaded) = await _server.SendAsync(key, HttpMethod.Post, "/v1/collections/c/folder/load", $$"""{"ids":["{{id}}"]}""");
+
+        Assert.Equal(1, JsonDocument.Parse(loaded).RootElement.GetProperty("embedded").GetInt32());
+
+        // A client that has finished holds nothing back, whatever it left behind.
+        await _server.SendAsync(key, HttpMethod.Put, "/v1/collections/c/folder/files/b.txt", "금형 온도는 180도");
+        await _server.SendAsync(key, HttpMethod.Post, "/v1/collections/c/folder/finish", """{"run":0}""");
+        for (var i = 0; i < 100 && Text(await _server.GetAsync(key, "/documents/b.txt"), "state") != "searchable"; i++) await Task.Delay(100);
+        Assert.Equal("searchable", Text(await _server.GetAsync(key, "/documents/b.txt"), "state"));
+    }
+
+    [Fact]
     public async Task Much_of_one_namespace_does_not_hold_up_another_and_the_model_is_asked_no_more_than_allowed()
     {
         var many = await CollectionAsync("t1");

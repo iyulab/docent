@@ -5,7 +5,7 @@ using Docent.Remote;
 namespace Docent.Server;
 
 /// <summary>The steps of a client that brings a collection in step with a folder on its side. The client decides, by the rules all clients share; the server stores.</summary>
-internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUpload)
+internal sealed class FolderApi(LocalInstance instance, Gate gate, FoldersInStep inStep, long maxUpload)
 {
     private const string Base = "/v1/collections/{collection}/folder/";
 
@@ -16,9 +16,10 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUploa
         On("list", KeyAccess.Read, async (target, _, _, ct) => new FolderAnswer(Documents: await target.ListAsync(ct)));
         On("text", KeyAccess.Read, async (target, _, call, ct) => new FolderAnswer(Text: await target.ReadTextAsync(Need(call.Id, "id"), ct)));
         On("begin", KeyAccess.Write, async (target, _, call, ct) => new FolderAnswer(Run: await target.BeginRunAsync(Need(call.Folder, "folder"), ct)));
-        On("finish", KeyAccess.Write, async (target, _, call, ct) =>
+        On("finish", KeyAccess.Write, async (target, row, call, ct) =>
         {
             await target.FinishRunAsync(call.Run, ct);
+            inStep.End(row.Uid);
             return new FolderAnswer(Done: true);
         });
         On("confirm", KeyAccess.Write, async (target, _, call, ct) =>
@@ -73,6 +74,7 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUploa
             {
                 var row = await NamespaceApi.CollectionAsync(instance, gate, context, collection, needed);
                 Turns.WorkFor(row.Namespace);
+                if (needed == KeyAccess.Write) inStep.Step(row.Uid);
                 var body = await context.JsonAsync<FolderCall>();
                 await context.AnswerAsync(await answer(await instance.FolderTargetAsync(row, context.RequestAborted), row, body, context.RequestAborted));
             });
@@ -84,6 +86,7 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, long maxUploa
         var name = context.Tail(after);
         Rules.DocumentName(name);
         var (content, attributes) = await context.FileAsync(maxUpload);
+        inStep.Step(row.Uid);
         return (row, await instance.FolderTargetAsync(row, context.RequestAborted), name, content, attributes);
     }
 
