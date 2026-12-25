@@ -94,16 +94,26 @@ internal sealed partial class ServerScenarios(Options options)
     }
 
     /// <summary>Instances behind servers. Where a scenario wants another instance, another server is started for it.</summary>
-    private sealed class Servers(Options options, ServerContainer main) : Place, IAsyncDisposable
+    private sealed class Servers(Options options, ServerContainer main, string suffix = "", ServerContainer.More? more = null) : Place, IAsyncDisposable
     {
         private readonly List<ServerContainer> _beside = [];
         private string _connection = "";
+
+        /// <summary>The server that was started last.</summary>
+        public ServerContainer Current => _beside.LastOrDefault() ?? main;
 
         public override string Connection => _connection;
 
         public async Task OpenAsync() => _connection = await main.ConnectAsync();
 
-        public override Task<string> ReadingAsync(string items) => throw new NotSupportedException("These scenarios do not run with a server yet.");
+        /// <summary>What a server reads pages with is set when it starts, so another one takes over the data.</summary>
+        public override async Task<string> ReadingAsync(string items)
+        {
+            await Current.KillAsync();
+            var server = await ServerContainer.StartAsync(options.Beside("server_" + suffix, $"{options.Embedding};{items}"), (more ?? new()) with { Volume = main.Name });
+            _beside.Add(server);
+            return await server.ConnectAsync();
+        }
 
         public override Task<string> ForTenantAsync(string ns) => main.ConnectAsync(ns);
 
@@ -116,7 +126,7 @@ internal sealed partial class ServerScenarios(Options options)
 
         public async ValueTask DisposeAsync()
         {
-            foreach (var server in _beside.Append(main)) await server.DisposeAsync();
+            foreach (var server in Enumerable.Reverse(_beside).Append(main)) await server.DisposeAsync();
         }
     }
 }

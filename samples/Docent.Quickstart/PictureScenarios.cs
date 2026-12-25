@@ -23,7 +23,7 @@ internal sealed class PictureScenarios(Options options)
         if (!HasModel("pictures")) return;
         Title("pictures — scanned pages, read by a model inside this program");
         using var folder = Folder();
-        await ReadAsync(await options.Place.ReadingAsync(Local), Path.GetFileName(options.PageModelFolder), folder);
+        await ReadAsync(Local, Path.GetFileName(options.PageModelFolder), folder);
     }
 
     public async Task Remote()
@@ -39,7 +39,7 @@ internal sealed class PictureScenarios(Options options)
         Console.SetOut(new Both(console, output));
         try
         {
-            await ReadAsync(await options.Place.ReadingAsync(Remote(models, key)), MockModelServer.VisionModel, folder);
+            await ReadAsync(Remote(models, key), MockModelServer.VisionModel, folder);
             Check($"the server was shown the 4 pages that are pictures and nothing else ({models.Pictures})", models.Pictures == 4);
 
             Say("Name a wrong address, and a wrong key:");
@@ -136,7 +136,7 @@ internal sealed class PictureScenarios(Options options)
         }
     }
 
-    private async Task ReadAsync(string connection, string model, SampleFolder folder)
+    private async Task ReadAsync(string reading, string model, SampleFolder folder)
     {
         Say("Sync without reading pictures, to compare:");
         var plain = new Dictionary<string, StoredDocument>();
@@ -148,7 +148,7 @@ internal sealed class PictureScenarios(Options options)
         }
 
         Say("Sync with a model that reads pages:");
-        await using (var docent = await DocentClient.OpenAsync(connection))
+        await using (var docent = await DocentClient.OpenAsync(await options.Place.ReadingAsync(reading)))
         {
             var manuals = await Fresh(docent, "scanned");
             var synced = await SyncAsync(manuals, folder);

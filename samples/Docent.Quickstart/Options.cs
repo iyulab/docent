@@ -46,6 +46,7 @@ internal sealed class Options
           server-quiet      what is in the log, and what the health check says
           server-swap       another model, filled beside the one in use
           server-folder     a collection that follows a folder of the server
+          server-reading    scanned pages, read without a way out of the network; a long scan does not hold up others
 
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals

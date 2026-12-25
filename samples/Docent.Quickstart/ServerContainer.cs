@@ -101,9 +101,9 @@ internal sealed class ServerContainer : IAsyncDisposable
             : ["--publish", $"127.0.0.1:{port}:8080", "--add-host", "host.docker.internal:host-gateway"]);
         arguments.AddRange(["--volume", $"{more?.Volume ?? name}:/data"]);
         if (more?.Folders is { } folders) arguments.AddRange(["--volume", $"{folders}:/folders:ro", "--env", "DOCENT_FOLDERS=/folders"]);
-        var inside = Inside(connection, out var model);
+        var inside = Inside(connection, out var needed);
         if (more?.Models is { } models) arguments.AddRange(["--volume", $"{models}:/models:ro"]);
-        else if (model is not null) arguments.AddRange(["--volume", $"{Path.GetFullPath(model)}:/models/{Path.GetFileName(model)}:ro"]);
+        else foreach (var model in needed) arguments.AddRange(["--volume", $"{Path.GetFullPath(model)}:/models/{Path.GetFileName(model)}:ro"]);
         foreach (var setting in new[] { $"DOCENT_OPERATOR_KEY={OperatorKey}", $"DOCENT_CONNECTION={inside}" }.Concat(more?.Settings ?? [])) arguments.AddRange(["--env", setting]);
         try
         {
@@ -223,20 +223,21 @@ internal sealed class ServerContainer : IAsyncDisposable
 
     private async Task<bool> IsRunningAsync() => await Docker.RunAsync("inspect", "--format", "{{.State.Running}}", _name) == "true";
 
-    /// <summary>The connection string as it reads in the container: its own data folder, the model where it is mounted, and this machine by its name.</summary>
-    private static string Inside(string connection, out string? model)
+    /// <summary>The connection string as it reads in the container: its own data folder, the models where they are mounted, and this machine by its name.</summary>
+    private static string Inside(string connection, out List<string> models)
     {
         var builder = new DbConnectionStringBuilder { ConnectionString = connection };
-        model = null;
+        models = [];
         if (builder.ContainsKey("Data Source")) builder["Data Source"] = "/data";
-        if (builder.TryGetValue("Embedding", out var embedding) && (string)embedding == "local" && builder.TryGetValue("Model", out var folder))
+        foreach (var (kind, item) in new[] { ("Embedding", "Model"), ("Page Reading", "Page Reading Model") })
         {
-            model = (string)folder;
-            builder["Model"] = $"/models/{Path.GetFileName(model)}";
+            if (!builder.TryGetValue(kind, out var where) || (string)where != "local" || !builder.TryGetValue(item, out var folder)) continue;
+            models.Add((string)folder);
+            builder[item] = $"/models/{Path.GetFileName((string)folder)}";
         }
 
         if (SharesNetwork) return builder.ConnectionString;
-        foreach (var item in new[] { "Host", "Embedding Endpoint", "Rerank Endpoint" })
+        foreach (var item in new[] { "Host", "Embedding Endpoint", "Rerank Endpoint", "Page Reading Endpoint" })
             if (builder.TryGetValue(item, out var value)) builder[item] = ((string)value).Replace("127.0.0.1", "host.docker.internal", StringComparison.Ordinal).Replace("localhost", "host.docker.internal", StringComparison.Ordinal);
         return builder.ConnectionString;
     }

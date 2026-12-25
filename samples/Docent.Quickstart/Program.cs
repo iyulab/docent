@@ -50,6 +50,7 @@ try
         case "server-quiet": await server.Quiet(); break;
         case "server-swap": await server.Swap(); break;
         case "server-folder": await server.Folder(); break;
+        case "server-reading": await server.Reading(); break;
         case "server-all":
             await server.Same();
             await server.Upload();
@@ -62,6 +63,7 @@ try
             await server.Quiet();
             await server.Swap();
             await server.Folder();
+            await server.Reading();
             break;
         case "describe": await app.Describe(); break;
         case "all":
