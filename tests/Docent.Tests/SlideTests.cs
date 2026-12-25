@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 using Docent.Core;
 using Docent.Quickstart;
 using Docent.Readers;
@@ -115,6 +117,30 @@ public sealed class SlideReaderTests
         var read = new PageNeeds(2, [], [], [], [], [], AreSlides: true).Told(builder);
 
         Assert.Equal(["첫 장", ""], new Splitter(1000, null).Split(read).Select(p => string.Join('>', p.Headings)));
+    }
+
+    [Fact]
+    public void A_slide_whose_picture_is_its_background_is_no_empty_slide()
+    {
+        using var file = new MemoryStream();
+        file.Write(File.ReadAllBytes(Sample));
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("ppt/slides/slide5.xml")!;
+            string slide;
+            using (var reader = new StreamReader(entry.Open())) slide = reader.ReadToEnd();
+            var picture = Regex.Match(slide, "r:embed=\"([^\"]+)\"").Groups[1].Value;
+            slide = Regex.Replace(slide, "<p:pic>.*</p:pic>", "", RegexOptions.Singleline)
+                .Replace("<p:spTree>", $"<p:bg><p:bgPr><a:blipFill><a:blip r:embed=\"{picture}\"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg><p:spTree>", StringComparison.Ordinal);
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("ppt/slides/slide5.xml").Open());
+            writer.Write(slide);
+        }
+
+        var read = FileReaders.For("a.pptx").Read(file.ToArray());
+
+        Assert.Equal([5], read.Needs!.Missing);
+        Assert.StartsWith("slide 5 could not be read, or not wholly", read.Detail);
     }
 
     [Fact]

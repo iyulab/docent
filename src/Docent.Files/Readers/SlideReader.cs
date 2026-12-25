@@ -42,6 +42,7 @@ internal static class SlideReader
                             builder.Add(WordReader.Words(block), block.Word("heading") == "H1" ? 1 : 0, count);
                             break;
                         case "Table":
+                            builder.Add(block.Word("caption") ?? "", 0, count); // the title of a chart
                             builder.AddTable(block.Each("rows").Select(r => (IReadOnlyList<GridCell>)[.. r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(WordReader.Words)), (int)c.Number("col_span"), (int)c.Number("row_span")))]), count);
                             break;
                         case "Image":
@@ -53,6 +54,14 @@ internal static class SlideReader
                 }
 
                 var letters = builder.Text[before..].Count(c => !char.IsWhiteSpace(c));
+
+                // Behind a slide's own words it is a decoration as a rule.
+                if (slide.Word("background_image") is not null)
+                {
+                    pictures++;
+                    if (letters < 50) coverage = 1;
+                }
+
                 foreach (var note in slide.Each("notes")) builder.Add(WordReader.Words(note), 0, count, isNotes: true);
                 if (pictures == 0) continue;
                 if (letters == 0) missing.Add(count);
