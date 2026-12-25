@@ -28,6 +28,9 @@ internal sealed class ExtractionBuilder
     /// <summary>How many blocks there are so far.</summary>
     public int Count => _blocks.Count;
 
+    /// <summary>The text there is so far.</summary>
+    public string Text => _text.ToString();
+
     /// <summary>Adds a block unless it is blank.</summary>
     public void Add(string text, int heading = 0, int? page = null)
     {

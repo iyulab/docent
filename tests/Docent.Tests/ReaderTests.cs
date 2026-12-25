@@ -193,13 +193,26 @@ public sealed class ReaderTests
     }
 
     [Fact]
-    public void What_is_filled_into_a_form_is_told_as_not_read()
+    public void What_is_filled_into_a_form_and_painted_nowhere_is_told_as_not_read()
     {
         var read = FileReaders.For("a.pdf").Read(Pdf("BT /F1 11 Tf 60 760 Td (Name of the applicant) Tj ET", "/Annots [7 0 R]", "/AcroForm << /Fields [7 0 R] >>",
             "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Kim) /Rect [200 755 400 775] >>"));
 
-        Assert.Equal((DocumentReason.Partial, "it is a form, and what is filled into its field is not read"), (read.Reason, read.Detail));
+        Assert.Equal((DocumentReason.Partial, "it is a form, and what is filled into one of its fields is not read"), (read.Reason, read.Detail));
         Assert.Contains("Name of the applicant", read.Text);
+    }
+
+    [Fact]
+    public void What_is_filled_into_a_form_and_painted_is_read()
+    {
+        const string Painted = "BT /F1 11 Tf 2 5 Td (Kim Minsu) Tj ET";
+        var read = FileReaders.For("a.pdf").Read(Pdf("BT /F1 11 Tf 60 760 Td (Name of the applicant) Tj ET", "/Annots [7 0 R 9 0 R]", "/AcroForm << /Fields [7 0 R 9 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (name) /V (Kim Minsu) /Rect [200 755 400 775] /AP << /N 8 0 R >> >>",
+            $"<< /Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Length {Painted.Length} >>\nstream\n{Painted}\nendstream",
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (left empty) /Rect [200 725 400 745] >>"));
+
+        Assert.Null(read.Reason);
+        Assert.Contains("Kim Minsu", read.Text);
     }
 
     /// <summary>The picture covers a quarter of the page. With a page number and a title it is what the page shows; beside a paragraph it is a figure.</summary>
@@ -221,17 +234,17 @@ public sealed class ReaderTests
     public void Pages_are_all_named(string named, params int[] numbers) => Assert.Equal(named, PdfReader.Pages([.. numbers]));
 
     /// <summary>A PDF of one page. The layer «L1» is off. The part given last is number 7, and the picture «I1» if it is one.</summary>
-    private static byte[] Pdf(string drawn, string page = "", string catalog = "", string? part = null)
+    private static byte[] Pdf(string drawn, string page = "", string catalog = "", params string[] more)
     {
         string[] parts =
         [
             "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] /Order [6 0 R] >> >> " + catalog + " >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> /Properties << /L1 6 0 R >>" + (part is null ? "" : " /XObject << /I1 7 0 R >>") + " >> " + page + " >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> /Properties << /L1 6 0 R >>" + (more.Length == 0 ? "" : " /XObject << /I1 7 0 R >>") + " >> " + page + " >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             $"<< /Length {drawn.Length} >>\nstream\n{drawn}\nendstream",
             "<< /Type /OCG /Name (Draft) >>",
-            .. part is null ? Array.Empty<string>() : [part],
+            .. more,
         ];
         var file = new StringBuilder("%PDF-1.7\n");
         var places = new List<int>();

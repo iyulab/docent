@@ -90,8 +90,12 @@ internal static partial class PdfReader
         if (builder.Count == 0 && undecoded) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for");
         var leftOut = new List<string>();
         if (hidden > 0) leftOut.Add($"it holds {hidden} characters in layers that are turned off, which are left out");
-        var fields = document.Each("form_fields").Count(f => f.Word("field_type") is not ("PushButton" or "Signature"));
-        if (fields > 0) leftOut.Add($"it is a form, and what is filled into its {(fields == 1 ? "field" : $"{fields} fields")} is not read");
+
+        // What is filled into a form is read where the page paints it. A program that fills one in may leave the painting to whoever opens the file.
+        var filled = document.Each("form_fields").Select(f => Filled(f.Part("value"))).Where(v => v.Length > 0).ToList();
+        var read = filled.Count == 0 ? "" : Letters(builder.Text);
+        var fields = filled.Count(v => !read.Contains(v, StringComparison.Ordinal));
+        if (fields > 0) leftOut.Add($"it is a form, and what is filled into {(fields == 1 ? "one of its fields" : $"{fields} of its fields")} is not read");
         if (builder.Count == 0 && leftOut.Count > 0) return Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {string.Join("; ", leftOut)}");
 
         var details = new List<string>();
@@ -100,6 +104,17 @@ internal static partial class PdfReader
         details.AddRange(leftOut);
         return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
     }
+
+    /// <summary>The letters of a field's value; none for a box, whose mark is a part of the page.</summary>
+    private static string Filled(JsonElement? value) => value switch
+    {
+        { ValueKind: JsonValueKind.String } word => Letters(word.GetString()!),
+        { ValueKind: JsonValueKind.Object } kind => string.Concat(kind.EnumerateObject().Select(p => Filled(p.Value))),
+        { ValueKind: JsonValueKind.Array } several => string.Concat(several.EnumerateArray().Select(v => Filled(v))),
+        _ => "",
+    };
+
+    private static string Letters(string text) => string.Concat(text.Normalize(NormalizationForm.FormC).Where(c => !char.IsWhiteSpace(c)));
 
     /// <summary>
     /// Whether the file has its end: the last lines of a PDF file say where the table of its parts is, and it is there.
