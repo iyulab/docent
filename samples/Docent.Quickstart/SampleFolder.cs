@@ -75,6 +75,7 @@ internal sealed class SampleFolder : IDisposable
         if (Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(cache))) != sha256)
             throw new InvalidOperationException($"The file {cache} is not the sample it should be. Delete it to have it downloaded again.");
         File.Copy(cache, At(name));
+        File.SetLastWriteTimeUtc(At(name), DateTime.UtcNow.AddSeconds(-5)); // As in Write: it may have been downloaded just now.
     }
 
     /// <summary>Moves the folder, as a person tidying up would.</summary>
