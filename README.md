@@ -147,14 +147,14 @@ A passage of an Excel workbook is one or more whole rows of a sheet, and says wh
 ```
 valves-2026.xlsx, sheet 점검표, A4:F9
   under: 구역 | 밸브 | 점검 횟수 | 완료율 | 다음 점검일 | 담당   (A3:F3)
-  가동 | V-11 | 4 | 40% | 2026-03-17 | 정비 1팀
-  | V-12 | 11 | 53% | 2026-03-28 | 설비 관리팀
+  가동 | V-11 | 4 | 40.0% | 2026-03-17 | 정비 1팀
+  | V-12 | 11 | 53.0% | 2026-03-28 | 설비 관리팀
 ```
 
-- **The headers are beside the text, not in it.** `Passage.ColumnHeaders` tells what stands above the columns and `HeaderCells` where, so that a row can be read without opening the file. A passage is searched with the name of its sheet, its headers and the merged cells that reach into it from above, so that «정비 2팀 점검 횟수» finds a row that says neither what it counts nor which list it is in. When no row looks like headers, none are told.
-- **Cells are quoted as text.** Dates, times and percentages are written as such, and a formula gives the result the file holds. Other number formats are not followed yet: a cell that shows `3,500` or `007` gives `3500` or `7`. A formula that was never calculated, as some programs leave it, gives nothing.
+- **The headers are beside the text, not in it.** `Passage.ColumnHeaders` tells what stands above the columns and `HeaderCells` where, so that a row can be read without opening the file. A passage is searched with the name of its sheet, its headers and the merged cells that reach into it from above, so that «정비 2팀 점검 횟수» finds a row that says neither what it counts nor which list it is in. Several tables on one sheet have their own, when an empty row and a title or a header row stand between them. Which row holds the headers is a guess, since a workbook does not say: a list of nothing but words can have its first entry taken for one. When no row looks like headers, none are told.
+- **Cells are quoted as they are shown**: `3,500`, `40.0%` and `007`, not the numbers behind them. Dates are written as `2026-03-17`, whatever the format. A formula gives the result the file holds. When a program left one without a result, the document is `partial`, and the detail says how many there are.
 - **A comment is a passage of its own**, told as `comment on B6` (`Passage.Part`). It is found by its own words.
-- **A hidden sheet is not quoted.** The document is `partial`, and the detail names the sheet. Hidden rows and columns are quoted, since docent cannot tell them yet. Charts and pictures are not read.
+- **What is hidden is not quoted**: sheets, rows and columns. The document is `partial`, and the detail names the sheet and says how many. Rows that a filter leaves out for now are quoted, since they are still in the list. Charts and pictures on a sheet are not read, and nothing says so.
 - A row too long for one passage is cut between two cells, and each piece says its own cells.
 
 ### Slides
@@ -169,7 +169,7 @@ curing-training.pptx, slide 3, speaker notes, 작업 순서 (chars 164–190)
 - **Speaker notes are told apart** (`Passage.Part`): the audience does not see them.
 - **A hidden slide is not quoted.** The document is `partial`, and the detail names the slide.
 - **A slide that is only a picture, or mostly one, is named as not read**, unless a [model reads it](#scans-and-other-pictures-of-pages). The model is shown the slide without the text the file holds, so what it reads is what the pictures say. Slides of the old format (`.ppt`) cannot be drawn: save them as `.pptx` to have their pictures read.
-- The alternative text of a picture is not quoted, since it is often a guess of the program that wrote the file. A chart is given as the table of its numbers, whose first cell can hold the word «Category», which the slide does not show.
+- The alternative text of a picture is not quoted, since it is often a guess of the program that wrote the file. A chart is given as the table of its numbers.
 
 ### Scans and other pictures of pages
 
@@ -187,7 +187,7 @@ await Docent.PageReading.Local.LocalPageModel.PrepareAsync("ko", "./models/ocr-k
 Data Source=./docent-data; …; Page Reading=local; Page Reading Model=./models/ocr-ko
 ```
 
-Or name a vision model behind any address that speaks the OpenAI protocol. The pictures of those pages go there and nowhere else:
+Or name a vision model behind any address that speaks the OpenAI protocol. The pictures of those pages go there and nowhere else, also when that server answers that they should be sent to another address. As with every request of a .NET program, a proxy named in the environment (`HTTPS_PROXY`) is used:
 
 ```
 Data Source=./docent-data; …; Page Reading=openai; Page Reading Endpoint=http://localhost:8000/v1; Page Reading Model=…; Page Reading Key=…
@@ -197,6 +197,7 @@ Data Source=./docent-data; …; Page Reading=openai; Page Reading Endpoint=http:
 - **A page is read once.** docent keeps what a model read, by the content of the file. Adding a model to an instance opens only the files with pages nobody read; naming another model reads those pages again, and nothing else.
 - **A page that could not be read is named, with the cause**, and only it is tried again on the next sync. «No words on this page» is an answer, not a failure.
 - `Page Reading Limit` is how many pages of one document are read, 200 unless you say otherwise; the numbers of the others are told. `Page Reading Timeout` is how many seconds one page may take, 60 unless you say otherwise.
+- The small model reads a page that lay on its side or its head in the scanner as well. A page in two columns it reads line by line across both, so a passage can mix them.
 - Pages of Word and Hangul files are not read this way, and neither are pictures within a page that has words of its own.
 
 Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a component developed with reference to Hancom's published file format: 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
@@ -315,7 +316,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 | Variable | Meaning |
 |---|---|
 | `DOCENT_OPERATOR_KEY` | Required, at least 16 characters. |
-| `DOCENT_CONNECTION` | The [connection string](#connection-strings) of the instance. `Data Source=/data; Embedding=local; Model=/models/multilingual-e5-small` by default. |
+| `DOCENT_CONNECTION` | The [connection string](#connection-strings) of the instance. `Data Source=/data; Embedding=local; Model=/models/multilingual-e5-small; Page Reading=local; Page Reading Model=/models/ocr-ko` by default: leave the last two out, and scans are named instead of read. |
 | `DOCENT_MAX_UPLOAD_MB` | The largest file, 512 by default and 900 at most. |
 | `DOCENT_READERS` | How many files are read at once. Half of the processors by default, between 2 and 8. |
 | `DOCENT_MAX_MODEL_CALLS` | The most calls to the embedding model at once, 4 by default. |
@@ -338,7 +339,7 @@ docker save docent docent-model | gzip > docent-images.tar.gz     # where there 
 docker load -i docent-images.tar.gz                               # where there is none
 ```
 
-and go on from «Copy the model into a volume». Nothing in the container downloads anything.
+and go on from «Copy the models into a volume». Nothing in the container downloads anything.
 
 ## Connection strings
 
