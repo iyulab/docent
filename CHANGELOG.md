@@ -15,7 +15,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
-- PDF files (Unpdf 0.62.1): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files (Unpdf 0.64.1): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files: the last two columns of a table no longer run together under one heading when one of them is mostly empty.
 - PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit. It could be taken for a page number and left out.
 - A PDF file with a broken part or a broken font is no longer refused as a whole. The page that needs it is left out and named, and the others are read.
 - Text in a layer of a PDF file that is turned off is no longer quoted, since who opens the file does not see it. The document is `partial`, and its detail says how much was left out.
@@ -25,7 +26,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
 - A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
 - Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
-- Undoc 0.35.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Undoc 0.36.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
 - `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.
