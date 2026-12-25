@@ -1,3 +1,4 @@
+using System.Text;
 using LMSupply.Ocr;
 using static Docent.Quickstart.Output;
 
@@ -24,6 +25,7 @@ internal sealed class PictureScenarios(Options options)
         Title("pictures — scanned pages, read by a model inside this program");
         using var folder = Folder();
         await ReadAsync(Local, Path.GetFileName(options.PageModelFolder), folder);
+        await TurnedAsync();
     }
 
     public async Task Remote()
@@ -166,6 +168,24 @@ internal sealed class PictureScenarios(Options options)
         static (string, int?, string, int, int) Facts(Passage p) => (p.Text, p.Page, string.Join(" > ", p.Headings), p.Start, p.End);
     }
 
+    /// <summary>Paper that lay on its side or its head in the scanner, in a file that does not say so.</summary>
+    private async Task TurnedAsync()
+    {
+        const string upright = "/MediaBox [0 0 594.95996 841.91998]";
+        var scan = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(Path.Combine(SampleFolder.Source, "pictures", Scan)));
+        await using var docent = await DocentClient.OpenAsync(await options.Place.ReadingAsync(Local));
+        foreach (var degrees in new[] { 90, 180, 270 })
+        {
+            Say($"Read the scan turned by {degrees} degrees:");
+            var manuals = await Fresh(docent, "turned");
+            var turned = scan.Replace(upright, $"/Rotate {degrees} /MediaBox [0 0 595 842]".PadRight(upright.Length), StringComparison.Ordinal);
+            Show(await manuals.Documents.PutAsync("turned.pdf", Encoding.Latin1.GetBytes(turned)));
+            var best = (await manuals.Documents.SearchAsync("V-13 밸브는 며칠마다 점검하나요?", top: 1)).Passages.FirstOrDefault();
+            Show(best?.ToString() ?? "nothing");
+            Check("the answer is found on its page", best is { Page: 2 } && best.Text.Contains("45일", StringComparison.Ordinal));
+        }
+    }
+
     private static async Task AskAsync(DocentCollection manuals, string model)
     {
         foreach (var (question, name, page, words) in Questions)
@@ -240,7 +260,7 @@ internal sealed class PictureScenarios(Options options)
     /// <summary>Writes to two places.</summary>
     private sealed class Both(TextWriter first, TextWriter second) : TextWriter
     {
-        public override System.Text.Encoding Encoding => first.Encoding;
+        public override Encoding Encoding => first.Encoding;
 
         public override void Write(char value)
         {

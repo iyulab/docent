@@ -5,6 +5,7 @@ using Docent.Pages;
 using LMSupply;
 using LMSupply.Lifecycle;
 using LMSupply.Ocr;
+using SkiaSharp;
 
 namespace Docent.PageReading.Local;
 
@@ -35,7 +36,7 @@ internal sealed class LocalPageReaderLoader : ILocalPageReaderLoader
             // Lines the model is unsure of are left out here and not by the library, which would not say so.
             var model = await LocalOcr.LoadAsync(files[0], files[1], new OcrOptions { DisableAutoDownload = true, RecognitionThreshold = 0 }, null, ct).ConfigureAwait(false);
             var name = new DirectoryInfo(folder).Name;
-            return new LocalPageReader(model, name, $"local {name} {string.Join('-', prints)}/1", timeout);
+            return new LocalPageReader(model, name, $"local {name} {string.Join('-', prints)}/2", timeout);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -50,6 +51,9 @@ internal sealed class LocalPageReader(IOcr model, string name, string version, T
 {
     /// <summary>Below this a line is more often wrong than right.</summary>
     private const float Sure = 0.5f;
+
+    /// <summary>On a page that stands upright the model is surer of its letters than this, on any other it is not.</summary>
+    private const double Upright = 0.8;
 
     private readonly SemaphoreSlim _turn = new(1);
 
@@ -67,7 +71,7 @@ internal sealed class LocalPageReader(IOcr model, string name, string version, T
         late.CancelAfter(timeout);
         try
         {
-            var seen = await Task.Run(() => model.RecognizeAsync(png, late.Token), late.Token).ConfigureAwait(false);
+            var seen = await UprightAsync(png, late.Token, ct).ConfigureAwait(false);
             var clear = seen.Regions.Where(r => r.Confidence >= Sure && !string.IsNullOrWhiteSpace(r.Text)).ToArray();
             var unclear = seen.Regions.Count(r => r.Confidence < Sure && !string.IsNullOrWhiteSpace(r.Text));
             return new PageAnswer(new OcrResult(clear, seen.ProcessingTimeMs).GetTextWithLayout().ReplaceLineEndings("\n").Trim(), unclear);
@@ -87,4 +91,63 @@ internal sealed class LocalPageReader(IOcr model, string name, string version, T
     }
 
     public ValueTask DisposeAsync() => model.DisposeAsync();
+
+    /// <summary>
+    /// Reads the page, and when that looks like a page that lies on its side or its head, reads it turned as well. A scanner
+    /// keeps the paper as it was laid, and the model sees nothing on a page that lies, or takes the letters for others.
+    /// </summary>
+    private async Task<OcrResult> UprightAsync(byte[] png, CancellationToken late, CancellationToken ct)
+    {
+        var seen = await Task.Run(() => model.RecognizeAsync(png, late), late).ConfigureAwait(false);
+        var (sureness, weight) = Judge(seen);
+        if (sureness >= Upright) return seen;
+        try
+        {
+            foreach (var degrees in new[] { 90, 270, 180 })
+            {
+                var turned = await Task.Run(() => model.RecognizeAsync(Turn(png, degrees), late), late).ConfigureAwait(false);
+                var (surer, more) = Judge(turned);
+                if (surer >= Upright && more > 2 * weight) return turned;
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // What the first look gave is better than nothing.
+        }
+
+        return seen;
+    }
+
+    /// <summary>How sure the model is of a letter on average, and how much it read, a letter it is not sure of counting less.</summary>
+    private static (double Sureness, double Weight) Judge(OcrResult seen)
+    {
+        var (letters, sure, weight) = (0, 0.0, 0.0);
+        foreach (var region in seen.Regions)
+        {
+            var length = region.Text.Trim().Length;
+            letters += length;
+            sure += length * region.Confidence;
+            weight += length * region.Confidence * region.Confidence;
+        }
+
+        return (letters == 0 ? 0 : sure / letters, weight);
+    }
+
+    private static byte[] Turn(byte[] png, int degrees)
+    {
+        using var page = SKBitmap.Decode(png);
+        var lies = degrees != 180;
+        using var turned = new SKBitmap(lies ? page.Height : page.Width, lies ? page.Width : page.Height);
+        using (var canvas = new SKCanvas(turned))
+        {
+            canvas.Translate(turned.Width / 2f, turned.Height / 2f);
+            canvas.RotateDegrees(degrees);
+            canvas.Translate(-page.Width / 2f, -page.Height / 2f);
+            canvas.DrawBitmap(page, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+        }
+
+        using var image = SKImage.FromBitmap(turned);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
 }
