@@ -70,5 +70,9 @@ jobs:
       - name: Build the sample
         run: dotnet build samples/Docent.Quickstart --configuration Release
 
+      # Pages that are pictures are read by a model.
+      - name: Download the models
+        run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- prepare-model
+
       - name: Use the server
         run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- server-all --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"
