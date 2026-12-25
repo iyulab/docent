@@ -78,31 +78,22 @@ internal static partial class SheetReader
         }
     }
 
-    /// <summary>The rows with each cell in its column. The file leaves out what a merged cell covers, and rows without content.</summary>
+    /// <summary>The rows that hold something, with each cell in its column.</summary>
     private static List<Row> Lay(IEnumerable<JsonElement> rows)
     {
         var laid = new List<Row>();
-        var covered = new Dictionary<int, int>(); // for each column, the last row a cell above reaches into
-        var before = 0;
         foreach (var row in rows)
         {
             var number = (int)row.Number("sheet_row");
-            if (number <= before) number = before + 1;
-            before = number;
             var cells = new List<Cell>();
             var uncalculated = 0;
-            var column = 1;
             foreach (var cell in row.Each("cells"))
             {
-                while (covered.GetValueOrDefault(column) >= number) column++;
-                var (last, bottom) = (column + Math.Max((int)cell.Number("col_span"), 1) - 1, number + Math.Max((int)cell.Number("row_span"), 1) - 1);
+                var column = (int)cell.Number("sheet_column");
                 var text = string.Join(' ', cell.Each("content").Select(Words).Where(w => w.Length > 0));
                 var comment = cell.Word("comment")?.Trim();
                 if (cell.Is("uncalculated")) uncalculated++;
-                if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, last, bottom));
-                if (bottom > number)
-                    for (var c = column; c <= last && c - column < 1_000; c++) covered[c] = bottom;
-                column = last + 1;
+                if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, column + Math.Max((int)cell.Number("col_span"), 1) - 1, Math.Max((int)cell.Number("sheet_last_row"), number)));
             }
 
             // What a filter hides for now is in the list all the same.

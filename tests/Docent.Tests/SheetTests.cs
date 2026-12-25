@@ -144,6 +144,21 @@ public sealed class SheetReaderTests
         Assert.Equal(("A3:E5", "A1:E2", "구분 | 상반기 계획 | 상반기 실적 | 하반기 계획 | 하반기 실적"), (last.Cells, last.HeaderCells, last.ColumnHeaders));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("1주차")]
+    public void A_merged_cell_over_empty_rows_moves_nothing_below_it(string words)
+    {
+        var workbook = Edit(Workbook.Write(("점검표", [["주", "기기", "횟수", "담당"], [words, "펌프 1", "3", "정비 1팀"], [], [], ["", "펌프 2", "7", "정비 2팀"], ["2주차", "펌프 3", "5", "정비 3팀"]])),
+            sheet => sheet.Replace("</sheetData>", "</sheetData><mergeCells count=\"1\"><mergeCell ref=\"A2:A5\"/></mergeCells>", StringComparison.Ordinal));
+        var read = FileReaders.For("a.xlsx").Read(workbook);
+
+        var passage = Assert.Single(new Splitter(25, null).Split(read), p => read.Text[p.Start..p.End].Contains("펌프 2", StringComparison.Ordinal));
+
+        Assert.Equal("B5:D5", passage.Origin!.Cells);
+        Assert.Equal("기기 | 횟수 | 담당", passage.Origin.ColumnHeaders);
+    }
+
     [Fact]
     public void What_a_sheet_hides_or_nobody_calculated_is_said()
     {
