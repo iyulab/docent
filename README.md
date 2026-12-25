@@ -327,7 +327,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 - **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
 - **The log has names of documents and numbers**, and never a text, a question or a key.
 - **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
-- `/licenses` in the image lists the license of everything in it.
+- `/licenses` in the image lists the license of everything in it, and of the models that `Dockerfile.model` brings.
 
 ### Where there is no internet
 

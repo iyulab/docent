@@ -9,7 +9,7 @@ COPY src src
 RUN dotnet publish src/Docent.Server -c Release -r linux-x64 --self-contained false -p:UseAppHost=false -p:DebugType=none -p:PublishDocumentationFiles=false -p:PublishReferencesDocumentationFiles=false -o /out/app
 COPY docker docker
 COPY LICENSE /out/licenses/LICENSE
-RUN dotnet run docker/licenses.cs /out/app/Docent.Server.deps.json /out/licenses && cp -r docker/licenses /out/licenses/named && mkdir -p /out/data /out/models /out/folders
+RUN dotnet run docker/licenses.cs /out/app/Docent.Server.deps.json /out/licenses && cp -r docker/licenses /out/licenses/named && cp docker/models.md /out/licenses/MODELS.md && mkdir -p /out/data /out/models /out/folders
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS runtime
 COPY --from=build /out/app /app

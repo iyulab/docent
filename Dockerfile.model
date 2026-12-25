@@ -1,4 +1,4 @@
-# The models for a server that has no internet: an image with nothing in it but their files.
+# The models for a server that has no internet: an image with nothing in it but their files and licenses.
 # docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .     needs the image «docent» first
 ARG DOCENT=docent
 FROM ${DOCENT} AS download
@@ -7,4 +7,5 @@ RUN ["dotnet", "/app/Docent.Server.dll", "prepare-model", "intfloat/multilingual
 RUN ["dotnet", "/app/Docent.Server.dll", "prepare-page-model", "ko", "/models/ocr-ko"]
 
 FROM scratch
+COPY docker/models.md docker/licenses/MIT.txt docker/licenses/Apache-2.0.txt /licenses/
 COPY --from=download /models /models
