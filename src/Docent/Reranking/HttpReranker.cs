@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Docent.Core;
@@ -27,8 +26,7 @@ internal sealed class HttpReranker : IReranker
     public HttpReranker(string endpoint, string? key, string model, int depth, TimeSpan timeout)
     {
         (_address, Model, Depth) = (endpoint.TrimEnd('/') + "/rerank", model, depth);
-        _http = new HttpClient { Timeout = timeout };
-        if (key is not null) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        _http = ModelServer.Connect(key, timeout);
     }
 
     public string Model { get; }
@@ -42,7 +40,7 @@ internal sealed class HttpReranker : IReranker
         try
         {
             using var answer = await _http.PostAsJsonAsync(_address, new { model = Model, query, documents = texts.Select(Beginning), top_n = texts.Count, return_documents = false }, ct).ConfigureAwait(false);
-            if (!answer.IsSuccessStatusCode) return new RerankScores(null, $"the server answered HTTP {(int)answer.StatusCode}");
+            if (!answer.IsSuccessStatusCode) return new RerankScores(null, ModelServer.IsSentOn((int)answer.StatusCode) ? $"the server {ModelServer.SentOn}" : $"the server answered HTTP {(int)answer.StatusCode}");
             await using var body = await answer.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             return Read(await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false), texts.Count) is { } scores
                 ? new RerankScores(scores, null)

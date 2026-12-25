@@ -10,6 +10,7 @@ namespace Docent.Embeddings;
 internal sealed class OpenAiCompatibleEmbedder : IEmbedder
 {
     public const string Name = "openai-compatible";
+    private readonly HttpClient _http;
     private readonly OpenAICompatibleEmbeddingService _service;
     private readonly string _queryPrefix, _passagePrefix;
 
@@ -18,7 +19,9 @@ internal sealed class OpenAiCompatibleEmbedder : IEmbedder
         // What stands in front of a passage decides its vector. What stands in front of a query is not stored anywhere, so it may change.
         Space = new EmbeddingSpace(Name, model, dimensions, passagePrefix is null ? "1" : $"1 with passage prefix {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(passagePrefix)))[..12]}");
         (_queryPrefix, _passagePrefix) = (queryPrefix ?? "", passagePrefix ?? "");
-        _service = new OpenAICompatibleEmbeddingService(endpoint, key!, model, dimensions, NullLogger<OpenAICompatibleEmbeddingService>.Instance);
+        _http = ModelServer.Connect(key);
+        _http.BaseAddress = new Uri(endpoint.TrimEnd('/') + "/");
+        _service = new OpenAICompatibleEmbeddingService(_http, model, dimensions, NullLogger<OpenAICompatibleEmbeddingService>.Instance);
     }
 
     public EmbeddingSpace Space { get; }
@@ -32,6 +35,7 @@ internal sealed class OpenAiCompatibleEmbedder : IEmbedder
     public ValueTask DisposeAsync()
     {
         _service.Dispose();
+        _http.Dispose();
         return ValueTask.CompletedTask;
     }
 
@@ -52,7 +56,7 @@ internal sealed class OpenAiCompatibleEmbedder : IEmbedder
             var code = (int?)(e as HttpRequestException ?? e.GetBaseException() as HttpRequestException)?.StatusCode;
             if (code is 400 or 413 or 422)
                 throw DocentException.NotAvailable(IndexLoader.EmbeddingRefused, $"The embedding server refused the text (HTTP {code}) for the model '{Space.Model}'.", subject: "Embedding Endpoint");
-            var status = code is not null ? $"answered HTTP {code}" : e is OperationCanceledException ? "did not answer in time" : "did not answer";
+            var status = code is { } sent && ModelServer.IsSentOn(sent) ? $"{ModelServer.SentOn}. It was asked" : code is not null ? $"answered HTTP {code}" : e is OperationCanceledException ? "did not answer in time" : "did not answer";
             throw DocentException.NotAvailable("embedding_unavailable", $"The embedding server {status} for the model '{Space.Model}'. docent does not switch to another model by itself.", subject: "Embedding Endpoint");
         }
 

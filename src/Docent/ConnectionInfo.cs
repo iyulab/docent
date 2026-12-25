@@ -42,7 +42,7 @@ internal sealed class ConnectionInfo
 
     public string? EmbeddingEndpointValue => Get(EmbeddingEndpoint);
 
-    public string? EmbeddingKeyValue => Get(EmbeddingKey);
+    public string? EmbeddingKeyValue => Secret(EmbeddingKey);
 
     /// <summary>What the model expects in front of a query, or null.</summary>
     public string? QueryPrefixValue => Get(QueryPrefix);
@@ -64,7 +64,7 @@ internal sealed class ConnectionInfo
 
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw InvalidItem(RerankEndpoint, "must be an http or https address");
         var model = Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank Endpoint' needs the model's name as the server knows it");
-        return new HttpReranker(endpoint, Get(RerankKey), model, RerankDepthValue ?? HttpReranker.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpReranker.StandardTimeout);
+        return new HttpReranker(endpoint, Secret(RerankKey), model, RerankDepthValue ?? HttpReranker.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpReranker.StandardTimeout);
     }
 
     /// <summary>What reads the pages that are pictures; null when the connection string says nothing about it.</summary>
@@ -88,8 +88,12 @@ internal sealed class ConnectionInfo
 
         var endpoint = Get(ReadingEndpoint) ?? throw MissingItem(ReadingEndpoint, "'Page Reading=openai' needs the server's base address, for example http://localhost:8080/v1");
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw InvalidItem(ReadingEndpoint, "must be an http or https address");
-        return new PageReadingItems(endpoint, Get(ReadingKey), Get(ReadingModel) ?? throw MissingItem(ReadingModel, "'Page Reading=openai' needs the name of a model that takes pictures, as the server knows it"), limit, wait);
+        return new PageReadingItems(endpoint, Secret(ReadingKey), Get(ReadingModel) ?? throw MissingItem(ReadingModel, "'Page Reading=openai' needs the name of a model that takes pictures, as the server knows it"), limit, wait);
     }
+
+    /// <summary>A key travels in a header, which holds nothing but the plain characters.</summary>
+    private string? Secret(string item) =>
+        Get(item) is not { } key ? null : key.All(c => c is > ' ' and <= '~') ? key : throw InvalidItem(item, "holds a space, a line break or a letter beyond ASCII, which no key has");
 
     private int? ReadingLimitValue { get; init; }
 

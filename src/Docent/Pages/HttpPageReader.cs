@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -40,8 +39,7 @@ internal sealed partial class HttpPageReader : IPageReader
     public HttpPageReader(string endpoint, string? key, string model, TimeSpan timeout)
     {
         (_address, Model, _seconds) = (endpoint.TrimEnd('/'), model, timeout.TotalSeconds);
-        _http = new HttpClient { Timeout = timeout };
-        if (key is not null) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        _http = ModelServer.Connect(key, timeout);
     }
 
     public string Model { get; }
@@ -63,6 +61,8 @@ internal sealed partial class HttpPageReader : IPageReader
             using var answer = await _http.GetAsync(_address + "/models", HttpCompletionOption.ResponseHeadersRead, soon.Token).ConfigureAwait(false);
             if (answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw ConnectionItems.Bad("page_reading_key_refused", "Page Reading Key", $"was refused by the server that 'Page Reading Endpoint' names (HTTP {(int)answer.StatusCode})");
+            if (ModelServer.IsSentOn((int)answer.StatusCode))
+                throw ConnectionItems.Bad("page_reading_endpoint_wrong", "Page Reading Endpoint", $"names a server that {ModelServer.SentOn}");
             if (answer.StatusCode is HttpStatusCode.NotFound)
                 throw ConnectionItems.Bad("page_reading_endpoint_wrong", "Page Reading Endpoint", "names a server that does not speak the OpenAI protocol at this address: it has no 'models' there. The address usually ends with /v1");
         }
@@ -98,7 +98,7 @@ internal sealed partial class HttpPageReader : IPageReader
             using var answer = await _http.PostAsJsonAsync(_address + "/chat/completions", new { model = Model, temperature = 0, max_tokens = LongestAnswer, messages = new[] { new { role = "user", content } } }, ct).ConfigureAwait(false);
             Interlocked.Exchange(ref _silent, 0);
             if (!answer.IsSuccessStatusCode)
-                return (PageAnswer.Failed($"the model's server answered HTTP {(int)answer.StatusCode}"), answer.StatusCode == HttpStatusCode.TooManyRequests || (int)answer.StatusCode >= 500);
+                return (PageAnswer.Failed(ModelServer.IsSentOn((int)answer.StatusCode) ? $"the server that 'Page Reading Endpoint' names {ModelServer.SentOn}" : $"the model's server answered HTTP {(int)answer.StatusCode}"), answer.StatusCode == HttpStatusCode.TooManyRequests || (int)answer.StatusCode >= 500);
             await using var body = await answer.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var json = await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false);
             return (Read(json.RootElement), false);
