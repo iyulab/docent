@@ -13,4 +13,10 @@ internal sealed class FileReading : IFileReading
     }
 
     public Extraction Read(string name, byte[] content) => FileReaders.For(name).Read(content);
+
+    public IPagePictures Draw(string name, byte[] content) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".pdf" => new PdfPictures(content),
+        _ => new NoPictures(),
+    };
 }

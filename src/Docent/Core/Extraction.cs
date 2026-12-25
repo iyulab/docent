@@ -9,6 +9,12 @@ namespace Docent.Core;
 /// <param name="Detail">The reason in words.</param>
 internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, string? Reason = null, string? Detail = null)
 {
+    /// <summary>What there is to say about the pages; null in formats that have none.</summary>
+    public PageNeeds? Needs { get; init; }
+
+    /// <summary>How far the pages were read; null in formats that have none.</summary>
+    public PageFacts? Pages { get; init; }
+
     public static Extraction Unreadable(string reason, string detail) => new("", [], reason, detail);
 }
 
@@ -17,13 +23,41 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
 /// <param name="End">After its last character.</param>
 /// <param name="Heading">Its level from 1 when it is a heading, otherwise 0.</param>
 /// <param name="Page">The page it is on, from 1, in formats that have pages.</param>
-internal readonly record struct Block(int Start, int End, int Heading, int? Page);
+/// <param name="ReadBy">The model that read it from a picture; null when the words are the file's own.</param>
+internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null);
+
+/// <summary>What a reader could not see on the pages of a file.</summary>
+/// <param name="Count">How many pages there are.</param>
+/// <param name="Missing">Pages that show something and gave no words, or not all.</param>
+/// <param name="Pictured">Pages that are mostly a picture, besides the words they gave.</param>
+/// <param name="Sparse">Pages with hardly any words that show something else as well. Nothing says that words are missing.</param>
+/// <param name="Broken">Those of the missing whose parts or fonts are broken, so that their picture may lack the same.</param>
+/// <param name="Others">What else was left out, in words.</param>
+internal sealed record PageNeeds(int Count, IReadOnlyList<int> Missing, IReadOnlyList<int> Pictured, IReadOnlyList<int> Sparse, IReadOnlyList<int> Broken, IReadOnlyList<string> Others)
+{
+    /// <summary>The pages worth a look at their picture, in order.</summary>
+    public IReadOnlyList<int> Wanted() => [.. Missing.Concat(Pictured).Concat(Sparse).Order()];
+
+    /// <summary>How far the pages were read while nobody looked at the pictures.</summary>
+    public PageFacts Unseen() => new(Count, Missing.Count + Pictured.Count + Sparse.Count, 0, null, null, 0, null, [.. Missing.Concat(Pictured).Order()], 0);
+}
 
 /// <summary>Puts an extraction together, one block per line.</summary>
 internal sealed class ExtractionBuilder
 {
     private readonly StringBuilder _text = new();
     private readonly List<Block> _blocks = [];
+
+    public ExtractionBuilder()
+    {
+    }
+
+    /// <summary>Goes on after what was extracted before.</summary>
+    public ExtractionBuilder(Extraction before)
+    {
+        _text.Append(before.Text);
+        _blocks.AddRange(before.Blocks);
+    }
 
     /// <summary>How many blocks there are so far.</summary>
     public int Count => _blocks.Count;
@@ -32,14 +66,14 @@ internal sealed class ExtractionBuilder
     public string Text => _text.ToString();
 
     /// <summary>Adds a block unless it is blank.</summary>
-    public void Add(string text, int heading = 0, int? page = null)
+    public void Add(string text, int heading = 0, int? page = null, string? readBy = null)
     {
         text = Storable(text).Trim();
         if (text.Length == 0) return;
         if (_text.Length > 0) _text.Append('\n');
         var start = _text.Length;
         _text.Append(text);
-        _blocks.Add(new Block(start, _text.Length, heading, page));
+        _blocks.Add(new Block(start, _text.Length, heading, page, readBy));
     }
 
     /// <summary>Adds the rows of a table, each cell in its column.</summary>
@@ -64,7 +98,7 @@ internal sealed class ExtractionBuilder
 
     /// <summary>The extraction; without any text it counts as one that holds none.</summary>
     public Extraction Build(string? reason = null, string? detail = null) => _blocks.Count == 0
-        ? Extraction.Unreadable(reason is null or DocumentReason.Partial ? DocumentReason.NoText : reason, (reason is null or DocumentReason.Partial ? null : detail) ?? "it holds no text; docent does not read text out of pictures")
+        ? Extraction.Unreadable(reason is null or DocumentReason.Partial ? DocumentReason.NoText : reason, (reason is null or DocumentReason.Partial ? null : detail) ?? "it holds no text; words in its pictures are not read")
         : new Extraction(_text.ToString(), _blocks, reason, detail);
 
     /// <summary>Replaces what no store can keep: NUL and halves of surrogate pairs.</summary>

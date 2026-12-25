@@ -1,5 +1,6 @@
 using Docent;
 using Docent.Embedding.Local;
+using Docent.PageReading.Local;
 using Docent.Server;
 
 try
@@ -14,7 +15,13 @@ try
             await LocalModel.PrepareAsync(repository, folder);
             return 0;
         case [ReadingApart.Command, var name]:
-            await ReadingApart.RunAsync(name);
+            await ReadingApart.AnswerAsync(name);
+            return 0;
+        case [ReadingApart.DrawCommand, var name, var page]:
+            await ReadingApart.AnswerAsync(name, int.Parse(page, System.Globalization.CultureInfo.InvariantCulture));
+            return 0;
+        case ["prepare-page-model", var language, var folder]:
+            await LocalPageModel.PrepareAsync(language, folder);
             return 0;
         case ["health"]:
             return await HealthCheck.RunAsync();

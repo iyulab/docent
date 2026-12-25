@@ -105,6 +105,33 @@ internal sealed class SharedReranker(IReranker inner, Turns turns) : IReranker
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }
 
+/// <summary>What reads pages behind turns of its own, by namespace: the long scan of one does not hold up the single page of another.</summary>
+internal sealed class SharedPageReader(IPageReader inner) : IPageReader
+{
+    private readonly Turns _turns = new(inner.Parallel);
+
+    /// <summary>Hears when pages begin to fail and, with null, when one is read again.</summary>
+    public Action<string?>? Changed { get; set; }
+
+    private string? _trouble;
+
+    public string Model => inner.Model;
+
+    public string Version => inner.Version;
+
+    public int Parallel => inner.Parallel;
+
+    public async Task<PageAnswer> ReadAsync(byte[] png, CancellationToken ct)
+    {
+        var answer = await _turns.TakeAsync(false, () => inner.ReadAsync(png, ct), ct).ConfigureAwait(false);
+        var before = Interlocked.Exchange(ref _trouble, answer.Problem);
+        if (before is null != answer.Problem is null) Changed?.Invoke(answer.Problem);
+        return answer;
+    }
+
+    public ValueTask DisposeAsync() => inner.DisposeAsync();
+}
+
 /// <summary>The instance's model behind the shared turns. It remembers how the last call went.</summary>
 internal sealed class SharedEmbedder(IEmbedder inner, Turns turns) : IEmbedder
 {

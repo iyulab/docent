@@ -84,6 +84,9 @@ public sealed record FolderSyncResult(
 {
     private const int Listed = 20;
 
+    /// <summary>How many pages a model was asked to read from their pictures. What it has read before is not asked again.</summary>
+    public int PagesReadFromPictures { get; init; }
+
     /// <summary>New documents, readable or not.</summary>
     public int Added => Count(DocumentOutcome.Added);
 
@@ -107,7 +110,7 @@ public sealed record FolderSyncResult(
     {
         var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"""
             synced {Folder}
-              added {Added} · changed {Changed} · renamed {Renamed} · removed {Removed} · unchanged {Unchanged} — {FilesRead} {(FilesRead == 1 ? "file" : "files")} read, {PassagesEmbedded} {(PassagesEmbedded == 1 ? "passage" : "passages")} embedded
+              added {Added} · changed {Changed} · renamed {Renamed} · removed {Removed} · unchanged {Unchanged} — {FilesRead} {(FilesRead == 1 ? "file" : "files")} read, {PassagesEmbedded} {(PassagesEmbedded == 1 ? "passage" : "passages")} embedded{(PagesReadFromPictures == 0 ? "" : $", {PagesReadFromPictures} {(PagesReadFromPictures == 1 ? "page" : "pages")} read from pictures")}
               {Counts.Searchable} of {Counts.Documents} {(Counts.Documents == 1 ? "document" : "documents")} searchable, in {Counts.Passages} {(Counts.Passages == 1 ? "passage" : "passages")}
             """));
         if (Counts.Lagging > 0) text.Append(CultureInfo.InvariantCulture, $"\n  stored, not searchable yet {Counts.Lagging}{(Problem is null ? "" : $" — {Problem}")}");

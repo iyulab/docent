@@ -65,8 +65,8 @@ internal sealed class FolderApi(LocalInstance instance, Gate gate, FoldersInStep
             var modified = long.TryParse(context.Request.Query["modified"], out var ticks) && ticks > 0 ? ticks : 0;
             var normalized = attributes is null ? null : Rules.DocumentAttributes(row, name, attributes);
             var reading = await target.ReadAsync(name, "", Facts(target, name, content, modified), content, needsText: false, context.RequestAborted);
-            var (written, passages) = await target.StoreAsync(reading, normalized, context.RequestAborted);
-            await context.AnswerAsync(new FolderAnswer(Written: written, Passages: passages));
+            var (written, passages, pictures) = await target.StoreAsync(reading, normalized, context.RequestAborted);
+            await context.AnswerAsync(new FolderAnswer(Written: written, Passages: passages, PicturesRead: pictures));
         });
 
         void On(string call, KeyAccess needed, Func<IFolderTarget, CollectionRow, FolderCall, CancellationToken, Task<FolderAnswer>> answer) =>

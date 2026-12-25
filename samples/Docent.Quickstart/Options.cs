@@ -29,6 +29,11 @@ internal sealed class Options
           files-long        hundreds of pages, cut to what the model takes
           files-engine-fault  the embedding server is down: files are kept, and not read again later
 
+          pictures          scanned pages, read by a model inside the program; what comes from a picture says so
+          pictures-later    the model comes later: only what was not read is read; then another model
+          pictures-fail     pages the model refuses, misses or garbles are named, and only they are tried again
+          pictures-remote   the same with a vision model behind an OpenAI-compatible address
+
           server-all        every server scenario below; they need Docker, and build the image from this repository
           server-same       the scenarios above, once inside the program and once with a server: the same output
           server-upload     files over HTTP with curl: accepted at once, followed until they are found
@@ -44,7 +49,7 @@ internal sealed class Options
 
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals
-          prepare-model     download the local model (once); without it the sample uses vectors that know no meaning
+          prepare-model     download the local models (once); without them the sample uses vectors that know no meaning, and reads no pictures
           embedding-server  the mock embedding server by itself: [--port 8089] [--refuse "<part of a text>"]
 
         Without --connection the sample keeps a SQLite instance beside its binaries. For PostgreSQL (with pgvector):
@@ -129,12 +134,29 @@ internal sealed class Options
     /// <summary>The same instance with another embedding.</summary>
     public string With(string embedding) => Edit(_ => { }) + ";" + embedding;
 
+    /// <summary>The embedding of the connection string, for another instance.</summary>
+    public string Embedding
+    {
+        get
+        {
+            var (all, own) = (new DbConnectionStringBuilder { ConnectionString = Connection }, new DbConnectionStringBuilder());
+            foreach (var item in EmbeddingItems)
+                if (all.TryGetValue(item, out var value)) own[item] = value;
+            return own.ConnectionString;
+        }
+    }
+
+    /// <summary>Where the model is that reads pages.</summary>
+    public string PageModelFolder => Path.Combine(Path.GetDirectoryName(ModelFolder)!, "ocr-ko");
+
     /// <summary>The folder of a SQLite instance; null for PostgreSQL.</summary>
     public static string? FolderOf(string connection)
     {
         var builder = new DbConnectionStringBuilder { ConnectionString = connection };
         return builder.TryGetValue("Data Source", out var folder) ? (string)folder : null;
     }
+
+    private static readonly string[] EmbeddingItems = ["Embedding", "Model", "Embedding Endpoint", "Embedding Key", "Dimensions"];
 
     private static void Move(DbConnectionStringBuilder builder, string suffix)
     {
@@ -145,7 +167,7 @@ internal sealed class Options
     private string Edit(Action<DbConnectionStringBuilder> edit)
     {
         var builder = new DbConnectionStringBuilder { ConnectionString = Connection };
-        foreach (var item in new[] { "Embedding", "Model", "Embedding Endpoint", "Embedding Key", "Dimensions" }) builder.Remove(item);
+        foreach (var item in EmbeddingItems) builder.Remove(item);
         edit(builder);
         return builder.ConnectionString;
     }

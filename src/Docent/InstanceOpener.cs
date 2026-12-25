@@ -1,6 +1,7 @@
 using Docent.Core;
 using Docent.Embeddings;
 using Docent.Engine;
+using Docent.Pages;
 using Docent.Reranking;
 using Docent.Storage;
 
@@ -19,15 +20,20 @@ internal static class InstanceOpener
     /// <param name="embedderFor">Gives the embedder, from the space the instance recorded (null when it is new) and the instance's location.</param>
     /// <param name="ct">Cancels the opening.</param>
     /// <param name="share">Stands in front of the reranker, where many share it.</param>
-    internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct, Func<IReranker, IReranker>? share = null)
+    /// <param name="sharePages">Stands in front of what reads pages, where many share it.</param>
+    internal static async Task<RecordCore> OpenAsync(ConnectionInfo connection, Func<EmbeddingSpace?, string, Task<IEmbedder>> embedderFor, CancellationToken ct, Func<IReranker, IReranker>? share = null, Func<IPageReader, IPageReader>? sharePages = null)
     {
+        // Asked first: what is wrong with these items is said before any model is loaded.
+        var items = connection.PageReading();
         var reranker = await RerankerAsync(connection, share, ct).ConfigureAwait(false);
+        PictureReading? pages = null;
         var dialect = DialectFor(connection);
         var store = new SqlRecordStore(dialect);
         IEmbedder? embedder = null;
         ISearchIndex? index = null;
         try
         {
+            if (await PageReaderFactory.CreateAsync(connection, ct).ConfigureAwait(false) is { } reader) pages = new PictureReading(sharePages is null ? reader : sharePages(reader), store.Documents.Pages, items!.Limit);
             var facts = await store.ReadFactsAsync(ct).ConfigureAwait(false);
 
             // Before anything is created, so that a wrong connection string leaves nothing behind.
@@ -46,7 +52,7 @@ internal static class InstanceOpener
                         await index.ProvisionAsync(ct).ConfigureAwait(false);
                         facts = facts with { State = InstanceFacts.Ready };
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
-                        return new RecordCore(store, index, embedder, facts, reranker);
+                        return new RecordCore(store, index, embedder, facts, reranker, pages: pages);
                     }
                 }
             }
@@ -67,7 +73,7 @@ internal static class InstanceOpener
             // a local model is called after its folder, and a folder can be renamed.
             index = new FluxIndexSearch(dialect, facts.Space);
             await index.OpenAsync(ct).ConfigureAwait(false);
-            return new RecordCore(store, index, embedder, facts, reranker);
+            return new RecordCore(store, index, embedder, facts, reranker, pages: pages);
         }
         catch
         {
@@ -75,6 +81,7 @@ internal static class InstanceOpener
             if (embedder is not null) await embedder.DisposeAsync().ConfigureAwait(false);
             await store.DisposeAsync().ConfigureAwait(false);
             if (reranker is not null) await reranker.DisposeAsync().ConfigureAwait(false);
+            if (pages is not null) await pages.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }

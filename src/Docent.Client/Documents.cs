@@ -33,8 +33,39 @@ public static class DocumentReason
     /// <summary>The operating system did not let docent look into the folder, so what is there is not known. What lay in it has this reason too.</summary>
     public const string UnreadableFolder = "unreadable_folder";
 
+    /// <summary>All its words are in pictures, and none of them could be read from there now. The next synchronization tries again.</summary>
+    public const string PicturesNotRead = "pictures_not_read";
+
     /// <summary>Some of its pages could not be read, or it hides text, which is left out. The rest is found.</summary>
     public const string Partial = "partial";
+}
+
+/// <summary>How far the pages of a document were read.</summary>
+/// <param name="Count">How many pages it has.</param>
+/// <param name="FromPictures">How many of them a model was shown as pictures and read, because the file holds few or no words for them.</param>
+/// <param name="ReadBy">The model that read them; null when none did.</param>
+/// <param name="Unread">The pages that could not be read, or not wholly, by number.</param>
+/// <param name="UnclearLines">How many lines the model saw in the pictures and could not make out. They are left out.</param>
+public sealed record DocumentPages(int Count, int FromPictures, string? ReadBy, IReadOnlyList<int> Unread, int UnclearLines)
+{
+    /// <summary>For example <c>3 of 9 pages read from pictures by ocr-ko</c>; empty when none were.</summary>
+    public override string ToString() => FromPictures == 0 ? "" : string.Create(CultureInfo.InvariantCulture,
+        $"{FromPictures} of {Count} {(Count == 1 ? "page" : "pages")} read from pictures by {ReadBy}{(UnclearLines == 0 ? "" : $", {UnclearLines} unclear {(UnclearLines == 1 ? "line" : "lines")} left out")}");
+
+    /// <summary>Pages by their numbers, those that follow each other as one stretch: <c>pages 2, 5-9</c>.</summary>
+    internal static string Name(IReadOnlyList<int> numbers)
+    {
+        var stretches = new List<string>();
+        for (var i = 0; i < numbers.Count;)
+        {
+            var first = numbers[i++];
+            var last = first;
+            while (i < numbers.Count && numbers[i] == last + 1) last = numbers[i++];
+            stretches.Add(first == last ? $"{first}" : $"{first}-{last}");
+        }
+
+        return $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", stretches)}";
+    }
 }
 
 /// <summary>A document as the instance knows it.</summary>
@@ -62,6 +93,9 @@ public sealed record DocumentInfo(
     string Reader,
     DateTimeOffset UpdatedAt)
 {
+    /// <summary>How far its pages were read; null for a file without pages, and for one that an earlier version read.</summary>
+    public DocumentPages? Pages { get; init; }
+
     /// <summary>Whether it has text to search, be it only of some pages.</summary>
     public bool IsReadable => Reason is null or DocumentReason.Partial;
 
@@ -70,7 +104,7 @@ public sealed record DocumentInfo(
     {
         var reason = Reason is null ? "" : $" · {Reason} — {Detail}";
         if (!IsReadable) return Name + reason;
-        return string.Create(CultureInfo.InvariantCulture, $"{Name} · {Passages} {(Passages == 1 ? "passage" : "passages")} · {(Index == IndexState.Current ? "searchable" : "stored, not searchable yet")}{reason}");
+        return string.Create(CultureInfo.InvariantCulture, $"{Name} · {Passages} {(Passages == 1 ? "passage" : "passages")} · {(Index == IndexState.Current ? "searchable" : "stored, not searchable yet")}{(Pages is { FromPictures: > 0 } ? $" · {Pages}" : "")}{reason}");
     }
 }
 
@@ -94,9 +128,9 @@ public sealed record PassageLocation(string DocumentId, long Version, int Number
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{DocumentId}/{Version}/{Number}");
 }
 
-/// <summary>A passage of a document, in the document's own words.</summary>
+/// <summary>A passage of a document, in the document's own words, unless <see cref="ReadBy"/> says that a model read them from a picture.</summary>
 /// <param name="Document">The document it is in.</param>
-/// <param name="Text">The words, exactly as they were taken out of the file.</param>
+/// <param name="Text">The words, exactly as they were taken out of the file or as the model read them.</param>
 /// <param name="Page">The page, from 1, in formats that have pages. A passage never runs over a page break.</param>
 /// <param name="Headings">The headings above it, outermost first.</param>
 /// <param name="Start">Its first character within the document's text.</param>
@@ -105,11 +139,18 @@ public sealed record PassageLocation(string DocumentId, long Version, int Number
 /// <param name="Location">Its location, to read it and its surroundings again.</param>
 public sealed record Passage(DocumentInfo Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, PassageLocation Location)
 {
-    /// <summary>Where it is, for people: <c>page 3, 2. Curing (chars 402–530)</c>.</summary>
+    /// <summary>
+    /// The model that read these words from the picture of the page; null when they are the file's own. A model can misread:
+    /// look at the page before relying on a number.
+    /// </summary>
+    public string? ReadBy { get; init; }
+
+    /// <summary>Where it is, for people: <c>page 3, 2. Curing (chars 402–530)</c> or <c>page 2 · read from a picture by ocr-ko</c>.</summary>
     public string Place
     {
         get
         {
+            if (ReadBy is not null) return string.Create(CultureInfo.InvariantCulture, $"page {Page} · read from a picture by {ReadBy}");
             var parts = new List<string>(2);
             if (Page is { } page) parts.Add(string.Create(CultureInfo.InvariantCulture, $"page {page}"));
             if (Headings.Count > 0) parts.Add(string.Join(" > ", Headings));
@@ -119,7 +160,7 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
     }
 
     /// <summary>The document and the place, then the words.</summary>
-    public override string ToString() => $"{Document.Name}, {Place}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
+    public override string ToString() => $"{Document.Name}, {Place}{(ReadBy is null ? "" : " — check the page before you rely on a number")}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
 }
 
 /// <summary>Passages read again by location.</summary>
@@ -134,7 +175,7 @@ public sealed record PassageWindow(IReadOnlyList<Passage> Passages, int Position
 
 /// <summary>A document with its whole text.</summary>
 /// <param name="Info">What is known about it.</param>
-/// <param name="Text">The text taken out of the file, which passages are slices of.</param>
+/// <param name="Text">The text taken out of the file, which passages are slices of. What was read from pictures comes after it.</param>
 /// <param name="Passages">Its passages, in order.</param>
 public sealed record StoredDocument(DocumentInfo Info, string Text, IReadOnlyList<Passage> Passages);
 
@@ -196,7 +237,7 @@ public sealed record DocumentSearchExplanation(
             text.Append(CultureInfo.InvariantCulture, $"\nnot searchable yet: {LaggingDocuments} {(LaggingDocuments == 1 ? "document" : "documents")}");
         if (NotCoveredCount > 0)
         {
-            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read, or only in part — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name} ({d.Reason})"));
+            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read, or only in part — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name}{(d is { IsReadable: true, Pages.Unread: { Count: > 0 } unread } ? $" {DocumentPages.Name(unread)}" : "")} ({d.Reason})"));
             if (NotCoveredCount > Named) text.Append(CultureInfo.InvariantCulture, $" and {NotCoveredCount - Math.Min(Named, NotCovered.Count)} more");
         }
 

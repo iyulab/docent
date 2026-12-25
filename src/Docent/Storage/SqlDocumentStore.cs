@@ -9,19 +9,30 @@ namespace Docent.Storage;
 /// <summary>The documents' side of the source of truth.</summary>
 internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), IDocumentStore
 {
-    private const string Columns = "d.id, d.name, d.from_folder, d.hash, d.size, d.modified, d.reader, d.state, d.reason, d.detail, d.attributes, d.passages, d.version, d.indexed_version, d.updated_at";
-    private const string PassageColumns = "p.document_id, p.version, p.ordinal, p.start_at, p.end_at, p.page, p.headings, p.tokens, p.text";
+    private const string Columns = "d.id, d.name, d.from_folder, d.hash, d.size, d.modified, d.reader, d.state, d.reason, d.detail, d.attributes, d.passages, d.version, d.indexed_version, d.updated_at, d.pages";
+    private const string PassageColumns = "p.document_id, p.version, p.ordinal, p.start_at, p.end_at, p.page, p.headings, p.tokens, p.text, p.origin";
 
     /// <summary>The one rule of what a search may show: the latest text of a readable document, all of it in the index.</summary>
     private const string Visible = $"d.state = '{DocumentRow.Readable}' AND d.indexed_version = d.version";
 
     private const string NotCovered = "d.reason IS NOT NULL";
 
+    /// <summary>A file whose reading was interrupted is not a document yet. What was read of it waits so long, in milliseconds.</summary>
+    private const long KeepUnused = 24 * 60 * 60 * 1000;
+
     private readonly string _p = dialect.Prefix;
 
     public IIndexedItems Items { get; } = new SqlIndexedItems(dialect, ItemKind.Document, "documents",
         $"SELECT document_id, id, text FROM {dialect.Prefix}passages WHERE document_id IN {dialect.Strings("@ids")} ORDER BY document_id, ordinal",
-        $"DELETE FROM {dialect.Prefix}passages WHERE document_id = @id");
+        $"""
+        DELETE FROM {dialect.Prefix}passages WHERE document_id = @id;
+        DELETE FROM {dialect.Prefix}page_readings WHERE collection_uid = @uid AND {Orphaned(dialect.Prefix)};
+        """);
+
+    public IPageStore Pages { get; } = new SqlPageStore(dialect);
+
+    /// <summary>What was read from the pages of a file that no document comes from.</summary>
+    internal static string Orphaned(string p) => $"hash NOT IN (SELECT hash FROM {p}documents WHERE collection_uid = @uid AND hash IS NOT NULL)";
 
     public static string Schema(string p) => $"""
         CREATE TABLE IF NOT EXISTS {p}documents (
@@ -29,21 +40,28 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             from_folder INTEGER NOT NULL, hash TEXT, size BIGINT NOT NULL, modified BIGINT NOT NULL, reader TEXT NOT NULL,
             state TEXT NOT NULL, reason TEXT, detail TEXT, attributes TEXT NOT NULL, text TEXT NOT NULL, digest TEXT NOT NULL,
             passages BIGINT NOT NULL, version BIGINT NOT NULL, indexed_version BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
-            lease_owner TEXT, lease_until DOUBLE PRECISION, PRIMARY KEY (collection_uid, id), UNIQUE (collection_uid, name_key));
+            lease_owner TEXT, lease_until DOUBLE PRECISION, pages TEXT, PRIMARY KEY (collection_uid, id), UNIQUE (collection_uid, name_key));
         CREATE INDEX IF NOT EXISTS documents_lagging ON {p}documents (collection_uid, id) WHERE indexed_version <> version;
         CREATE TABLE IF NOT EXISTS {p}passages (
             id TEXT PRIMARY KEY, document_id TEXT NOT NULL, version BIGINT NOT NULL, ordinal INTEGER NOT NULL, start_at INTEGER NOT NULL,
-            end_at INTEGER NOT NULL, page INTEGER, headings TEXT NOT NULL, tokens INTEGER, text TEXT NOT NULL);
+            end_at INTEGER NOT NULL, page INTEGER, headings TEXT NOT NULL, tokens INTEGER, text TEXT NOT NULL, origin TEXT);
         CREATE INDEX IF NOT EXISTS passages_document ON {p}passages (document_id, ordinal);
         CREATE TABLE IF NOT EXISTS {p}folders (
             collection_uid TEXT PRIMARY KEY, path TEXT NOT NULL, runs BIGINT NOT NULL, finished_run BIGINT NOT NULL, finished_at BIGINT);
+        CREATE TABLE IF NOT EXISTS {p}page_readings (
+            collection_uid TEXT NOT NULL, hash TEXT NOT NULL, page INTEGER NOT NULL, reader TEXT NOT NULL, text TEXT NOT NULL,
+            unclear INTEGER NOT NULL, problem TEXT, saved_at BIGINT NOT NULL, PRIMARY KEY (collection_uid, hash, page, reader));
         """;
+
+    /// <summary>The columns that instances of earlier formats lack.</summary>
+    public static IReadOnlyList<(string Table, string Column)> Added { get; } = [("documents", "pages"), ("passages", "origin")];
 
     /// <summary>Removes a collection's documents within the transaction that removes the collection.</summary>
     public static string DeleteAll(string p) => $"""
         DELETE FROM {p}passages WHERE document_id IN (SELECT id FROM {p}documents WHERE collection_uid = @uid);
         DELETE FROM {p}documents WHERE collection_uid = @uid;
         DELETE FROM {p}folders WHERE collection_uid = @uid;
+        DELETE FROM {p}page_readings WHERE collection_uid = @uid;
         """;
 
     public Task<WrittenDocument?> WriteAsync(string uid, DocumentDraft draft, CancellationToken ct) => Guard<WrittenDocument?>(async () =>
@@ -56,27 +74,31 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             ("hash", draft.File.Hash), ("size", draft.File.Size), ("modified", draft.File.Modified), ("reader", draft.File.Reader),
             ("state", readable ? DocumentRow.Readable : DocumentRow.Unreadable), ("reason", draft.Extraction.Reason), ("detail", draft.Extraction.Detail),
             ("attributes", draft.Attributes), ("text", draft.Extraction.Text), ("digest", Digest(draft)), ("passages", (long)draft.Passages.Count), ("now", now),
+            ("pages", draft.Extraction.Pages is { } facts ? JsonSerializer.Serialize(facts) : null),
         ];
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (!await AliveAsync(connection, transaction, uid, ct).ConfigureAwait(false)) return null;
 
+        string? before = null;
+        await foreach (var row in QueryAsync(connection, $"SELECT hash FROM {_p}documents WHERE collection_uid = @uid AND name_key = @key", [("uid", uid), ("key", Key(draft.Name))], ct, transaction).ConfigureAwait(false)) before = Text(row, 0);
+
         // Where there is nothing to load, nothing is behind.
         var written = await OneAsync(PutOutcome.Created, $"""
-            INSERT INTO {_p}documents (collection_uid, id, name, name_key, from_folder, hash, size, modified, reader, state, reason, detail, attributes, text, digest, passages, version, indexed_version, created_at, updated_at)
-            VALUES (@uid, @id, @name, @key, @from_folder, @hash, @size, @modified, @reader, @state, @reason, @detail, COALESCE(@attributes, '{"{}"}'), @text, @digest, @passages, 1, {(readable ? 0 : 1)}, @now, @now)
+            INSERT INTO {_p}documents (collection_uid, id, name, name_key, from_folder, hash, size, modified, reader, state, reason, detail, attributes, text, digest, passages, version, indexed_version, created_at, updated_at, pages)
+            VALUES (@uid, @id, @name, @key, @from_folder, @hash, @size, @modified, @reader, @state, @reason, @detail, COALESCE(@attributes, '{"{}"}'), @text, @digest, @passages, 1, {(readable ? 0 : 1)}, @now, @now, @pages)
             ON CONFLICT (collection_uid, name_key) DO NOTHING RETURNING id, version, indexed_version
             """).ConfigureAwait(false)
             ?? await OneAsync(PutOutcome.Replaced, $"""
             UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail,
-                attributes = COALESCE(@attributes, attributes), text = @text, digest = @digest, passages = @passages, version = version + 1, updated_at = @now
+                attributes = COALESCE(@attributes, attributes), text = @text, digest = @digest, passages = @passages, version = version + 1, updated_at = @now, pages = @pages
             WHERE collection_uid = @uid AND name_key = @key AND (digest <> @digest OR attributes <> COALESCE(@attributes, attributes)) RETURNING id, version, indexed_version
             """).ConfigureAwait(false);
         if (written is null)
         {
             // The file may differ while its text does not, and what was withheld shows again.
             written = await OneAsync(PutOutcome.Unchanged, $"""
-                UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail
+                UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail, pages = @pages
                 WHERE collection_uid = @uid AND name_key = @key RETURNING id, version, indexed_version
                 """).ConfigureAwait(false);
         }
@@ -87,15 +109,20 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             {
                 var passage = draft.Passages[i];
                 await ExecuteAsync(connection, $"""
-                    INSERT INTO {_p}passages (id, document_id, version, ordinal, start_at, end_at, page, headings, tokens, text)
-                    VALUES (@part, @id, @version, @ordinal, @start, @end, @page, @headings, @tokens, @text)
+                    INSERT INTO {_p}passages (id, document_id, version, ordinal, start_at, end_at, page, headings, tokens, text, origin)
+                    VALUES (@part, @id, @version, @ordinal, @start, @end, @page, @headings, @tokens, @text, @origin)
                     """,
                     [("part", new PassageLocation(written.Id, written.Version, i + 1).ToString()), ("id", written.Id), ("version", written.Version), ("ordinal", i + 1),
                         ("start", passage.Start), ("end", passage.End), ("page", passage.Page), ("headings", Json(passage.Headings)), ("tokens", passage.Tokens),
-                        ("text", draft.Extraction.Text[passage.Start..passage.End])], ct, transaction).ConfigureAwait(false);
+                        ("text", draft.Extraction.Text[passage.Start..passage.End]), ("origin", Origin(passage.Origin))], ct, transaction).ConfigureAwait(false);
             }
         }
 
+        // What was read from the pages of a file that is gone, or by another model, serves nobody any more.
+        await ExecuteAsync(connection, $"""
+            DELETE FROM {_p}page_readings WHERE collection_uid = @uid
+                AND ((hash = @hash AND reader <> COALESCE(@reader, reader)) OR ({Orphaned(_p)} AND (hash = @before OR saved_at < @old)))
+            """, [("uid", uid), ("hash", draft.File.Hash ?? ""), ("reader", draft.Extraction.Pages?.Reader), ("before", before ?? ""), ("old", now - KeepUnused)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return written ?? throw DocentException.NotAvailable("document_changed", $"The document '{draft.Name}' was deleted while it was being stored. Store it again.", subject: draft.Name);
 
@@ -154,7 +181,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         (DocumentRow, string)? found = null;
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await foreach (var row in QueryAsync(connection, $"SELECT {Columns}, d.text FROM {_p}documents d WHERE d.collection_uid = @uid AND d.id = @id", [("uid", uid), ("id", id)], ct).ConfigureAwait(false))
-            found = (ReadDocument(row, 0), row.GetString(15));
+            found = (ReadDocument(row, 0), row.GetString(16));
         return found;
     });
 
@@ -176,7 +203,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             SELECT {PassageColumns}, {Columns}, p.id FROM {_p}passages p JOIN {_p}documents d ON d.id = p.document_id AND d.version = p.version
             WHERE d.collection_uid = @uid AND p.id IN {Dialect.Strings("@parts")} AND {Visible}
             """, [("uid", uid), ("parts", Json(parts))], ct).ConfigureAwait(false))
-            rows.Add((row.GetString(24), ReadPassage(row), ReadDocument(row, 9)));
+            rows.Add((row.GetString(26), ReadPassage(row), ReadDocument(row, 10)));
         return rows;
     });
 
@@ -249,18 +276,27 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     private static DocumentRow ReadDocument(DbDataReader row, int at) => new(
         row.GetString(at), row.GetString(at + 1), row.GetInt32(at + 2) != 0, new FileFacts(Text(row, at + 3), row.GetInt64(at + 4), row.GetInt64(at + 5), row.GetString(at + 6)),
         row.GetString(at + 7), Text(row, at + 8), Text(row, at + 9), row.GetString(at + 10), row.GetInt64(at + 11), row.GetInt64(at + 12), row.GetInt64(at + 13),
-        DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(at + 14)));
+        DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(at + 14)), Text(row, at + 15) is { } pages ? JsonSerializer.Deserialize<PageFacts>(pages) : null);
 
     private static PassageRow ReadPassage(DbDataReader row) => new(
         row.GetString(0), row.GetInt64(1), row.GetInt32(2), row.GetInt32(3), row.GetInt32(4), row.IsDBNull(5) ? null : row.GetInt32(5),
-        JsonSerializer.Deserialize<string[]>(row.GetString(6))!, row.IsDBNull(7) ? null : row.GetInt32(7), row.GetString(8));
+        JsonSerializer.Deserialize<string[]>(row.GetString(6))!, row.IsDBNull(7) ? null : row.GetInt32(7), row.GetString(8), Text(row, 9) is { } origin ? JsonSerializer.Deserialize<PassageOrigin>(origin) : null);
 
     private static string? Text(DbDataReader row, int at) => row.IsDBNull(at) ? null : row.GetString(at);
 
     /// <summary>A name of any length as a key of fixed length.</summary>
     private static string Key(string name) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
 
-    /// <summary>What makes a document's content: its text, how it is cut, and what could not be read of it.</summary>
-    private static string Digest(DocumentDraft draft) => Rules.Hash(draft.Extraction.Text,
-        JsonSerializer.Serialize(draft.Passages.Select(p => new { p.Start, p.End, p.Page, p.Headings, p.Tokens })), $"{draft.Extraction.Reason}|{draft.Extraction.Detail}");
+    private static string? Origin(PassageOrigin? origin) => origin is null ? null : JsonSerializer.Serialize(origin);
+
+    /// <summary>
+    /// What makes a document's content: its text, how it is cut, where that comes from, and what could not be read of it.
+    /// Where all of it is a file's own text it has to stay as earlier versions made it, or every document would be loaded again.
+    /// </summary>
+    private static string Digest(DocumentDraft draft)
+    {
+        var cut = JsonSerializer.Serialize(draft.Passages.Select(p => new { p.Start, p.End, p.Page, p.Headings, p.Tokens }));
+        var origins = draft.Passages.All(p => p.Origin is null) ? "" : JsonSerializer.Serialize(draft.Passages.Select(p => Origin(p.Origin)));
+        return Rules.Hash(draft.Extraction.Text, cut + origins, $"{draft.Extraction.Reason}|{draft.Extraction.Detail}");
+    }
 }

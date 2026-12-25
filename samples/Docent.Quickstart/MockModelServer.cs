@@ -7,8 +7,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Docent.Quickstart;
 
+/// <summary>What the mock vision model answers instead of what it sees.</summary>
+/// <param name="Text">Its words.</param>
+/// <param name="Status">The status of the answer.</param>
+/// <param name="Delay">How long it takes.</param>
+internal sealed record Blunder(string Text = "", int Status = 200, TimeSpan Delay = default);
+
 /// <summary>
-/// A stand-in for a server with an embedding model and a reranker. The same text always gets the same vector, and it can
+/// A stand-in for a server with an embedding model, a reranker and a model that reads pictures. The same text always gets the same vector, and it can
 /// be told to refuse texts that contain a phrase, which is how the sample makes failures without touching docent.
 /// </summary>
 internal sealed class MockModelServer : IAsyncDisposable
@@ -16,9 +22,10 @@ internal sealed class MockModelServer : IAsyncDisposable
     public const string Model = "mock-embedding";
     public const int Dimensions = 256;
     public const string RerankModel = "mock-reranker";
+    public const string VisionModel = "mock-vision";
 
     private readonly WebApplication _app;
-    private int _requests, _running, _mostAtOnce;
+    private int _requests, _running, _mostAtOnce, _pictures;
 
     private MockModelServer(int port, string? refuse)
     {
@@ -54,6 +61,18 @@ internal sealed class MockModelServer : IAsyncDisposable
 
     /// <summary>How many texts the reranker was given last.</summary>
     public int LastReranked { get; private set; }
+
+    /// <summary>Gives the words in a picture, for the model that reads them.</summary>
+    public Func<byte[], Task<string>>? Sight { get; set; }
+
+    /// <summary>Told what a picture says, it may give another answer than that.</summary>
+    public Func<string, Blunder?>? Blunders { get; set; }
+
+    /// <summary>When set, whoever comes without this key is refused.</summary>
+    public string? Key { get; set; }
+
+    /// <summary>How many pictures the model was shown.</summary>
+    public int Pictures => _pictures;
 
     /// <summary>How long every answer takes.</summary>
     public TimeSpan Delay { get; set; }
@@ -97,7 +116,26 @@ internal sealed class MockModelServer : IAsyncDisposable
     {
         Interlocked.Increment(ref _requests);
         LastAuthorization = context.Request.Headers.Authorization;
+        if (Key is not null && LastAuthorization != "Bearer " + Key)
+        {
+            await SendAsync(context, new { error = new { message = "The key is wrong.", type = "invalid_request_error" } }, 401);
+            return;
+        }
+
+        if (HttpMethods.IsGet(context.Request.Method))
+        {
+            if (context.Request.Path.Value == "/v1/models") await SendAsync(context, new { @object = "list", data = new[] { new { id = Model }, new { id = RerankModel }, new { id = VisionModel } } });
+            else context.Response.StatusCode = 404;
+            return;
+        }
+
         using var request = await JsonDocument.ParseAsync(context.Request.Body);
+        if (context.Request.Path.Value!.EndsWith("/chat/completions", StringComparison.Ordinal))
+        {
+            await LookAsync(context, request.RootElement);
+            return;
+        }
+
         if (context.Request.Path.Value!.EndsWith("/rerank", StringComparison.Ordinal))
         {
             await RerankAsync(context, request.RootElement);
@@ -111,6 +149,16 @@ internal sealed class MockModelServer : IAsyncDisposable
         if (Trouble is { } status) await SendAsync(context, new { error = new { message = "The server is in trouble.", type = "server_error" } }, status);
         else if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal))) await SendAsync(context, new { error = new { message = "This input is refused.", type = "invalid_request_error" } }, 400);
         else await SendAsync(context, new { @object = "list", model = Model, data = texts.Select((t, i) => new { @object = "embedding", index = i, embedding = Vector(t) }) });
+    }
+
+    private async Task LookAsync(HttpContext context, JsonElement request)
+    {
+        Interlocked.Increment(ref _pictures);
+        var address = request.GetProperty("messages")[0].GetProperty("content").EnumerateArray().Single(c => c.GetProperty("type").GetString() == "image_url").GetProperty("image_url").GetProperty("url").GetString()!;
+        var seen = await Sight!(Convert.FromBase64String(address["data:image/png;base64,".Length..]));
+        var answer = Blunders?.Invoke(seen) ?? new Blunder(seen.Length == 0 ? "NO TEXT" : seen);
+        if (answer.Delay > TimeSpan.Zero) await Task.Delay(answer.Delay);
+        await SendAsync(context, new { model = VisionModel, choices = new[] { new { index = 0, finish_reason = "stop", message = new { role = "assistant", content = answer.Text } } } }, answer.Status);
     }
 
     private async Task RerankAsync(HttpContext context, JsonElement request)

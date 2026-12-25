@@ -103,6 +103,8 @@ internal sealed partial class ServerScenarios(Options options)
 
         public async Task OpenAsync() => _connection = await main.ConnectAsync();
 
+        public override Task<string> ReadingAsync(string items) => throw new NotSupportedException("These scenarios do not run with a server yet.");
+
         public override Task<string> ForTenantAsync(string ns) => main.ConnectAsync(ns);
 
         public override async Task<string> BesideAsync(string suffix, string embedding)

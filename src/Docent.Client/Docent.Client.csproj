@@ -11,6 +11,7 @@
     <InternalsVisibleTo Include="Docent" />
     <InternalsVisibleTo Include="Docent.Embedding.Local" />
     <InternalsVisibleTo Include="Docent.Files" />
+    <InternalsVisibleTo Include="Docent.PageReading.Local" />
     <InternalsVisibleTo Include="Docent.Server" />
     <InternalsVisibleTo Include="Docent.Tests" />
   </ItemGroup>

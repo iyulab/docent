@@ -1,7 +1,7 @@
 namespace Docent.Core;
 
 /// <summary>A collection of an instance inside this process, as the other side of a folder.</summary>
-internal sealed class LocalFolderTarget(DocumentCore core, IFileReading files, CollectionRow collection) : IFolderTarget
+internal sealed class LocalFolderTarget(DocumentCore core, DocumentReading files, CollectionRow collection) : IFolderTarget
 {
     public ReaderFacts ReaderFor(string name) => files.ReaderFor(name);
 
@@ -17,14 +17,15 @@ internal sealed class LocalFolderTarget(DocumentCore core, IFileReading files, C
 
     public async Task<Reading> ReadAsync(string name, string path, FileFacts file, byte[] content, bool needsText, CancellationToken ct)
     {
-        var extraction = await Task.Run(() => files.Read(name, content), ct).ConfigureAwait(false);
-        return new Reading(name, file, needsText && extraction.Blocks.Count > 0 ? extraction.Text : null, extraction);
+        var read = await files.ReadAsync(collection.Uid, name, file.Hash!, content, ct).ConfigureAwait(false);
+        return new Reading(name, file, needsText && read.Extraction.Blocks.Count > 0 ? read.Extraction.Text : null, read);
     }
 
     public async Task<StoredFile> StoreAsync(Reading reading, string? attributes, CancellationToken ct)
     {
-        var draft = core.Draft(reading.Name, true, reading.File, (Extraction)reading.Content, attributes);
-        return new StoredFile(await core.WriteAsync(collection, draft, ct).ConfigureAwait(false), draft.Passages.Count);
+        var (extraction, picturesRead) = ((Extraction, int))reading.Content;
+        var draft = core.Draft(reading.Name, true, reading.File, extraction, attributes);
+        return new StoredFile(await core.WriteAsync(collection, draft, ct).ConfigureAwait(false), draft.Passages.Count, picturesRead);
     }
 
     public Task<WrittenDocument> StoreUnreadAsync(string name, FileFacts file, Unread why, CancellationToken ct) =>

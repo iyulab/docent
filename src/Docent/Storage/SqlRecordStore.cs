@@ -62,10 +62,14 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
             {SqlDocumentStore.Schema(_p)}
             """, [], ct, transaction).ConfigureAwait(false);
 
-        // Format 3. Instances of earlier formats have the table without it.
-        var has = false;
-        await foreach (var _ in QueryAsync(connection, Dialect.HasColumn("records", "search_text"), [], ct, transaction).ConfigureAwait(false)) has = true;
-        if (!has) await ExecuteAsync(connection, $"ALTER TABLE {_p}records ADD COLUMN search_text TEXT", [], ct, transaction).ConfigureAwait(false);
+        // Format 3. Instances of earlier formats have the tables without these.
+        foreach (var (table, column) in SqlDocumentStore.Added.Prepend(("records", "search_text")))
+        {
+            var has = false;
+            await foreach (var _ in QueryAsync(connection, Dialect.HasColumn(table, column), [], ct, transaction).ConfigureAwait(false)) has = true;
+            if (!has) await ExecuteAsync(connection, $"ALTER TABLE {_p}{table} ADD COLUMN {column} TEXT", [], ct, transaction).ConfigureAwait(false);
+        }
+
         foreach (var (name, value) in new (string, object)[]
                  {
                      ("format", facts.Format), ("state", facts.State),

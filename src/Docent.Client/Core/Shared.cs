@@ -34,10 +34,26 @@ internal sealed record RecordDraft(string Id, string Text, string? SearchText, s
 /// <param name="Reader">What reads this kind of file, and which version of it.</param>
 internal sealed record FileFacts(string? Hash, long Size, long Modified, string Reader);
 
+/// <summary>How far a document's pages were read, and what is needed to tell whether to try again.</summary>
+/// <param name="Count">How many it has.</param>
+/// <param name="Wanted">How many hold words, or may, that only their picture shows.</param>
+/// <param name="FromPictures">How many were read from their picture.</param>
+/// <param name="ReadBy">The model that was asked, by its name; null when none was.</param>
+/// <param name="Reader">The same with its version.</param>
+/// <param name="Failed">How many could not be read from their picture, though another try may.</param>
+/// <param name="Limit">The most pages that were given to the model, when there were more.</param>
+/// <param name="Unread">The pages that could not be read, or not wholly.</param>
+/// <param name="Unclear">How many lines the model could not make out.</param>
+internal sealed record PageFacts(int Count, int Wanted, int FromPictures, string? ReadBy, string? Reader, int Failed, int? Limit, IReadOnlyList<int> Unread, int Unclear)
+{
+    /// <summary>Whether a look at the pictures with this reader may give more than there is.</summary>
+    public bool WaitFor(PictureReaderFacts? pictures) => pictures is not null && Wanted > 0 && (Reader != pictures.Version || Failed > 0 || Limit < pictures.Limit);
+}
+
 /// <summary>A document as it sits in the store, without its text.</summary>
 internal sealed record DocumentRow(
     string Id, string Name, bool FromFolder, FileFacts File, string State, string? Reason, string? Detail, string Attributes,
-    long Passages, long Version, long IndexedVersion, DateTimeOffset UpdatedAt)
+    long Passages, long Version, long IndexedVersion, DateTimeOffset UpdatedAt, PageFacts? Pages = null)
 {
     /// <summary>It has text.</summary>
     public const string Readable = "readable";
@@ -54,7 +70,10 @@ internal sealed record DocumentRow(
 
     /// <summary>The document as callers see it.</summary>
     public DocumentInfo Present(CollectionRow collection) => new(
-        Name, Rules.Typed(collection, Rules.FromJson(Attributes)), State == Readable ? Passages : 0, Reason, Detail, Index, Version, File.Size, File.Hash, File.Reader, UpdatedAt);
+        Name, Rules.Typed(collection, Rules.FromJson(Attributes)), State == Readable ? Passages : 0, Reason, Detail, Index, Version, File.Size, File.Hash, File.Reader, UpdatedAt)
+    {
+        Pages = Pages is null ? null : new DocumentPages(Pages.Count, Pages.FromPictures, Pages.FromPictures == 0 ? null : Pages.ReadBy, Pages.Unread, Pages.Unclear),
+    };
 }
 
 /// <summary>What a write did to a document.</summary>

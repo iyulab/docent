@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Docent.PageReading.Local</PackageId>
+    <Description>Lets docent read scanned pages and pages that are pictures inside your process, without a server or a network: add it and write Page Reading=local in the connection string.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LMSupply.Ocr" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Docent\Docent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

@@ -64,7 +64,13 @@ internal interface IDocentInstance : IAsyncDisposable
 /// <param name="Version">Its name and version. A document is read again when this changes.</param>
 /// <param name="IsMissing">Whether that machine lacks what it takes, so that another one may do better.</param>
 /// <param name="ReadsNothing">Whether this kind of file is not read at all, so that it need not be opened.</param>
-internal sealed record ReaderFacts(string Version, bool IsMissing = false, bool ReadsNothing = false);
+/// <param name="Pictures">What reads the pages that are pictures; null when nothing does.</param>
+internal sealed record ReaderFacts(string Version, bool IsMissing = false, bool ReadsNothing = false, PictureReaderFacts? Pictures = null);
+
+/// <summary>What reads pages from their pictures.</summary>
+/// <param name="Version">The model and its version. Pages are read again when this changes.</param>
+/// <param name="Limit">The most pages it is given of one document.</param>
+internal sealed record PictureReaderFacts(string Version, int Limit);
 
 /// <summary>Why a file gives no text.</summary>
 internal sealed record Unread(string Reason, string Detail);
@@ -76,8 +82,8 @@ internal sealed record Unread(string Reason, string Detail);
 /// <param name="Content">What the target needs to store it.</param>
 internal sealed record Reading(string Name, FileFacts File, string? Text, object Content);
 
-/// <summary>What storing did, and how many passages the document has now.</summary>
-internal sealed record StoredFile(WrittenDocument Written, long Passages);
+/// <summary>What storing did, how many passages the document has now, and how many of its pages a model was asked to read.</summary>
+internal sealed record StoredFile(WrittenDocument Written, long Passages, int PicturesRead = 0);
 
 /// <summary>What a synchronization needs from the collection it brings in step with a folder. Every call is one unit of work.</summary>
 internal interface IFolderTarget

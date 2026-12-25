@@ -122,14 +122,15 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 - **PDF has gaps, for now.** A PDF file holds placed letters, not sentences. A word broken over two lines can get a space in the middle, the cells of a table without lines can run together or come apart, and on some pages text that is no table can come out as one. Headings are told by the size of their letters. One that is no larger than the text can be missed, so that what follows stands under the heading before it. The page number does not depend on this. On a page set in two or more columns, parts of the text can come in the wrong order, above all when a column holds a table. The title of a table, or the unit written above its right corner, can come out after the table instead of before it. The numbers printed at the top or bottom of the pages are left out of the text. Use the document the PDF was made from where you have it.
 - **Numbers Word counts by itself are part of the text**, such as «제3조» or «3)»; bullets are not. Headers and footers are left out of Word and Hangul files.
 - **`SyncFolderAsync` keeps a collection in step with a folder.** Run it whenever the folder may have changed: only new and changed files are read, renamed ones follow, and what is gone from the folder is gone from the collection. A folder that suddenly holds no files at all is refused rather than followed (`folder_empty`), because a drive that is not connected looks the same; say `FolderEmptied` when the files are really gone. When only a part of it is missing docent cannot tell: `PreviewFolderAsync` says what a sync would add, change, rename and remove, and changes nothing, so that a scheduled job can stop before too much goes. The folder itself is only read. A run that was interrupted is finished by the next one.
-- **What could not be read is said, not hidden.** A scan without text, a password, a damaged file or a kind docent does not read is kept by name with its reason, and every search says so: «nothing found» is never the whole answer when something was left out. Of a PDF with a broken page the other pages are read, and that page is named. A page that shows something but holds no letters, because it is a picture or its letters are drawn as shapes, is named as well. So is a page that is mostly a picture, unless the scanner laid the words it read over it: what is typed on such a page is found, words inside the picture are not. What is filled into a PDF form is read as a part of the page, and so are text boxes and stamps laid over it. A value that the file holds but paints nowhere is told as not read. A text box that the file holds without a drawing of it is left out, which docent cannot tell yet. Text that a Word file hides, or that is in a layer of a PDF file that is turned off, is not quoted, and the detail says how much there was.
+- **What could not be read is said, not hidden.** A password, a damaged file or a kind docent does not read is kept by name with its reason, and every search says so: «nothing found» is never the whole answer when something was left out. Of a PDF with a broken page the other pages are read, and that page is named. A page that shows something but holds no letters, because it is a picture or its letters are drawn as shapes, is named as well, unless a [model reads it](#scans-and-other-pictures-of-pages). So is a page that is mostly a picture, unless the scanner laid the words it read over it: what is typed on such a page is found, words inside the picture are not. What is filled into a PDF form is read as a part of the page, and so are text boxes and stamps laid over it. A value that the file holds but paints nowhere is told as not read. A text box that the file holds without a drawing of it is left out, which docent cannot tell yet. Text that a Word file hides, or that is in a layer of a PDF file that is turned off, is not quoted, and the detail says how much there was.
 
 | Reason | Meaning |
 |---|---|
 | `unsupported` | docent does not read this kind of file. Spreadsheets, slides and HTML are among them. |
 | `empty` | The file has no content. |
-| `no_text` | There is no text in it, only pictures or nothing. docent does not read text out of pictures. |
+| `no_text` | There is no text in it: it is empty, or shows only pictures. See [scans](#scans-and-other-pictures-of-pages) for how to have those read. |
 | `partial` | Some pages could not be read, or a Word file hides text, which is left out. The rest is found. |
+| `pictures_not_read` | Its pages are pictures, and the model that should read them could not. The detail says why for each page, and the next sync tries those again. |
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
 | `damaged` | It is not what its name says, or is broken or cut short. |
@@ -139,6 +140,34 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 
 `FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64; elsewhere, PDF, Word and Hangul files are `unsupported`.
 
+### Scans and other pictures of pages
+
+Name a model that reads pages, and docent shows it the pages of a PDF file that hold no words of their own, or hardly any. All others stay as the file has them. The small model that this call downloads runs inside your own process, reads Korean, Latin letters and digits, and needs no graphics card:
+
+```sh
+dotnet add hello-docent package Docent.PageReading.Local
+```
+
+```csharp
+await Docent.PageReading.Local.LocalPageModel.PrepareAsync("ko", "./models/ocr-ko");   // once, about 20 MB
+```
+
+```
+Data Source=./docent-data; …; Page Reading=local; Page Reading Model=./models/ocr-ko
+```
+
+Or name a vision model behind any address that speaks the OpenAI protocol. The pictures of those pages go there and nowhere else:
+
+```
+Data Source=./docent-data; …; Page Reading=openai; Page Reading Endpoint=http://localhost:8000/v1; Page Reading Model=…; Page Reading Key=…
+```
+
+- **What was read from a picture says so.** The passage has `ReadBy`, the name of the model, and prints as «page 2 · read from a picture by ocr-ko — check the page before you rely on a number». A model can misread a digit, and docent cannot tell. Lines the small model was not sure of are left out and counted.
+- **A page is read once.** docent keeps what a model read, by the content of the file. Adding a model to an instance opens only the files with pages nobody read; naming another model reads those pages again, and nothing else.
+- **A page that could not be read is named, with the cause**, and only it is tried again on the next sync. «No words on this page» is an answer, not a failure.
+- `Page Reading Limit` is how many pages of one document are read, 200 unless you say otherwise; the numbers of the others are told. `Page Reading Timeout` is how many seconds one page may take, 60 unless you say otherwise.
+- Pages of Word and Hangul files are not read this way, and neither are pictures within a page that has words of its own.
+
 Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a component developed with reference to Hancom's published file format: 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
 ## As a server
@@ -147,7 +176,7 @@ One container holds the instance. It takes files over HTTP, and AI agents search
 
 ### Start it
 
-There is no published image yet, so build it, and a second image that holds nothing but the embedding model:
+There is no published image yet, so build it, and a second image that holds nothing but the two models, one that embeds and one that reads scans:
 
 ```sh
 git clone https://github.com/iyulab/docent && cd docent
@@ -155,7 +184,7 @@ docker build --platform linux/amd64 -t docent .
 docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .
 ```
 
-Copy the model into a volume, make up the operator key, and start the server:
+Copy the models into a volume, make up the operator key, and start the server:
 
 ```sh
 docker rm $(docker create --platform linux/amd64 -v docent-model:/models docent-model files)
@@ -340,7 +369,7 @@ Keep a record to about a passage of text. An embedding model reads only so much 
 `samples/Docent.Quickstart` walks through all of the above and checks each claim as it goes:
 
 ```sh
-dotnet run --project samples/Docent.Quickstart -- prepare-model   # once, about 500 MB; optional
+dotnet run --project samples/Docent.Quickstart -- prepare-model   # once, about 520 MB; optional
 dotnet run --project samples/Docent.Quickstart -- all
 dotnet run --project samples/Docent.Quickstart -- all --connection "Store=postgres; Host=localhost; …; Embedding=deterministic"
 dotnet run --project samples/Docent.Quickstart -- server-all      # builds the image and needs Docker

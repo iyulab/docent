@@ -190,8 +190,7 @@ internal sealed class Intake : IAsyncDisposable
             // A file that was begun before and has no end was being read when the server stopped.
             Interlocked.Increment(ref _filesRead);
             var extraction = _failures.GetValueOrDefault(row.Id) >= MaxFailures ? Extraction.Unreadable(DocumentReason.Damaged, $"docent failed on it {MaxFailures} times")
-                : row.Attempts > 1 ? await ReadingApart.ReadAsync(row.Name, content, stop).ConfigureAwait(false)
-                : await _instance.ReadFileAsync(row.Name, content, stop).ConfigureAwait(false);
+                : await _instance.ReadFileAsync(collection, row.Name, content, stop, row.Attempts > 1 ? new ReadingApart() : null).ConfigureAwait(false);
             WrittenDocument written;
             using (await _names.EnterAsync((row.CollectionUid, row.Name), stop).ConfigureAwait(false))
             {

@@ -63,6 +63,8 @@ internal sealed partial class ServerLog(ILogger logger)
 
     public void RerankChanged(string? trouble) => Readiness(trouble is null ? "the reranker answers again" : $"searches go without the reranker: {trouble}");
 
+    public void PageReadingChanged(string? trouble) => Readiness(trouble is null ? "pages are read from their pictures again" : $"a page could not be read from its picture: {trouble}");
+
     /// <summary>Something about the settings that is probably not meant.</summary>
     public void Doubt(string what) => Readiness(what);
 

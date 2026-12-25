@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\src\Docent\Docent.csproj" />
     <ProjectReference Include="..\..\src\Docent.Embedding.Local\Docent.Embedding.Local.csproj" />
     <ProjectReference Include="..\..\src\Docent.Files\Docent.Files.csproj" />
+    <ProjectReference Include="..\..\src\Docent.PageReading.Local\Docent.PageReading.Local.csproj" />
   </ItemGroup>
 
 </Project>

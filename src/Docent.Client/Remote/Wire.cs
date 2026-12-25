@@ -138,11 +138,11 @@ internal enum DocumentState
 /// </summary>
 internal sealed record DocumentBody(
     string Name, DocumentState State, string? Reason = null, string? Detail = null, long? Version = null, long? Passages = null, IReadOnlyDictionary<string, object>? Attributes = null,
-    long? Size = null, string? Hash = null, string? Reader = null, DateTimeOffset? UpdatedAt = null, bool? Searchable = null)
+    long? Size = null, string? Hash = null, string? Reader = null, DateTimeOffset? UpdatedAt = null, bool? Searchable = null, DocumentPages? Pages = null)
 {
     public static DocumentBody From(DocumentInfo d) => new(
         d.Name, !d.IsReadable ? DocumentState.NotReadable : d.Index == IndexState.Current ? DocumentState.Searchable : DocumentState.Stored,
-        d.Reason, d.Detail, d.Version, d.Passages, d.Attributes, d.Size, d.Hash, d.Reader, d.UpdatedAt);
+        d.Reason, d.Detail, d.Version, d.Passages, d.Attributes, d.Size, d.Hash, d.Reader, d.UpdatedAt, Pages: d.Pages);
 
     /// <summary>Whether there is a document yet, or only a file on its way.</summary>
     public bool IsStored() => Version is not null;
@@ -152,7 +152,7 @@ internal sealed record DocumentBody(
 
     public DocumentInfo ToInfo(CollectionRow collection) => new(
         Name, Wire.Typed(collection, Attributes), Passages ?? 0, Reason, Detail, State == DocumentState.Searchable || Searchable == true ? IndexState.Current : IndexState.NotIndexed,
-        Version ?? 0, Size ?? 0, Hash, Reader ?? "", UpdatedAt ?? default);
+        Version ?? 0, Size ?? 0, Hash, Reader ?? "", UpdatedAt ?? default) { Pages = Pages };
 }
 
 /// <summary>The files on their way: how many wait, how many are being worked on, and for how long the first has been waiting.</summary>
@@ -171,13 +171,13 @@ internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents, Queu
 internal sealed record UploadBody(string Upload, string Name, DocumentState State, long? Ahead = null, DocumentOutcome? Outcome = null, DocumentBody? Document = null, string? Problem = null);
 
 /// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
-internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null)
+internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null, string? ReadBy = null)
 {
-    public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score);
+    public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score, ReadBy: p.ReadBy);
 
     public static PassageBody From(PassageHit hit) => From(hit.Passage, hit.Score) with { RerankScore = hit.RerankScore };
 
-    public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id));
+    public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id)) { ReadBy = ReadBy };
 }
 
 internal sealed record PassageHitsBody(IReadOnlyList<PassageBody> Passages, PassageExplanationBody Explanation);
@@ -204,4 +204,4 @@ internal sealed record FolderCall(
 /// <summary>The answer to a <see cref="FolderCall"/>.</summary>
 internal sealed record FolderAnswer(
     string? Folder = null, IReadOnlyDictionary<string, ReaderFacts>? Readers = null, IReadOnlyList<DocumentRow>? Documents = null, long Run = 0, bool Done = false,
-    WrittenDocument? Written = null, long Passages = 0, string? Text = null, IReadOnlyDictionary<string, string>? Problems = null, int Embedded = 0);
+    WrittenDocument? Written = null, long Passages = 0, string? Text = null, IReadOnlyDictionary<string, string>? Problems = null, int Embedded = 0, int PicturesRead = 0);

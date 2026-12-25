@@ -1,14 +1,15 @@
 # Changelog
 
-Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local` and `Docent.Files`, or the server. They share one version.
+Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local`, `Docent.PageReading.Local` and `Docent.Files`, or the server. They share one version.
 
 ## Unreleased
 
 - docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.
 - `Endpoint=…; Key=…` in the connection string connects `DocentClient` to a server. The code of the program stays the same.
 - New package `Docent.Client`, under the MIT license: the public types, and all that a program needs which only talks to a server. `Docent` depends on it, so programs that reference `Docent` need no change in their source. Build them again: the types moved to another assembly.
+- Scans and other pages of a PDF file that are pictures can be read. `Page Reading` in the connection string names a model: a small one inside the process (new package `Docent.PageReading.Local`), or a vision model behind an OpenAI-compatible address. Passages read from a picture say so and name the model (`Passage.ReadBy`). Pages that could not be read are named with the cause (`DocumentInfo.Pages`, reason `pictures_not_read`) and tried again on the next sync. Without the item nothing is read from pictures, as before.
 - `DocentRecord.SearchText`: further words by which a record is found, such as the header row of its table. They are searched and reranked with the text, before it, and are never part of the text that is returned.
-- Instances get storage format 3 when this version first opens them: one more column in the table of the records, which stay as they are and are not indexed again. Versions up to 0.4.1 then refuse the instance (`instance_format_too_new`), so update every program that opens the same one. In PostgreSQL the role that opens it first must own the tables.
+- Instances get storage format 3 when this version first opens them: a few more columns and one more table. What is stored stays as it is and is not indexed again. Versions up to 0.4.1 then refuse the instance (`instance_format_too_new`), so update every program that opens the same one. In PostgreSQL the role that opens it first must own the tables.
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.

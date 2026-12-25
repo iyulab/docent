@@ -231,7 +231,7 @@ public sealed class ReaderTests
     [Theory]
     [InlineData("page 4", 4)]
     [InlineData("pages 1, 3-5, 9-10", 1, 3, 4, 5, 9, 10)]
-    public void Pages_are_all_named(string named, params int[] numbers) => Assert.Equal(named, PdfReader.Pages([.. numbers]));
+    public void Pages_are_all_named(string named, params int[] numbers) => Assert.Equal(named, DocumentPages.Name([.. numbers]));
 
     /// <summary>A PDF of one page. The layer «L1» is off. The part given last is number 7, and the picture «I1» if it is one.</summary>
     private static byte[] Pdf(string drawn, string page = "", string catalog = "", params string[] more)

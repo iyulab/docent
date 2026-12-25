@@ -1,7 +1,7 @@
 namespace Docent.Core;
 
 /// <summary>The operations of an open instance. It knows the store, the index and the model only by their contracts.</summary>
-internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, IReranker? reranker = null, LoaderTiming? timing = null) : IAsyncDisposable
+internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedder embedder, InstanceFacts facts, IReranker? reranker = null, LoaderTiming? timing = null, PictureReading? pages = null) : IAsyncDisposable
 {
     internal const int MaxDepth = 3200;
 
@@ -16,6 +16,9 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
     private readonly IndexLoader _loader = new(store.Records, index, embedder, timing ?? LoaderTiming.Default);
 
     public DocumentCore Documents { get; } = new(store.Documents, index, embedder, facts.Limits, timing ?? LoaderTiming.Default, reranker);
+
+    /// <summary>What reads the pages that are pictures; null when nothing does.</summary>
+    public PictureReading? Pages => pages;
 
     public IRecordStore Store => store;
 
@@ -167,6 +170,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
         await index.DisposeAsync().ConfigureAwait(false);
         await embedder.DisposeAsync().ConfigureAwait(false);
         if (reranker is not null) await reranker.DisposeAsync().ConfigureAwait(false);
+        if (pages is not null) await pages.DisposeAsync().ConfigureAwait(false);
         await store.DisposeAsync().ConfigureAwait(false);
     }
 

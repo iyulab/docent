@@ -15,16 +15,20 @@ internal sealed record NextCall(string Tool, Dictionary<string, object> Argument
 
 /// <summary>A passage as agents get it.</summary>
 internal sealed record AgentPassage(
-    string Id, string Collection, string Document, int? Page, IReadOnlyList<string> Headings, int Start, int End, long Version, DateTimeOffset UpdatedAt, string Text)
+    string Id, string Collection, string Document, int? Page, IReadOnlyList<string> Headings, int Start, int End, long Version, DateTimeOffset UpdatedAt, string Text, string? ReadFrom = null, string? ReadBy = null)
 {
     public static AgentPassage From(CollectionRow collection, Passage passage) => new(
-        IdOf(collection, passage.Location), collection.Name, passage.Document.Name, passage.Page, passage.Headings, passage.Start, passage.End, passage.Location.Version, passage.Document.UpdatedAt, passage.Text);
+        IdOf(collection, passage.Location), collection.Name, passage.Document.Name, passage.Page, passage.Headings, passage.Start, passage.End, passage.Location.Version, passage.Document.UpdatedAt, passage.Text,
+        passage.ReadBy is null ? null : "picture", passage.ReadBy);
 
     public static string IdOf(CollectionRow collection, PassageLocation location) => $"{collection.Name}/{location}";
 }
 
 /// <summary>A document a search could not see, or not all of.</summary>
-internal sealed record AgentUnread(string Collection, string Document, string Reason);
+internal sealed record AgentUnread(string Collection, string Document, string Reason, IReadOnlyList<int>? Pages = null)
+{
+    public static AgentUnread From(string collection, DocumentInfo document) => new(collection, document.Name, document.Reason!, document.Pages is { Unread: { Count: > 0 } pages } ? pages : null);
+}
 
 /// <summary>How far a collection follows the folder it comes from. Where the folder is, is not the agent's business.</summary>
 internal sealed record AgentFolder(string Collection, DateTimeOffset? SyncedAt, bool IsUnfinished);
@@ -44,9 +48,11 @@ internal sealed record AgentAnswer(string Status, string Summary)
           "passages":{"type":"array","items":{"type":"object","properties":{
             "id":{"type":"string"},"collection":{"type":"string"},"document":{"type":"string"},"page":{"type":"integer"},
             "headings":{"type":"array","items":{"type":"string"}},"start":{"type":"integer"},"end":{"type":"integer"},
-            "version":{"type":"integer"},"updated_at":{"type":"string"},"text":{"type":"string"}},
+            "version":{"type":"integer"},"updated_at":{"type":"string"},"text":{"type":"string"},
+            "read_from":{"type":"string","description":"'picture' when a model read the text from a picture of the page, so that it may be misread."},
+            "read_by":{"type":"string","description":"The model that read it."}},
             "required":["id","collection","document","headings","start","end","version","updated_at","text"]}},
-          "not_covered":{"type":"array","items":{"type":"object","properties":{"collection":{"type":"string"},"document":{"type":"string"},"reason":{"type":"string"}},"required":["collection","document","reason"]}},
+          "not_covered":{"type":"array","items":{"type":"object","properties":{"collection":{"type":"string"},"document":{"type":"string"},"reason":{"type":"string"},"pages":{"type":"array","items":{"type":"integer"},"description":"The pages that were not read, when it is not all of it."}},"required":["collection","document","reason"]}},
           "not_covered_count":{"type":"integer","description":"How many documents could not be read, or only in part."},
           "on_their_way":{"type":"integer","description":"How many documents cannot be found yet."},
           "folders":{"type":"array","items":{"type":"object","properties":{"collection":{"type":"string"},"synced_at":{"type":"string"},"is_unfinished":{"type":"boolean"}},"required":["collection","is_unfinished"]}},
@@ -99,6 +105,7 @@ internal sealed record AgentAnswer(string Status, string Summary)
                 var p = Passages[i];
                 text.Append(CultureInfo.InvariantCulture, $"\n[{i + 1}] id: {p.Id}\n    document: {Quote(p.Document)}");
                 if (p.Page is { } page) text.Append(CultureInfo.InvariantCulture, $" · page {page}");
+                if (p.ReadBy is { } model) text.Append(CultureInfo.InvariantCulture, $" · read from a picture by {Quote(model)}, may be misread");
                 if (p.Headings.Count > 0) text.Append(" · ").AppendJoin(" > ", p.Headings.Select(Quote));
                 text.Append(CultureInfo.InvariantCulture, $" · chars {p.Start}–{p.End} · updated {p.UpdatedAt:yyyy-MM-dd}\n{fence}\n{p.Text}\n{fence}\n");
             }
@@ -114,7 +121,7 @@ internal sealed record AgentAnswer(string Status, string Summary)
         {
             var more = NotCoveredCount > NotCovered.Count ? $" and {NotCoveredCount - NotCovered.Count} more" : "";
             yield return $"not covered: {NotCoveredCount} {(NotCoveredCount == 1 ? "document" : "documents")} could not be read, or only in part{(Status == "no_match" ? ", so the answer may be there" : "")}: "
-                + string.Join(", ", NotCovered.Select(d => $"{Quote(d.Document)} ({d.Reason})")) + more;
+                + string.Join(", ", NotCovered.Select(d => $"{Quote(d.Document)} ({d.Reason}{(d.Pages is null ? "" : ": " + DocumentPages.Name(d.Pages))})")) + more;
         }
 
         if (OnTheirWay > 0) yield return $"on their way: {OnTheirWay} {(OnTheirWay == 1 ? "document" : "documents")} cannot be found yet.";

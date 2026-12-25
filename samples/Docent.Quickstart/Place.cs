@@ -9,6 +9,10 @@ internal abstract class Place
     /// <summary>The instance most scenarios use.</summary>
     public abstract string Connection { get; }
 
+    /// <summary>The same instance, with a model that reads pages.</summary>
+    /// <param name="items">What the connection string says about that model.</param>
+    public abstract Task<string> ReadingAsync(string items);
+
     /// <summary>A connection for one tenant. A key of a server opens one namespace only; an instance in the program has them all.</summary>
     public abstract Task<string> ForTenantAsync(string ns);
 
@@ -20,6 +24,8 @@ internal abstract class Place
 internal sealed class InProgram(Options options) : Place
 {
     public override string Connection => options.Connection;
+
+    public override Task<string> ReadingAsync(string items) => Task.FromResult($"{options.Connection};{items}");
 
     public override Task<string> ForTenantAsync(string ns) => Task.FromResult(options.Connection);
 

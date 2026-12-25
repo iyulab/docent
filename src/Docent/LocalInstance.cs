@@ -15,7 +15,7 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
 {
     internal const string FilesPackage = "Docent.Files";
 
-    private readonly Lazy<IFileReading?> _files = new(() => Satellite.Find<IFileReading>(FilesPackage));
+    private readonly Lazy<DocumentReading?> _files = new(() => Satellite.Find<IFileReading>(FilesPackage) is { } files ? new DocumentReading(files, core.Pages) : null);
 
     public RecordCore Core => core;
 
@@ -66,7 +66,7 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
         Rules.DocumentName(name);
         var normalized = Rules.DocumentAttributes(collection, name, attributes ?? new Dictionary<string, object>());
         var documents = core.Documents;
-        var written = await StoreFileAsync(collection, name, content, await ReadFileAsync(name, content, ct).ConfigureAwait(false), normalized, ct).ConfigureAwait(false);
+        var written = await StoreFileAsync(collection, name, content, await ReadFileAsync(collection, name, content, ct).ConfigureAwait(false), normalized, ct).ConfigureAwait(false);
         var problems = written.IndexedVersion == written.Version ? null : await documents.LoadAsync(collection, [written.Id], ct).ConfigureAwait(false);
         var row = await documents.Store.GetAsync(collection.Uid, written.Id, ct).ConfigureAwait(false)
             ?? throw DocentException.NotAvailable("document_changed", $"The document '{name}' was deleted while it was being stored. Store it again.", subject: name);
@@ -74,16 +74,13 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
     }
 
     /// <summary>Takes the text out of a file.</summary>
-    public Task<Extraction> ReadFileAsync(string name, byte[] content, CancellationToken ct)
-    {
-        var files = Files();
-        return Task.Run(() => files.Read(name, content), ct);
-    }
+    public async Task<Extraction> ReadFileAsync(CollectionRow collection, string name, byte[] content, CancellationToken ct, IFileApart? apart = null) =>
+        (await Files().ReadAsync(collection.Uid, name, HashOf(content), content, ct, apart).ConfigureAwait(false)).Extraction;
 
     /// <summary>Stores what was read of a file that was put by itself. It is not in the index yet.</summary>
     public Task<WrittenDocument> StoreFileAsync(CollectionRow collection, string name, byte[] content, Extraction extraction, string attributes, CancellationToken ct)
     {
-        var file = new FileFacts(Convert.ToHexStringLower(SHA256.HashData(content)), content.LongLength, 0, Files().ReaderFor(name).Version);
+        var file = new FileFacts(HashOf(content), content.LongLength, 0, Files().ReaderFor(name).Version);
         return core.Documents.WriteAsync(collection, core.Documents.Draft(name, false, file, extraction, attributes), ct);
     }
 
@@ -131,7 +128,9 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
         return result;
     }
 
-    private IFileReading Files() => _files.Value ?? throw DocentException.Conflicting("missing_package",
+    private static string HashOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+    private DocumentReading Files() => _files.Value ?? throw DocentException.Conflicting("missing_package",
         $"Reading files inside this process needs the package {FilesPackage}, which is not part of this application. Add it, or connect to a server.", FilesPackage);
 
     private async Task<IReadOnlyList<CollectionInfo>> ListAsync(string? ns, CancellationToken ct)

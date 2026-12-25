@@ -341,11 +341,11 @@ public sealed class ReadingApartTests
         var ct = TestContext.Current.CancellationToken;
         var content = await File.ReadAllBytesAsync(Path.Combine(SampleDocuments.Readable, "공정", "oven-manual.pdf"), ct);
         var here = Docent.Core.Satellite.Find<Docent.Core.IFileReading>("Docent.Files")!.Read("a \"b\".pdf", content);
-        var apart = await Docent.Server.ReadingApart.ReadAsync("a \"b\".pdf", content, ct, ServerProcess.Server);
+        var apart = await new Docent.Server.ReadingApart(ServerProcess.Server).ReadAsync("a \"b\".pdf", content, ct);
         Assert.Equal((here.Text, here.Reason, here.Detail), (apart.Text, apart.Reason, apart.Detail));
         Assert.Equal(here.Blocks, apart.Blocks);
 
-        var ended = await Docent.Server.ReadingApart.ReadAsync("a.md", new byte[64 << 20], ct, ServerProcess.Server, memory: 32 << 20);
+        var ended = await new Docent.Server.ReadingApart(ServerProcess.Server, memory: 32 << 20).ReadAsync("a.md", new byte[64 << 20], ct);
         Assert.Equal("damaged", ended.Reason);
     }
 }

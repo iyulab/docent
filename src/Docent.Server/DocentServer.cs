@@ -42,9 +42,11 @@ internal sealed class DocentServer : IAsyncDisposable
         var turns = new Turns(settings.MaxModelCalls);
         SharedEmbedder? model = null;
         SharedReranker? reranker = null;
+        SharedPageReader? pages = null;
         var instance = new LocalInstance(await InstanceOpener.OpenAsync(connection,
             async (recorded, location) => model = new SharedEmbedder(await EmbedderFactory.CreateAsync(connection, recorded, location, ct).ConfigureAwait(false), turns), ct,
-            named => reranker = new SharedReranker(named, new Turns(settings.MaxModelCalls))).ConfigureAwait(false));
+            named => reranker = new SharedReranker(named, new Turns(settings.MaxModelCalls)),
+            reader => pages = new SharedPageReader(reader)).ConfigureAwait(false));
         var dialect = InstanceOpener.DialectFor(connection);
         Intake? intake = null;
         FolderRuns? folders = null;
@@ -75,6 +77,7 @@ internal sealed class DocentServer : IAsyncDisposable
             var inStep = new FoldersInStep();
             intake = new Intake(instance, uploads, inStep, settings.Workers, log);
             if (reranker is not null) reranker.Changed = log.RerankChanged;
+            if (pages is not null) pages.Changed = log.PageReadingChanged;
             settings.Doubts(log.Doubt);
             var health = new Health(keys, model!, reranker, log);
             app.Use(log.WriteAsync);

@@ -9,7 +9,7 @@ after taking those marks away must come out of the document character by charact
 import hashlib, html, os, pathlib, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-GOOD, BAD = HERE / "readable", HERE / "unreadable"
+GOOD, BAD, SCANNED = HERE / "readable", HERE / "unreadable", HERE / "pictures"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SOFFICE = os.environ.get("SOFFICE", "soffice")
 OLD = (2020, 1, 1, 0, 0, 0)
@@ -141,6 +141,27 @@ def pdf(path, content):
         run(CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--user-data-dir={t}/profile", f"--print-to-pdf={path}", source.as_uri())
 
 
+def scanned_pdf(path, content, pages):
+    """A PDF file whose pages with these numbers are pictures of their text, as a scanner makes them."""
+    split = [[]]
+    for block in content:
+        split.append([]) if block[0] == "page" else split[-1].append(block)
+    with tempfile.TemporaryDirectory() as t:
+        body = ""
+        for number, page in enumerate(split, 1):
+            source, picture = pathlib.Path(t, f"{number}.html"), pathlib.Path(t, f"{number}.png")
+            inner = page_html(page).split("<body>")[1].split("</body>")[0]
+            if number in pages:
+                source.write_text(page_html(page).replace("<body>", '<body style="margin:94px;background:#f6f4ee;color:#222;word-break:keep-all">').replace("<td>", '<td style="border:1px solid #555;padding:4px 24px">'), "utf-8")
+                run(CHROME, "--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2", "--window-size=794,1123", f"--user-data-dir={t}/profile", f"--screenshot={picture}", source.as_uri())
+                inner = f'<img src="{picture.as_uri()}" style="width:210mm;height:296mm">'
+            body += f'<section class="{"scan" if number in pages else "text"}">{inner}</section>'
+        css = "@page{size:A4;margin:0}body{margin:0;font-family:'Nanum Gothic';font-size:12pt;line-height:1.7}section{box-sizing:border-box;width:210mm;height:296mm;break-after:page;overflow:hidden}section:last-child{break-after:auto}.text{padding:25mm;word-break:keep-all}img{display:block}"
+        source = pathlib.Path(t, "in.html")
+        source.write_text(f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>{path.stem}</title><style>{css}</style><body>{body}</body></html>', "utf-8")
+        run(CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--allow-file-access-from-files", f"--user-data-dir={t}/profile", f"--print-to-pdf={path}", source.as_uri())
+
+
 def doc(path, content):
     with tempfile.TemporaryDirectory() as t:
         source = pathlib.Path(t, f"{path.stem}.docx")
@@ -225,9 +246,9 @@ def markdown(content):
 
 
 def main():
-    for folder in (GOOD, BAD):
+    for folder in (GOOD, BAD, SCANNED):
         shutil.rmtree(folder, ignore_errors=True)
-    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD):
+    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD, SCANNED):
         folder.mkdir(parents=True)
     package(GOOD / "공정/mold-check.docx", docx_parts(docx_body(blocks("mold-check"))))
     pdf(GOOD / "공정/oven-manual.pdf", blocks("oven-manual"))
@@ -236,6 +257,9 @@ def main():
     (GOOD / "안전/protective-gear.md").write_text(markdown(blocks("protective-gear")), "utf-8")
     (GOOD / "parking-notice.txt").write_bytes((HERE / "manuscripts/parking-notice.txt").read_bytes())
     (GOOD / "old-notice.txt").write_bytes((HERE / "manuscripts/old-notice.txt").read_text("utf-8").replace("\n", "\r\n").encode("cp949"))
+
+    scanned_pdf(SCANNED / "inspection-scan.pdf", blocks("inspection-scan"), {1, 2, 3})
+    scanned_pdf(SCANNED / "line-manual.pdf", blocks("line-manual"), {2})
 
     # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
     pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))

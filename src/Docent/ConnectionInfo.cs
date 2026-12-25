@@ -1,5 +1,6 @@
 using System.Globalization;
 using Docent.Core;
+using Docent.Pages;
 using Docent.Reranking;
 
 namespace Docent;
@@ -14,9 +15,11 @@ internal sealed class ConnectionInfo
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
         QueryPrefix = "Query Prefix", PassagePrefix = "Passage Prefix",
         RerankEndpoint = "Rerank Endpoint", RerankModel = "Rerank Model", RerankKey = "Rerank Key", RerankDepth = "Rerank Depth", RerankTimeout = "Rerank Timeout",
+        Reading = "Page Reading", ReadingEndpoint = "Page Reading Endpoint", ReadingModel = "Page Reading Model", ReadingKey = "Page Reading Key", ReadingLimit = "Page Reading Limit", ReadingTimeout = "Page Reading Timeout",
         MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, RerankEndpoint, RerankModel, RerankKey, RerankDepth, RerankTimeout, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
+    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, RerankEndpoint, RerankModel, RerankKey, RerankDepth, RerankTimeout,
+        Reading, ReadingEndpoint, ReadingModel, ReadingKey, ReadingLimit, ReadingTimeout, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
 
@@ -63,6 +66,34 @@ internal sealed class ConnectionInfo
         var model = Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank Endpoint' needs the model's name as the server knows it");
         return new HttpReranker(endpoint, Get(RerankKey), model, RerankDepthValue ?? HttpReranker.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpReranker.StandardTimeout);
     }
+
+    /// <summary>What reads the pages that are pictures; null when the connection string says nothing about it.</summary>
+    public PageReadingItems? PageReading()
+    {
+        var kind = Get(Reading)?.ToLowerInvariant();
+        if (kind is null)
+        {
+            return new[] { ReadingEndpoint, ReadingModel, ReadingKey, ReadingLimit, ReadingTimeout }.FirstOrDefault(item => Get(item) is not null) is { } alone
+                ? throw ConnectionItems.Bad("missing_connection_item", Reading, $"is missing, but '{alone}' is there. Say 'local' for a model in this process or 'openai' for a server")
+                : null;
+        }
+
+        if (kind is not ("local" or "openai")) throw InvalidItem(Reading, "must be 'local' or 'openai'");
+        var (limit, wait) = (ReadingLimitValue ?? PictureReading.StandardLimit, ReadingTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpPageReader.StandardTimeout);
+        if (kind == "local")
+        {
+            if (new[] { ReadingEndpoint, ReadingKey }.FirstOrDefault(item => Get(item) is not null) is { } misplaced) throw InvalidItem(misplaced, "applies to 'Page Reading=openai' only");
+            return new PageReadingItems(null, null, Get(ReadingModel) ?? throw MissingItem(ReadingModel, "'Page Reading=local' needs the folder of the model"), limit, wait);
+        }
+
+        var endpoint = Get(ReadingEndpoint) ?? throw MissingItem(ReadingEndpoint, "'Page Reading=openai' needs the server's base address, for example http://localhost:8080/v1");
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw InvalidItem(ReadingEndpoint, "must be an http or https address");
+        return new PageReadingItems(endpoint, Get(ReadingKey), Get(ReadingModel) ?? throw MissingItem(ReadingModel, "'Page Reading=openai' needs the name of a model that takes pictures, as the server knows it"), limit, wait);
+    }
+
+    private int? ReadingLimitValue { get; init; }
+
+    private int? ReadingTimeoutValue { get; init; }
 
     private int? RerankDepthValue { get; init; }
 
@@ -126,6 +157,8 @@ internal sealed class ConnectionInfo
             MaxPassageLength = Whole(MaxPassage),
             RerankDepthValue = Whole(RerankDepth, 1000),
             RerankTimeoutValue = Whole(RerankTimeout, 3600),
+            ReadingLimitValue = Whole(ReadingLimit),
+            ReadingTimeoutValue = Whole(ReadingTimeout, 3600),
         }.With(own);
 
         int? Whole(string name, int most = int.MaxValue)

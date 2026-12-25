@@ -52,7 +52,7 @@ internal sealed class RemoteFolderTarget(Http http, CollectionRow collection, st
 
         using var body = Http.File(content, attributes is null ? null : Wire.Values(collection, Rules.FromJson(attributes)));
         var answer = await http.SendOrNullAsync<FolderAnswer>(HttpMethod.Put, $"{path}files/{Uri.EscapeDataString(reading.Name)}?modified={modified}", body, collection.Uid, ct).ConfigureAwait(false);
-        return new StoredFile(answer!.Written!, answer.Passages);
+        return new StoredFile(answer!.Written!, answer.Passages, answer.PicturesRead);
     }
 
     public async Task<WrittenDocument> StoreUnreadAsync(string name, FileFacts file, Unread why, CancellationToken ct) =>

@@ -9,8 +9,12 @@ namespace Docent.Core;
 /// <param name="Attributes">Its attributes; null leaves those it has.</param>
 internal sealed record DocumentDraft(string Name, bool FromFolder, FileFacts File, Extraction Extraction, IReadOnlyList<PassageSpan> Passages, string? Attributes);
 
+/// <summary>Where a passage comes from, when it is more than a stretch of text on a page.</summary>
+/// <param name="ReadBy">The model that read it from a picture.</param>
+internal sealed record PassageOrigin(string? ReadBy = null);
+
 /// <summary>A passage as it sits in the store.</summary>
-internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text);
+internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text, PassageOrigin? Origin = null);
 
 /// <summary>A found passage and the collection it is in.</summary>
 internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit);
@@ -32,6 +36,9 @@ internal interface IDocumentStore
 {
     /// <summary>The documents as items to load; their passages are the parts.</summary>
     IIndexedItems Items { get; }
+
+    /// <summary>What was read from the pictures of pages.</summary>
+    IPageStore Pages { get; }
 
     /// <summary>Writes a document with its passages in one transaction; null when the collection is gone.</summary>
     Task<WrittenDocument?> WriteAsync(string uid, DocumentDraft draft, CancellationToken ct);

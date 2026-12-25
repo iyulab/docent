@@ -32,7 +32,7 @@ internal sealed class SqlIndexedItems(SqlDialect dialect, ItemKind kind, string 
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (await ExecuteAsync(connection, $"DELETE FROM {_table} WHERE collection_uid = @uid AND id = @id AND lease_owner = @owner",
                 [("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct, transaction).ConfigureAwait(false) == 0) return false;
-        if (deleteParts is not null) await ExecuteAsync(connection, deleteParts, [("id", key.Id)], ct, transaction).ConfigureAwait(false);
+        if (deleteParts is not null) await ExecuteAsync(connection, deleteParts, [("uid", key.CollectionUid), ("id", key.Id)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return true;
     });

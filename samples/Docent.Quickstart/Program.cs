@@ -1,5 +1,6 @@
 using Docent;
 using Docent.Embedding.Local;
+using Docent.PageReading.Local;
 using Docent.Quickstart;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -7,6 +8,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 var options = Options.Parse(args);
 var app = new Scenarios(options);
 var files = new FileScenarios(options);
+var pictures = new PictureScenarios(options);
 var server = new ServerScenarios(options);
 try
 {
@@ -33,6 +35,10 @@ try
         case "files-engine-fault": await files.EngineFault(); break;
         case "files-loader": await files.Loader(); break;
         case "files-reader": await files.Reader(); break;
+        case "pictures": await pictures.Read(); break;
+        case "pictures-later": await pictures.Later(); break;
+        case "pictures-fail": await pictures.Fail(); break;
+        case "pictures-remote": await pictures.Remote(); break;
         case "server-same": await server.Same(); break;
         case "server-upload": await server.Upload(); break;
         case "server-keys": await server.Keys(); break;
@@ -75,10 +81,16 @@ try
             await files.Interrupt();
             await files.Long();
             await files.EngineFault();
+            await pictures.Read();
+            await pictures.Later();
+            await pictures.Fail();
+            await pictures.Remote();
             break;
         case "prepare-model":
             Console.WriteLine($"Downloading {Options.ModelRepository} to {options.ModelFolder} (about 500 MB)…");
             await LocalModel.PrepareAsync(Options.ModelRepository, options.ModelFolder);
+            Console.WriteLine($"Downloading a model that reads pages of Korean to {options.PageModelFolder} (about 20 MB)…");
+            await LocalPageModel.PrepareAsync("ko", options.PageModelFolder);
             Console.WriteLine("Ready. The other commands now use it.");
             break;
         case "embedding-server":

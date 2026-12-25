@@ -26,13 +26,13 @@ COPY --from=build /out/licenses /licenses
 COPY --from=runtime /runtime /runtime
 COPY --from=build --chown=1654:1654 /out/data /data
 COPY --from=build /out/app /app
-# Nothing in the container downloads anything: the runtime is in the image, and the model comes in a volume.
+# Nothing in the container downloads anything: the runtime is in the image, and the models come in a volume.
 ENV LMSUPPLY_CACHE_DIR=/runtime \
     HF_HUB_OFFLINE=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     ORT_DISABLE_TELEMETRY=1 \
     PGGSSENCMODE=disable \
-    DOCENT_CONNECTION="Data Source=/data; Embedding=local; Model=/models/multilingual-e5-small"
+    DOCENT_CONNECTION="Data Source=/data; Embedding=local; Model=/models/multilingual-e5-small; Page Reading=local; Page Reading Model=/models/ocr-ko"
 USER 1654
 WORKDIR /data
 VOLUME /data

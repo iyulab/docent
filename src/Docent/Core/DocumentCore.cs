@@ -149,5 +149,5 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         (await store.CountAsync(collection.Uid, ct).ConfigureAwait(false)).GetValueOrDefault(collection.Uid, DocumentCounts.None);
 
     public static Passage Present(DocumentInfo document, PassageRow row) => new(
-        document, row.Text, row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal));
+        document, row.Text, row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal)) { ReadBy = row.Origin?.ReadBy };
 }

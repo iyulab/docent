@@ -24,6 +24,7 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
     private long _behindPassages;
     private int _filesRead;
     private int _embedded;
+    private int _picturesRead;
 
     /// <summary>Something that is ready to be stored: everything that could be refused has been checked.</summary>
     private delegate Task Step(CancellationToken ct);
@@ -97,7 +98,7 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
 
             // What was withheld comes back as it was when its file still has the same content.
             var isSame = look.Finding == Finding.Same || (look.Refused is { } refused && row?.Reason == refused.Reason)
-                || (look.Seen.Hash is { } hash && row?.File.Hash == hash && row.File.Reader == look.Seen.Reader);
+                || (look.Seen.Hash is { } hash && row?.File.Hash == hash && row.File.Reader == look.Seen.Reader && row.Pages?.WaitFor(target.ReaderFor(file.Name).Pictures) is not true);
             changes.Add(new PlannedChange(
                 look.Finding == Finding.Moved ? DocumentOutcome.Renamed : row is null ? DocumentOutcome.Added : isSame ? DocumentOutcome.Unchanged : DocumentOutcome.Changed,
                 file.Name, look.Before?.Name));
@@ -188,7 +189,8 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
 
         // What was withheld shows its content again only after a look at the file.
         var settled = row is not null && row.State != DocumentRow.Withheld && row.Reason is not (DocumentReason.UnreadableFolder or DocumentReason.UnreadableFile)
-            && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)); // What another machine has read stays.
+            && (row.File.Reader == reader.Version || (reader.IsMissing && row.State == DocumentRow.Readable)) // What another machine has read stays.
+            && row.Pages?.WaitFor(reader.Pictures) is not true;
         if (settled && !options.CompareContents && seen.Modified != 0 && row!.File.Modified == seen.Modified && row.File.Size == seen.Size) return new Look(Finding.Same, seen);
         if (file.LeadsOut || (place is not null && !StaysInside(file.Path)))
             return new Look(Finding.Closed, seen with { Modified = 0 }, Refused: new Unread(DocumentReason.UnreadableFile, $"the file cannot be opened: {FolderScan.LeadsOut}"));
@@ -244,7 +246,8 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
         var attributes = reading.Text is { } text && options.Attributes is { } of ? Rules.DocumentAttributes(collection, file.Name, of(file.Name, text) ?? new Dictionary<string, object>()) : null;
         return async c =>
         {
-            var (written, passages) = await target.StoreAsync(reading, attributes, c).ConfigureAwait(false);
+            var (written, passages, pictures) = await target.StoreAsync(reading, attributes, c).ConfigureAwait(false);
+            _picturesRead += pictures;
             await NoteAsync(written, passages, null, c).ConfigureAwait(false);
         };
     }
@@ -271,7 +274,8 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
 
         // Another synchronization was faster, or went another way. Storing the file under its name ends up at the same.
         var reading = await target.ReadAsync(found.Name, found.Path, file, content, needsText: false, ct).ConfigureAwait(false);
-        var (written, passages) = await target.StoreAsync(reading, fallback, ct).ConfigureAwait(false);
+        var (written, passages, pictures) = await target.StoreAsync(reading, fallback, ct).ConfigureAwait(false);
+        _picturesRead += pictures;
         await NoteAsync(written, passages, null, ct).ConfigureAwait(false);
         if ((await target.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(d => d.Name == row.Name) is { } left) await RemoveAsync(left, ct).ConfigureAwait(false);
     }
@@ -337,7 +341,7 @@ internal sealed class FolderSync(IFolderTarget target, CollectionRow collection,
 
         return new FolderSyncResult(place?.Name ?? folder, [.. changes.OrderBy(c => c.Document.Name, StringComparer.Ordinal)],
             [.. rows.Where(r => r.Reason is not null).OrderBy(r => r.Name, StringComparer.Ordinal).Select(r => r.Present(collection))],
-            await target.CountsAsync(ct).ConfigureAwait(false), _filesRead, _embedded);
+            await target.CountsAsync(ct).ConfigureAwait(false), _filesRead, _embedded) { PagesReadFromPictures = _picturesRead };
     }
 
     /// <summary>
