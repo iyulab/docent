@@ -225,7 +225,11 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
         var partial = info.Reason is not null ? new[] { AgentUnread.From(collection.Name, info) } : [];
         if (shown.Count == 0)
         {
-            return new AgentAnswer("no_match", holding.Count > 0 ? $"There are only {Many(holding.Count, "passage")} with these characters." : "These characters are nowhere in the text of this document.")
+            // A model may have taken a letter for another, so this is no proof that the page does not say it.
+            var misread = info.Pages is { FromPictures: > 0 } pages
+                ? $" But {Many(pages.FromPictures, pages.AreSlides ? "slide" : "page")} of it {(pages.FromPictures == 1 ? "was" : "were")} read from pictures, where single letters can be wrong: they may be there all the same. Look with {Search} as well."
+                : "";
+            return new AgentAnswer("no_match", holding.Count > 0 ? $"There are only {Many(holding.Count, "passage")} with these characters." : "These characters are nowhere in the text of this document." + misread)
             {
                 NotCovered = partial, NotCoveredCount = partial.Length,
                 Next = new NextCall(Search, new() { ["query"] = needle, ["collection"] = collection.Name }, "looks in the other documents, also by meaning"),

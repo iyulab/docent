@@ -75,6 +75,11 @@ internal sealed partial class ServerScenarios
                 Text(passage, "read_from") == "picture" && Text(passage, "read_by") == Path.GetFileName(options.PageModelFolder) && passage.GetProperty("page").GetInt32() == 2 && Words(answer).Contains("read from a picture by"));
         }
 
+        var id = Text(Passages(found)[0], "id");
+        found = await CallAsync(agent, "find", new { id, text = "V-99" });
+        Show(Words(found));
+        Check("characters that find does not see in a scan may have been misread, and it says so", Status(found) == "no_match" && Words(found).Contains("read from pictures"));
+
         found = await CallAsync(agent, "search", new { query = "PTFE 밸브 시트의 재고는 몇 개인가요?", limit = 1 });
         Show(Words(found));
         var row = Passages(found)[0];
