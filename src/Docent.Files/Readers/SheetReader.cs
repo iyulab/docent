@@ -12,7 +12,7 @@ internal static partial class SheetReader
     /// <summary>The headers are looked for in so many rows from the top, and what is usual is taken from so many.</summary>
     private const int HeaderWithin = 15, UsualOf = 400;
 
-    private sealed record Row(int Number, IReadOnlyList<Cell> Cells);
+    private sealed record Row(int Number, IReadOnlyList<Cell> Cells, bool IsHidden = false, int Uncalculated = 0);
 
     private readonly record struct Cell(int Column, string Text, string? Comment, int LastColumn, int LastRow);
 
@@ -26,6 +26,8 @@ internal static partial class SheetReader
             var builder = new ExtractionBuilder();
             var sheets = new List<Sheet>();
             var hidden = new List<string>();
+            var others = new List<string>();
+            var uncalculated = 0;
             foreach (var section in json.RootElement.Each("sections"))
             {
                 var name = (section.Word("name") ?? "").ReplaceLineEndings(" ").Trim();
@@ -35,25 +37,36 @@ internal static partial class SheetReader
                     continue;
                 }
 
-                var rows = section.Each("content").Where(b => b.Word("type") == "Table").SelectMany(t => Lay(t.Each("rows"))).ToList();
-                var (from, to) = Headers(rows);
-                sheets.Add(new Sheet(name, from, to, Above(rows, from, to)));
+                var tables = section.Each("content").Where(b => b.Word("type") == "Table").ToList();
+                var unseen = tables.SelectMany(t => t.Each("hidden_columns")).Select(c => c.GetInt32()).ToHashSet();
+                var all = tables.SelectMany(t => Lay(t.Each("rows"))).ToList();
+                var (hiddenRows, hiddenColumns) = (all.Count(r => r.IsHidden && r.Cells.Count > 0), unseen.Count(c => all.Exists(r => r.Cells.Any(x => x.Column == c))));
+                if (hiddenRows + hiddenColumns > 0) others.Add($"{Counted(hiddenRows, hiddenColumns)} of the sheet {name} {(hiddenRows + hiddenColumns == 1 ? "is hidden and was" : "are hidden and were")} left out");
+                uncalculated += all.Sum(r => r.Uncalculated);
+                var rows = all.Where(r => !r.IsHidden).Select(r => r with { Cells = [.. r.Cells.Where(c => !unseen.Contains(c.Column))] }).Where(r => r.Cells.Count > 0).ToList();
 
                 // An empty cell keeps its place, or the values after it would stand under the wrong header. Columns nobody uses have none.
                 var columns = rows.SelectMany(r => r.Cells).Where(c => c.Text.Length > 0).Select(c => c.Column).Distinct().Order().ToArray();
-                foreach (var row in rows)
+                foreach (var (table, (above, to)) in Tables(rows, [.. all.Where(r => r.IsHidden).Select(r => r.Number)]))
                 {
-                    var filled = row.Cells.Where(c => c.Text.Length > 0).ToDictionary(c => c.Column);
-                    if (filled.Count == 0) continue;
-                    var last = filled.Keys.Max();
-                    builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow) : (c, "", c, row.Number))]);
-                }
+                    var from = above?.Number ?? 0;
+                    sheets.Add(new Sheet(name, from, to, Above(table, from, to)));
+                    foreach (var row in table)
+                    {
+                        var filled = row.Cells.Where(c => c.Text.Length > 0).ToDictionary(c => c.Column);
+                        if (filled.Count == 0) continue;
+                        var last = filled.Keys.Max();
+                        builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow) : (c, "", c, row.Number))]);
+                    }
 
-                foreach (var row in rows)
-                    foreach (var cell in row.Cells.Where(c => c.Comment is not null)) builder.AddRow(sheets.Count - 1, row.Number, [(cell.Column, "", cell.LastColumn, cell.LastRow)], cell.Comment);
+                    foreach (var row in table)
+                        foreach (var cell in row.Cells.Where(c => c.Comment is not null)) builder.AddRow(sheets.Count - 1, row.Number, [(cell.Column, "", cell.LastColumn, cell.LastRow)], cell.Comment);
+                }
             }
 
-            var detail = hidden.Count == 0 ? null : $"{hidden.Count} hidden {(hidden.Count == 1 ? "sheet was" : "sheets were")} left out: {string.Join(", ", hidden)}";
+            if (hidden.Count > 0) others.Insert(0, $"{hidden.Count} hidden {(hidden.Count == 1 ? "sheet was" : "sheets were")} left out: {string.Join(", ", hidden)}");
+            if (uncalculated > 0) others.Add($"{uncalculated} {(uncalculated == 1 ? "formula has" : "formulas have")} no result in the file, since no program calculated {(uncalculated == 1 ? "it" : "them")}");
+            var detail = others.Count == 0 ? null : string.Join("; ", others);
             var read = detail is null ? builder.Build() : builder.Count == 0 ? Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {detail}") : builder.Build(DocumentReason.Partial, detail);
             return read with { Sheets = sheets };
         }
@@ -77,6 +90,7 @@ internal static partial class SheetReader
             if (number <= before) number = before + 1;
             before = number;
             var cells = new List<Cell>();
+            var uncalculated = 0;
             var column = 1;
             foreach (var cell in row.Each("cells"))
             {
@@ -84,38 +98,94 @@ internal static partial class SheetReader
                 var (last, bottom) = (column + Math.Max((int)cell.Number("col_span"), 1) - 1, number + Math.Max((int)cell.Number("row_span"), 1) - 1);
                 var text = string.Join(' ', cell.Each("content").Select(Words).Where(w => w.Length > 0));
                 var comment = cell.Word("comment")?.Trim();
+                if (cell.Is("uncalculated")) uncalculated++;
                 if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, last, bottom));
                 if (bottom > number)
                     for (var c = column; c <= last && c - column < 1_000; c++) covered[c] = bottom;
                 column = last + 1;
             }
 
-            if (cells.Count > 0) laid.Add(new Row(number, cells));
+            // What a filter hides for now is in the list all the same.
+            if (cells.Count + uncalculated > 0) laid.Add(new Row(number, cells, row.Word("visibility") == "hidden", uncalculated));
         }
 
         return laid;
     }
 
+    private static string Counted(int rows, int columns) => string.Join(" and ", new[] { (rows, "row"), (columns, "column") }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}{(c.Item1 == 1 ? "" : "s")}"));
+
     /// <summary>
-    /// The first row that is about as full as the rows of this sheet usually are and holds words only. Where its cells reach down into
-    /// the rows below, those are headers as well. A sheet without such a row has none: a guess would be searched with every passage.
+    /// The tables of a sheet, one below the other, each with its headers. After empty rows another table begins when it brings a title
+    /// or headers of its own. Otherwise the rows go on under the headers there are.
     /// </summary>
-    private static (int From, int To) Headers(List<Row> rows)
+    private static List<(List<Row> Rows, (Row? From, int To) Headers)> Tables(List<Row> rows, HashSet<int> hidden)
+    {
+        var tables = new List<(List<Row> Rows, (Row? From, int To) Headers)>();
+        for (var i = 0; i < rows.Count;)
+        {
+            var next = i + 1;
+            while (next < rows.Count && Follows(rows[next - 1], rows[next].Number)) next++;
+            var part = rows[i..next];
+            i = next;
+            if (tables.Count == 0 || tables[^1].Headers.From is null && !IsTitle(part[0]))
+            {
+                // A title can stand apart from its table.
+                if (tables.Count > 0) tables[^1].Rows.AddRange(part);
+                else tables.Add((part, default));
+                tables[^1] = (tables[^1].Rows, Headers(tables[^1].Rows));
+                continue;
+            }
+
+            var own = Headers(part);
+            if (IsTitle(part[0]) || (own.From is { } above && HasFiguresBelow(part, above, own.To))) tables.Add((part, own));
+            else tables[^1].Rows.AddRange(part);
+        }
+
+        return tables;
+
+        // Whether no empty row lies between.
+        bool Follows(Row row, int number)
+        {
+            var end = Math.Max(row.Number, row.Cells.Max(c => c.LastRow)) + 1;
+            while (end < number && hidden.Contains(end)) end++;
+            return number <= end;
+        }
+
+        static bool IsTitle(Row row) => row.Cells.Count(c => c.Text.Length > 0) == 1 && IsWords(row);
+
+        // Words above figures: the row says what the figures are.
+        static bool HasFiguresBelow(List<Row> rows, Row above, int to)
+        {
+            var below = rows.Where(r => r.Number > to).ToList();
+            return above.Cells.Any(h => below.Count(r => r.Cells.Any(c => c.Column == h.Column && Figures().IsMatch(c.Text))) * 2 > below.Count);
+        }
+    }
+
+    /// <summary>
+    /// The first row that is about as full as the rows of this table usually are and holds words only. Where its cells reach down into
+    /// the rows below, or over several columns that have words of their own below, those are headers as well. A table without such a row
+    /// has none: a guess would be searched with every passage.
+    /// </summary>
+    private static (Row? From, int To) Headers(List<Row> rows)
     {
         var filled = rows.Select(r => r.Cells.Count(c => c.Text.Length > 0)).ToList();
         if (filled.Count < 2) return default;
+
+        // Two headers over two columns each fill four, but one cell over all columns is a title.
+        var wide = rows.Select((r, i) => filled[i] < 2 ? filled[i] : r.Cells.Where(c => c.Text.Length > 0).Sum(c => c.LastColumn - c.Column + 1)).ToList();
         var sizes = filled.Take(UsualOf).Order().ToList();
         var least = Math.Max(2, 0.75 * sizes[sizes.Count / 2]);
         for (var i = 0; i < Math.Min(rows.Count - 1, HeaderWithin); i++)
         {
-            if (filled[i] < least || !IsWords(rows[i])) continue;
+            if (wide[i] < least || !IsWords(rows[i])) continue;
 
             // Headers are as full as what they head. When a row of words below is much fuller, this one is a title.
-            if (Enumerable.Range(i + 1, Math.Max(0, Math.Min(rows.Count - 1, HeaderWithin) - i - 1)).Any(j => filled[j] >= 1.5 * filled[i] && IsWords(rows[j]))) continue;
+            if (Enumerable.Range(i + 1, Math.Max(0, Math.Min(rows.Count - 1, HeaderWithin) - i - 1)).Any(j => filled[j] >= 1.5 * wide[i] && IsWords(rows[j]))) continue;
             var to = rows[i].Cells.Max(c => c.LastRow);
+            if (rows[i].Cells.Any(c => c.Text.Length > 0 && c.LastColumn > c.Column)) to = Math.Max(to, rows[i].Number + 1);
             var last = i;
             while (last + 1 < rows.Count - 1 && rows[last + 1].Number <= to && last - i < 4 && IsWords(rows[last + 1])) last++;
-            return (rows[i].Number, rows[last].Number);
+            return (rows[i], rows[last].Number);
         }
 
         return default;

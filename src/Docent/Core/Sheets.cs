@@ -21,7 +21,7 @@ internal sealed record SheetRow(int Sheet, int Row, IReadOnlyList<SheetCell> Cel
 /// <summary>What stands above a column.</summary>
 internal readonly record struct ColumnHeader(int Column, string Text);
 
-/// <summary>A sheet of a workbook.</summary>
+/// <summary>A sheet of a workbook, or one of several tables below each other in it.</summary>
 /// <param name="Name">Its name.</param>
 /// <param name="HeaderFrom">The first row of the headers; 0 when there are none.</param>
 /// <param name="HeaderTo">The last row of the headers.</param>
@@ -57,7 +57,7 @@ internal sealed class SheetSplitter(Extraction extraction, Func<string, string, 
             {
                 // Searched with the words of its cell or row, it would come before the row itself.
                 foreach (var (start, end) in cut(blocks[at].Start, blocks[at].End, ""))
-                    yield return (start, end, Origin(sheet, row.Cells, row.Row, row.Row, isComment: true), "");
+                    yield return (start, end, Origin(sheet, row.Cells, row.Row, row.Cells.Max(c => c.LastRow), isComment: true), "");
                 at++;
                 continue;
             }

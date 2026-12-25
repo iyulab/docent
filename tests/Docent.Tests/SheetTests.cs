@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using Docent.Core;
 using Docent.Quickstart;
@@ -97,7 +98,7 @@ public sealed class SheetReaderTests
 
         Assert.All(seen, r => Assert.Equal((seen[0].Text, seen[0].Detail), (r.Text, r.Detail)));
         Assert.All(seen, r => Assert.Equal(Places(seen[0], 1000), Places(r, 1000)));
-        Assert.Contains("| V-13 | 9 | 66% | 2026-04-08 | 정비 2팀", seen[0].Text);
+        Assert.Contains("| V-13 | 9 | 66.0% | 2026-04-08 | 정비 2팀", seen[0].Text);
         Assert.Contains("| 합계 | 192", seen[0].Text);
     }
 
@@ -118,6 +119,47 @@ public sealed class SheetReaderTests
             var last = Assert.Single(new Splitter(1000, null).Split(read).TakeLast(1)).Origin!;
             return last.ColumnHeaders is null ? null : $"{last.HeaderCells} {last.ColumnHeaders}";
         }
+    }
+
+    [Fact]
+    public void A_second_table_on_a_sheet_has_its_own_headers()
+    {
+        var read = Read([["설비 번호", "이름"], ["M-1", "프레스"], ["M-2", "오븐"], ["M-3", "건조로"], [], ["직원 연락망"], ["성명", "부서", "내선"], ["김하나", "총무", "7000"], ["이둘", "전산", "7013"], ["박셋", "경비", "7026"]]);
+
+        var passages = new Splitter(1000, null).Split(read);
+
+        Assert.Equal([("M-1", "설비 번호 | 이름"), ("김하나", "성명 | 부서 | 내선")],
+            passages.Where(p => p.Origin!.ColumnHeaders is not null).Select(p => (read.Text[p.Start..p.End].Split(' ')[0], p.Origin!.ColumnHeaders!)));
+        Assert.Equal("A8:C10", passages[^1].Origin!.Cells);
+    }
+
+    [Fact]
+    public void Two_rows_of_headers_are_read_as_one()
+    {
+        var workbook = Edit(Workbook.Write(("표", [["구분", "상반기", "", "하반기", ""], ["", "계획", "실적", "계획", "실적"], ["내수", "31", "37", "34", "39"], ["수출", "41", "47", "44", "49"], ["위탁", "51", "57", "54", "59"]])),
+            sheet => sheet.Replace("</sheetData>", "</sheetData><mergeCells count=\"3\"><mergeCell ref=\"A1:A2\"/><mergeCell ref=\"B1:C1\"/><mergeCell ref=\"D1:E1\"/></mergeCells>", StringComparison.Ordinal));
+
+        var last = new Splitter(1000, null).Split(FileReaders.For("a.xlsx").Read(workbook))[^1].Origin!;
+
+        Assert.Equal(("A3:E5", "A1:E2", "구분 | 상반기 계획 | 상반기 실적 | 하반기 계획 | 하반기 실적"), (last.Cells, last.HeaderCells, last.ColumnHeaders));
+    }
+
+    [Fact]
+    public void What_a_sheet_hides_or_nobody_calculated_is_said()
+    {
+        var workbook = Edit(Workbook.Write(("표", [["품목", "단가", "원가"], ["볼트", "120", "77"], ["너트", "130", "88"], ["못", "140", "99"]])), sheet => sheet
+            .Replace("<sheetData>", "<cols><col min=\"3\" max=\"3\" width=\"9\" hidden=\"1\"/></cols><sheetData>", StringComparison.Ordinal)
+            .Replace("<row r=\"3\">", "<row r=\"3\" hidden=\"1\">", StringComparison.Ordinal)
+            .Replace("<v>140</v>", "<f>B2+20</f>", StringComparison.Ordinal));
+
+        var read = FileReaders.For("a.xlsx").Read(workbook);
+
+        Assert.Equal("partial", read.Reason);
+        Assert.Equal("1 row and 1 column of the sheet 표 are hidden and were left out; 1 formula has no result in the file, since no program calculated it", read.Detail);
+        Assert.DoesNotContain("너트", read.Text);
+        Assert.DoesNotContain("원가", read.Text);
+        Assert.DoesNotContain("77", read.Text);
+        Assert.Contains("볼트 | 120", read.Text);
     }
 
     [Theory]
@@ -149,6 +191,24 @@ public sealed class SheetReaderTests
         var read = Read([headers, .. Enumerable.Range(1, 20).Select(i => Enumerable.Range(1, 8).Select(c => $"{i * c}").ToArray())]);
 
         Assert.All(new Splitter(1000, meter).Split(read), p => Assert.InRange(meter.Count($"{p.SearchText}\n{read.Text[p.Start..p.End]}"), 1, 60));
+    }
+
+    /// <summary>The workbook with the XML of its first sheet changed.</summary>
+    private static byte[] Edit(byte[] workbook, Func<string, string> change)
+    {
+        using var file = new MemoryStream();
+        file.Write(workbook);
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
+            string sheet;
+            using (var reader = new StreamReader(entry.Open())) sheet = reader.ReadToEnd();
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
+            writer.Write(change(sheet));
+        }
+
+        return file.ToArray();
     }
 
     private static Extraction Read(string[][] rows) => FileReaders.For("a.xlsx").Read(Workbook.Write(("표", rows)));
