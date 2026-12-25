@@ -28,7 +28,8 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
 /// <param name="Page">The page it is on, from 1, in formats that have pages.</param>
 /// <param name="ReadBy">The model that read it from a picture; null when the words are the file's own.</param>
 /// <param name="Row">What of a workbook it is; null in other documents.</param>
-internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null);
+/// <param name="IsNotes">Whether it is what the speaker noted for the slide.</param>
+internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null, bool IsNotes = false);
 
 /// <summary>What a reader could not see on the pages of a file.</summary>
 /// <param name="Count">How many pages there are.</param>
@@ -37,13 +38,32 @@ internal readonly record struct Block(int Start, int End, int Heading, int? Page
 /// <param name="Sparse">Pages with hardly any words that show something else as well. Nothing says that words are missing.</param>
 /// <param name="Broken">Those of the missing whose parts or fonts are broken, so that their picture may lack the same.</param>
 /// <param name="Others">What else was left out, in words.</param>
-internal sealed record PageNeeds(int Count, IReadOnlyList<int> Missing, IReadOnlyList<int> Pictured, IReadOnlyList<int> Sparse, IReadOnlyList<int> Broken, IReadOnlyList<string> Others)
+/// <param name="AreSlides">Whether the pages are slides, to call them so.</param>
+/// <param name="CanBeDrawn">Whether there is a way to see the pictures at all.</param>
+internal sealed record PageNeeds(int Count, IReadOnlyList<int> Missing, IReadOnlyList<int> Pictured, IReadOnlyList<int> Sparse, IReadOnlyList<int> Broken, IReadOnlyList<string> Others, bool AreSlides = false, bool CanBeDrawn = true)
 {
     /// <summary>The pages worth a look at their picture, in order.</summary>
-    public IReadOnlyList<int> Wanted() => [.. Missing.Concat(Pictured).Concat(Sparse).Order()];
+    public IReadOnlyList<int> Wanted() => CanBeDrawn ? [.. Missing.Concat(Pictured).Concat(Sparse).Order()] : [];
+
+    /// <summary>The extraction as it is when nobody looks at the pictures of the pages.</summary>
+    public Extraction Told(ExtractionBuilder builder)
+    {
+        if (builder.Count == 0 && Broken.Count > 0) return With(Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for"));
+        if (builder.Count == 0 && Others.Count > 0) return With(Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {string.Join("; ", Others)}"));
+        var details = new List<string>();
+        if (Missing.Count > 0) details.Add($"{Name(Missing)} could not be read, or not wholly");
+        if (Pictured.Count > 0) details.Add($"what {Name(Pictured)} {(Pictured.Count == 1 ? "shows" : "show")} is mostly a picture, and words that are part of it are not read");
+        details.AddRange(Others);
+        return With(details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details)));
+
+        Extraction With(Extraction read) => read with { Needs = this, Pages = Unseen() };
+    }
+
+    /// <summary>Pages by their numbers.</summary>
+    public string Name(IReadOnlyList<int> pages) => DocumentPages.Name(pages, AreSlides);
 
     /// <summary>How far the pages were read while nobody looked at the pictures.</summary>
-    public PageFacts Unseen() => new(Count, Missing.Count + Pictured.Count + Sparse.Count, 0, null, null, 0, null, [.. Missing.Concat(Pictured).Order()], 0);
+    public PageFacts Unseen() => new(Count, Wanted().Count, 0, null, null, 0, null, [.. Missing.Concat(Pictured).Order()], 0, AreSlides);
 }
 
 /// <summary>Puts an extraction together, one block per line.</summary>
@@ -70,14 +90,14 @@ internal sealed class ExtractionBuilder
     public string Text => _text.ToString();
 
     /// <summary>Adds a block unless it is blank.</summary>
-    public void Add(string text, int heading = 0, int? page = null, string? readBy = null)
+    public void Add(string text, int heading = 0, int? page = null, string? readBy = null, bool isNotes = false)
     {
         text = Storable(text).Trim();
         if (text.Length == 0) return;
         if (_text.Length > 0) _text.Append('\n');
         var start = _text.Length;
         _text.Append(text);
-        _blocks.Add(new Block(start, _text.Length, heading, page, readBy));
+        _blocks.Add(new Block(start, _text.Length, heading, page, readBy, IsNotes: isNotes));
     }
 
     /// <summary>Adds a row of a sheet, or a comment on one of its cells.</summary>

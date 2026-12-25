@@ -17,6 +17,7 @@ internal sealed class FileReading : IFileReading
     public IPagePictures Draw(string name, byte[] content) => Path.GetExtension(name).ToLowerInvariant() switch
     {
         ".pdf" => new PdfPictures(content),
+        ".pptx" or ".pptm" or ".ppsx" => new SlidePictures(content),
         _ => new NoPictures(),
     };
 }

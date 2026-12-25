@@ -10,6 +10,7 @@ var app = new Scenarios(options);
 var files = new FileScenarios(options);
 var pictures = new PictureScenarios(options);
 var sheets = new SheetScenarios(options);
+var slides = new SlideScenarios(options);
 var server = new ServerScenarios(options);
 try
 {
@@ -42,6 +43,7 @@ try
         case "pictures-remote": await pictures.Remote(); break;
         case "sheets": await sheets.Find(); break;
         case "sheets-large": await sheets.Large(); break;
+        case "slides": await slides.Find(); break;
         case "server-same": await server.Same(); break;
         case "server-upload": await server.Upload(); break;
         case "server-keys": await server.Keys(); break;
@@ -92,6 +94,7 @@ try
             await pictures.Remote();
             await sheets.Find();
             await sheets.Large();
+            await slides.Find();
             break;
         case "prepare-model":
             Console.WriteLine($"Downloading {Options.ModelRepository} to {options.ModelFolder} (about 500 MB)…");

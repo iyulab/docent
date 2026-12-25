@@ -84,6 +84,13 @@ internal static class WordReader
         hidden += inside;
     }
 
+    /// <summary>The words of a paragraph in a format that hides none.</summary>
+    internal static string Words(JsonElement paragraph)
+    {
+        var hidden = 0;
+        return Words(paragraph, ref hidden);
+    }
+
     /// <summary>The words of a paragraph, after the number Word counts for it: «제3조» is how others refer to it. A bullet only says that this is a list.</summary>
     /// <param name="paragraph">The paragraph.</param>
     /// <param name="hidden">Raised by the characters that Word does not show. Who opens the document does not find them, so they are not quoted.</param>

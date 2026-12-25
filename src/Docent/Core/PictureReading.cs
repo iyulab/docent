@@ -85,7 +85,7 @@ internal sealed class PictureReading(IPageReader reader, IPageStore store, int l
 
     public ValueTask DisposeAsync() => reader.DisposeAsync();
 
-    private const string NotDrawn = "the page cannot be drawn", NotWhole = "parts of the page cannot be drawn";
+    private const string NotDrawn = "it cannot be drawn", NotWhole = "parts of it cannot be drawn";
 
     private Extraction Together(Extraction read, PageNeeds needs, IReadOnlyList<int> wanted, IReadOnlyList<int> given, Dictionary<int, PageAnswer> answers)
     {
@@ -106,15 +106,15 @@ internal sealed class PictureReading(IPageReader reader, IPageStore store, int l
             foreach (var line in text.Split('\n')) builder.Add(line, 0, page, reader.Model);
         }
 
-        var details = problems.GroupBy(p => p.Problem).Select(g => $"{DocumentPages.Name([.. g.Select(p => p.Page)])} could not be read from {(g.Count() == 1 ? "its picture" : "their pictures")}{(g.Key == NotWhole ? " wholly" : "")}: {g.Key}").ToList();
+        var details = problems.GroupBy(p => p.Problem).Select(g => $"{needs.Name([.. g.Select(p => p.Page)])} could not be read from {(g.Count() == 1 ? "its picture" : "their pictures")}{(g.Key == NotWhole ? " wholly" : "")}: {g.Key}").ToList();
         var over = wanted.Skip(given.Count).ToArray();
-        if (over.Length > 0) details.Add($"{DocumentPages.Name(over)} {(over.Length == 1 ? "was not read from its picture" : "were not read from their pictures")}: the limit is {limit} pages in a document");
+        if (over.Length > 0) details.Add($"{needs.Name(over)} {(over.Length == 1 ? "was not read from its picture" : "were not read from their pictures")}: the limit is {limit} pages in a document");
         details.AddRange(needs.Others);
 
         var unread = problems.Select(p => p.Page).Concat(over).Order().ToArray();
         var reason = builder.Count > 0 ? (details.Count == 0 ? null : DocumentReason.Partial) : unread.Length > 0 ? DocumentReason.PicturesNotRead : DocumentReason.NoText;
         var detail = details.Count > 0 ? string.Join("; ", details) : builder.Count > 0 ? null : $"it holds no text, and {reader.Model} saw none in the pictures of its pages";
-        var facts = new PageFacts(needs.Count, wanted.Count, fromPictures, reader.Model, reader.Version, problems.Count(p => p.Problem != NotDrawn && answers[p.Page].Text is null), over.Length > 0 ? limit : null, unread, unclear);
+        var facts = new PageFacts(needs.Count, wanted.Count, fromPictures, reader.Model, reader.Version, problems.Count(p => p.Problem != NotDrawn && answers[p.Page].Text is null), over.Length > 0 ? limit : null, unread, unclear, needs.AreSlides);
         return builder.Build(reason, detail) with { Needs = needs, Pages = facts };
     }
 

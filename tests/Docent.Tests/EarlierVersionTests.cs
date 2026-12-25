@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using Docent.Quickstart;
 using Xunit;
 
 namespace Docent.Tests;
@@ -89,6 +90,35 @@ public abstract class EarlierVersionTests : IAsyncLifetime
         Assert.Equal((2, 0), (synced.Counts.Searchable, synced.Counts.Lagging));
         Assert.Contains("교육비", (await documents.SearchAsync("교육비", top: 1)).Passages[0].Text);
         Assert.DoesNotContain((await documents.SearchAsync("출장 숙박비", 50)).Passages, p => p.Text.Contains("출장"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public async Task What_it_could_not_read_is_filled_in_and_the_rest_is_not_embedded_again(string version)
+    {
+        _folder.Write("oven.md", "# 설비\n\n## 경화\n\n오븐 온도를 네 시간 유지한다.\n");
+        foreach (var name in new[] { "readable/공정/oven-manual.pdf", "pictures/inspection-scan.pdf", "sheets/valves-2026.xlsx", "slides/curing-training.pptx" })
+        {
+            File.Copy(Path.Combine(SampleDocuments.Root, name), _folder.At(Path.GetFileName(name)));
+            _folder.Age(Path.GetFileName(name));
+        }
+
+        await MakeAsync(version);
+        await using var models = MockModelServer.Start();
+        models.Sight = _ => Task.FromResult("경보가 울리면 붉은 단추를 누른다.");
+        await using var docent = await Store.OpenAsync($"{Store.Deterministic};Page Reading=openai;Page Reading Endpoint={models.Endpoint};Page Reading Model={MockModelServer.VisionModel}");
+        var documents = (await docent.Collections.GetAsync("notes")).Documents;
+        Assert.Equal(["inspection-scan.pdf", "curing-training.pptx", "valves-2026.xlsx"], (await documents.ListAsync()).Where(d => !d.IsReadable).Select(d => d.Name).OrderBy(n => n[0] == 'i' ? 0 : n[0]));
+        var before = (await documents.GetAsync("oven.md"))!;
+
+        var synced = await documents.SyncFolderAsync(_folder.Path);
+
+        Assert.Equal((5L, 4), (synced.Counts.Searchable, synced.PagesReadFromPictures));
+        Assert.Equal(["curing-training.pptx", "inspection-scan.pdf", "valves-2026.xlsx"], synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed && c.Document.Name != "oven-manual.pdf").Select(c => c.Document.Name).Order(StringComparer.Ordinal));
+        var after = (await documents.GetAsync("oven.md"))!;
+        Assert.Equal((before.Info.Version, before.Text), (after.Info.Version, after.Text));
+        Assert.Equal("예비품", (await documents.SearchAsync("PTFE 재고", top: 1)).Passages[0].Sheet);
+        Assert.Equal(2, (await documents.SearchAsync("C-305 172 ℃", top: 1)).Passages[0].Slide);
     }
 
     private static async Task<IEnumerable<string>> IdsAsync(DocentCollection notes, Dictionary<string, object> where) =>

@@ -79,6 +79,8 @@ public sealed class ReaderTests
     [InlineData(".hwp")]
     [InlineData(".xlsx")]
     [InlineData(".xls")]
+    [InlineData(".pptx")]
+    [InlineData(".ppt")]
     public void Any_bytes_give_a_reason_not_an_exception(string extension)
     {
         Assert.Equal(DocumentReason.Empty, FileReaders.For("x" + extension).Read([]).Reason);
@@ -113,7 +115,7 @@ public sealed class ReaderTests
     [InlineData(90)]
     public void A_file_cut_short_is_damaged_not_quoted(int percent)
     {
-        foreach (var name in new[] { "공정/oven-manual.pdf", "공정/mold-check.docx", "인사/travel-cost.doc", "인사/leave-rule.hwpx", "../sheets/valves-2026.xlsx", "../sheets/valves-2026.xls" })
+        foreach (var name in new[] { "공정/oven-manual.pdf", "공정/mold-check.docx", "인사/travel-cost.doc", "인사/leave-rule.hwpx", "../sheets/valves-2026.xlsx", "../sheets/valves-2026.xls", "../slides/curing-training.pptx", "../slides/curing-training.ppt" })
         {
             var whole = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, name));
             var read = FileReaders.For(name).Read(whole[..(whole.Length * percent / 100)]);

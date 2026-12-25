@@ -99,20 +99,7 @@ internal static partial class PdfReader
         if (fields > 0) leftOut.Add($"it is a form, and what is filled into {(fields == 1 ? "one of its fields" : $"{fields} of its fields")} is not read");
 
         var needs = new PageNeeds(count, missing, pictured, sparse, broke, leftOut);
-        return Told(builder, needs) with { Needs = needs, Pages = needs.Unseen() };
-    }
-
-    /// <summary>The extraction as it is when nobody looks at the pictures of the pages.</summary>
-    private static Extraction Told(ExtractionBuilder builder, PageNeeds needs)
-    {
-        var (missing, pictured, leftOut) = (needs.Missing, needs.Pictured, needs.Others);
-        if (builder.Count == 0 && needs.Broken.Count > 0) return Extraction.Unreadable(DocumentReason.Damaged, "its letters cannot be told: its pages are broken, or the fonts do not say what the letters stand for");
-        if (builder.Count == 0 && leftOut.Count > 0) return Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {string.Join("; ", leftOut)}");
-        var details = new List<string>();
-        if (missing.Count > 0) details.Add($"{DocumentPages.Name(missing)} could not be read, or not wholly");
-        if (pictured.Count > 0) details.Add($"what {DocumentPages.Name(pictured)} {(pictured.Count == 1 ? "shows" : "show")} is mostly a picture, and words that are part of it are not read");
-        details.AddRange(leftOut);
-        return details.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", details));
+        return needs.Told(builder);
     }
 
     /// <summary>The letters of a field's value; none for a box, whose mark is a part of the page.</summary>

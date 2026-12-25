@@ -40,7 +40,7 @@ public static class DocumentReason
     public const string Partial = "partial";
 }
 
-/// <summary>How far the pages of a document were read.</summary>
+/// <summary>How far the pages of a document, or the slides of a presentation, were read.</summary>
 /// <param name="Count">How many pages it has.</param>
 /// <param name="FromPictures">How many of them a model was shown as pictures and read, because the file holds few or no words for them.</param>
 /// <param name="ReadBy">The model that read them; null when none did.</param>
@@ -48,12 +48,15 @@ public static class DocumentReason
 /// <param name="UnclearLines">How many lines the model saw in the pictures and could not make out. They are left out.</param>
 public sealed record DocumentPages(int Count, int FromPictures, string? ReadBy, IReadOnlyList<int> Unread, int UnclearLines)
 {
+    /// <summary>Whether they are slides. Hidden ones count.</summary>
+    public bool AreSlides { get; init; }
+
     /// <summary>For example <c>3 of 9 pages read from pictures by ocr-ko</c>; empty when none were.</summary>
     public override string ToString() => FromPictures == 0 ? "" : string.Create(CultureInfo.InvariantCulture,
-        $"{FromPictures} of {Count} {(Count == 1 ? "page" : "pages")} read from pictures by {ReadBy}{(UnclearLines == 0 ? "" : $", {UnclearLines} unclear {(UnclearLines == 1 ? "line" : "lines")} left out")}");
+        $"{FromPictures} of {Count} {(AreSlides ? "slide" : "page")}{(Count == 1 ? "" : "s")} read from pictures by {ReadBy}{(UnclearLines == 0 ? "" : $", {UnclearLines} unclear {(UnclearLines == 1 ? "line" : "lines")} left out")}");
 
     /// <summary>Pages by their numbers, those that follow each other as one stretch: <c>pages 2, 5-9</c>.</summary>
-    internal static string Name(IReadOnlyList<int> numbers)
+    internal static string Name(IReadOnlyList<int> numbers, bool areSlides = false)
     {
         var stretches = new List<string>();
         for (var i = 0; i < numbers.Count;)
@@ -64,7 +67,7 @@ public sealed record DocumentPages(int Count, int FromPictures, string? ReadBy, 
             stretches.Add(first == last ? $"{first}" : $"{first}-{last}");
         }
 
-        return $"{(numbers.Count == 1 ? "page" : "pages")} {string.Join(", ", stretches)}";
+        return $"{(areSlides ? "slide" : "page")}{(numbers.Count == 1 ? "" : "s")} {string.Join(", ", stretches)}";
     }
 }
 
@@ -194,7 +197,7 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
     }
 
     /// <summary>The document and the place, then the words.</summary>
-    public override string ToString() => $"{Document.Name}, {Place}{(ReadBy is null ? "" : " — check the page before you rely on a number")}{(ColumnHeaders is null ? "" : $"\n  under: {ColumnHeaders}   ({HeaderCells})")}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
+    public override string ToString() => $"{Document.Name}, {Place}{(ReadBy is null ? "" : $" — check the {(Slide is null ? "page" : "slide")} before you rely on a number")}{(ColumnHeaders is null ? "" : $"\n  under: {ColumnHeaders}   ({HeaderCells})")}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
 }
 
 /// <summary>Passages read again by location.</summary>
@@ -271,7 +274,7 @@ public sealed record DocumentSearchExplanation(
             text.Append(CultureInfo.InvariantCulture, $"\nnot searchable yet: {LaggingDocuments} {(LaggingDocuments == 1 ? "document" : "documents")}");
         if (NotCoveredCount > 0)
         {
-            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read, or only in part — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name}{(d is { IsReadable: true, Pages.Unread: { Count: > 0 } unread } ? $" {DocumentPages.Name(unread)}" : "")} ({d.Reason})"));
+            text.Append(CultureInfo.InvariantCulture, $"\nnot covered: {NotCoveredCount} could not be read, or only in part — ").AppendJoin(", ", NotCovered.Take(Named).Select(d => $"{d.Name}{(d is { IsReadable: true, Pages: { Unread: { Count: > 0 } unread, AreSlides: var areSlides } } ? $" {DocumentPages.Name(unread, areSlides)}" : "")} ({d.Reason})"));
             if (NotCoveredCount > Named) text.Append(CultureInfo.InvariantCulture, $" and {NotCoveredCount - Math.Min(Named, NotCovered.Count)} more");
         }
 

@@ -21,14 +21,16 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
     {
         var passages = new List<PassageSpan>();
         var path = new List<(int Level, string Text)>();
-        (int Start, int End, int? Page, int Heading, string? ReadBy)? open = null;
+        (int Start, int End, int? Page, int Heading, string? ReadBy, bool IsNotes)? open = null;
+        var areSlides = extraction.Needs?.AreSlides == true;
 
+        int? slide = null;
         void Close()
         {
             if (open is not { } section) return;
             string[] headings = [.. path.Select(h => h.Text)];
             foreach (var (start, end) in Cut(extraction.Text, section.Start, section.End))
-                passages.Add(new PassageSpan(start, end, section.Page, headings, tokens is { IsExact: true } ? tokens.Count(extraction.Text[start..end]) : null, section.ReadBy is null ? null : new PassageOrigin(section.ReadBy)));
+                passages.Add(new PassageSpan(start, end, section.Page, headings, tokens is { IsExact: true } ? tokens.Count(extraction.Text[start..end]) : null, section.ReadBy is null && !areSlides ? null : new PassageOrigin(section.ReadBy, IsSlide: areSlides, IsNotes: section.IsNotes)));
             open = null;
         }
 
@@ -51,17 +53,18 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
             var level = block.End - block.Start <= LongestHeading ? block.Heading : 0;
 
             // A heading starts a section, unless it stands directly below a higher heading.
-            if (open is { } now && (now.Page != block.Page || now.ReadBy != block.ReadBy || (level > 0 && (now.Heading == 0 || level <= now.Heading)))) Close();
+            if (open is { } now && (now.Page != block.Page || now.ReadBy != block.ReadBy || now.IsNotes != block.IsNotes || (level > 0 && (now.Heading == 0 || level <= now.Heading)))) Close();
 
-            // Which heading a picture stands under is not known.
-            if (block.ReadBy is not null) path.Clear();
+            // Which heading a picture stands under is not known. The title of a slide ends with the slide.
+            if (block.ReadBy is not null || (areSlides && slide != block.Page)) path.Clear();
+            slide = block.Page;
             if (level > 0)
             {
                 path.RemoveAll(h => h.Level >= level);
                 path.Add((level, extraction.Text[block.Start..block.End].ReplaceLineEndings(" ")));
             }
 
-            open = (open?.Start ?? block.Start, block.End, block.Page, level, block.ReadBy);
+            open = (open?.Start ?? block.Start, block.End, block.Page, level, block.ReadBy, block.IsNotes);
         }
 
         Close();

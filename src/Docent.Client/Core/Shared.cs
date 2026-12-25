@@ -44,7 +44,8 @@ internal sealed record FileFacts(string? Hash, long Size, long Modified, string 
 /// <param name="Limit">The most pages that were given to the model, when there were more.</param>
 /// <param name="Unread">The pages that could not be read, or not wholly.</param>
 /// <param name="Unclear">How many lines the model could not make out.</param>
-internal sealed record PageFacts(int Count, int Wanted, int FromPictures, string? ReadBy, string? Reader, int Failed, int? Limit, IReadOnlyList<int> Unread, int Unclear)
+/// <param name="AreSlides">Whether they are slides.</param>
+internal sealed record PageFacts(int Count, int Wanted, int FromPictures, string? ReadBy, string? Reader, int Failed, int? Limit, IReadOnlyList<int> Unread, int Unclear, bool AreSlides = false)
 {
     /// <summary>Whether a look at the pictures with this reader may give more than there is.</summary>
     public bool WaitFor(PictureReaderFacts? pictures) => pictures is not null && Wanted > 0 && (Reader != pictures.Version || Failed > 0 || Limit < pictures.Limit);
@@ -72,7 +73,7 @@ internal sealed record DocumentRow(
     public DocumentInfo Present(CollectionRow collection) => new(
         Name, Rules.Typed(collection, Rules.FromJson(Attributes)), State == Readable ? Passages : 0, Reason, Detail, Index, Version, File.Size, File.Hash, File.Reader, UpdatedAt)
     {
-        Pages = Pages is null ? null : new DocumentPages(Pages.Count, Pages.FromPictures, Pages.FromPictures == 0 ? null : Pages.ReadBy, Pages.Unread, Pages.Unclear),
+        Pages = Pages is null ? null : new DocumentPages(Pages.Count, Pages.FromPictures, Pages.FromPictures == 0 ? null : Pages.ReadBy, Pages.Unread, Pages.Unclear) { AreSlides = Pages.AreSlides },
     };
 }
 

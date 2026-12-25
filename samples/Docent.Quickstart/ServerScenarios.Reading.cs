@@ -5,12 +5,12 @@ using static Docent.Quickstart.Output;
 
 namespace Docent.Quickstart;
 
-/// <summary>Pages that are pictures, read by a server.</summary>
+/// <summary>Pages that are pictures, workbooks and slides, read by a server.</summary>
 internal sealed partial class ServerScenarios
 {
     public async Task Reading()
     {
-        Title("server-reading — scanned pages in a network without a way out, read by a model from the image of the models");
+        Title("server-reading — scanned pages, workbooks and slides in a network without a way out, read by a model from the image of the models");
         const string image = "docent-quickstart-model";
         var id = $"docent-quickstart-{Guid.NewGuid().ToString("N")[..8]}";
         await ServerContainer.BuiltAsync();
@@ -22,6 +22,8 @@ internal sealed partial class ServerScenarios
             var files = await Docker.RunAsync("create", "--platform", "linux/amd64", "--volume", $"{id}:/models", image, "files");
             await Docker.RunAsync("rm", files.Split('\n')[^1]);
             await SameAsync("pictures", new() { Network = id, Models = id }, o => new PictureScenarios(o).Read());
+            await SameAsync("sheets", new() { Network = id }, o => new SheetScenarios(o).Find());
+            await SameAsync("slides", new() { Network = id, Models = id }, o => new SlideScenarios(o).Find());
             await SameAsync("pictures-fail", new(), o => new PictureScenarios(o).Fail());
             await AgentsAsync(new() { Network = id, Models = id });
         }
@@ -56,7 +58,9 @@ internal sealed partial class ServerScenarios
         await using var server = await StartAsync("reading_agent", $"{options.Embedding};Page Reading=local;Page Reading Model=/models/{Path.GetFileName(options.PageModelFolder)}", more);
         await using var docent = await DocentClient.OpenAsync(await server.ConnectAsync("t1"));
         var manuals = await docent.Collections.EnsureAsync("manuals");
-        await manuals.Documents.SyncFolderAsync(Path.Combine(SampleFolder.Source, "pictures"));
+        using var folder = SampleFolder.Empty();
+        foreach (var part in new[] { "pictures", "sheets", "slides" }) folder.CopyIn(part);
+        await manuals.Documents.SyncFolderAsync(folder.Path);
         await using var agent = await AgentAsync(server, "read");
         Check("there are still three tools", (await agent.ListToolsAsync()).Count == 3);
         var found = await CallAsync(agent, "search", new { query = "V-13 밸브는 며칠마다 점검하나요?", limit = 1 });
@@ -67,6 +71,13 @@ internal sealed partial class ServerScenarios
             Check($"{tool} says that it was read from a picture, by which model, and on which page",
                 Text(passage, "read_from") == "picture" && Text(passage, "read_by") == Path.GetFileName(options.PageModelFolder) && passage.GetProperty("page").GetInt32() == 2 && Words(answer).Contains("read from a picture by"));
         }
+
+        found = await CallAsync(agent, "search", new { query = "PTFE 밸브 시트의 재고는 몇 개인가요?", limit = 1 });
+        Show(Words(found));
+        var row = Passages(found)[0];
+        Check("a row of a workbook comes with its sheet, its cells and what stands above them", (Text(row, "sheet"), Text(row, "cells"), Text(row, "column_headers")) == ("예비품", "A2:D4", "품목 | 규격 | 재고 | 단가"));
+        found = await CallAsync(agent, "search", new { query = "V-13 은 어느 팀이 맡는다고 말하나요?", limit = 5 });
+        Check("a speaker's note says that it is one, and on which slide", Passages(found).Any(p => p.TryGetProperty("part", out var part) && part.GetString() == "speaker_notes" && p.GetProperty("slide").GetInt32() == 3));
     }
 
     private async Task LongScanAsync()

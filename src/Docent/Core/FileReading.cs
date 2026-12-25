@@ -20,6 +20,6 @@ internal interface IPagePictures : IDisposable
 }
 
 /// <summary>A page as a picture.</summary>
-/// <param name="Png">The picture; null when the page cannot be drawn.</param>
+/// <param name="Png">The picture; null when it cannot be drawn.</param>
 /// <param name="IsWhole">Whether all words and pictures of the page are on it.</param>
 internal sealed record PagePicture(byte[]? Png, bool IsWhole = true);

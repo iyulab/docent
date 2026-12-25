@@ -19,8 +19,8 @@ internal sealed class DocumentReading(IFileReading files, PictureReading? pages)
     }
 
     /// <summary>What was not read, with what would read it.</summary>
-    private static Extraction Told(Extraction read) => read.Pages is { Unread.Count: > 0 and var unread }
-        ? read with { Detail = $"{read.Detail}; a model named as 'Page Reading' in the connection string can read {(unread == 1 ? "it" : "them")}" } : read;
+    private static Extraction Told(Extraction read) => read.Pages is { Unread.Count: > 0, Wanted: > 0 } pages
+        ? read with { Detail = $"{read.Detail}; a model named as 'Page Reading' in the connection string can read {DocumentPages.Name(pages.Unread, pages.AreSlides)}" } : read;
 }
 
 /// <summary>Reads files in another process.</summary>

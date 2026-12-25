@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Makes the sample documents from their manuscripts. Only needed to change them: the results are in the repository.
 
-Needs Google Chrome with the Nanum Gothic font (SIL OFL) for the PDF file and LibreOffice for the Word 97 file. Their
-programs are named by the variables CHROME and SOFFICE.
+Needs Google Chrome with the Nanum Gothic font (SIL OFL) for the PDF files, LibreOffice for the files of Office 97,
+and the package python-pptx for the slides. The programs are named by the variables CHROME and SOFFICE.
 A manuscript is plain text: '#' starts a heading, '| a | b |' is a table row, '[page]' starts a page. What remains
 after taking those marks away must come out of the document character by character.
 """
-import hashlib, html, os, pathlib, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
+import datetime, hashlib, html, os, pathlib, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-GOOD, BAD, SCANNED, SHEETS = HERE / "readable", HERE / "unreadable", HERE / "pictures", HERE / "sheets"
+GOOD, BAD, SCANNED, SHEETS, SLIDES = HERE / "readable", HERE / "unreadable", HERE / "pictures", HERE / "sheets", HERE / "slides"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SOFFICE = os.environ.get("SOFFICE", "soffice")
 OLD = (2020, 1, 1, 0, 0, 0)
@@ -295,11 +295,68 @@ def valves():
     return [("점검표", False, checks, ["A1:F1"] + [f"A{4 + 6 * g}:A{9 + 6 * g}" for g in range(4)], {"B6": "핸들이 뻑뻑하니 다음에는 윤활제를 챙긴다."}), ("예비품", False, spares, [], {}), ("원가", True, costs, [], {})]
 
 
-def xls(path, source):
-    """Excel 97's format, by LibreOffice, from the new one."""
+def old(path, source):
+    """The format of Office 97, by LibreOffice, from the new one."""
     with tempfile.TemporaryDirectory() as work:
-        subprocess.run([SOFFICE, "--headless", "--convert-to", "xls", "--outdir", work, source], check=True, capture_output=True)
-        shutil.move(pathlib.Path(work) / (source.stem + ".xls"), path)
+        subprocess.run([SOFFICE, "--headless", "--convert-to", path.suffix[1:], "--outdir", work, source], check=True, capture_output=True)
+        shutil.move(pathlib.Path(work) / (source.stem + path.suffix), path)
+
+
+# ---- PowerPoint
+
+def slides(path):
+    """Six slides: a title; a table and a box; steps with a note; a hidden one; one that is only a picture; grouped boxes."""
+    from pptx import Presentation
+    from pptx.util import Inches
+    show = Presentation()
+    titled, bulleted, bare, empty = (show.slide_layouts[i] for i in (0, 1, 5, 6))
+
+    def box(shapes, x, y, text):
+        shapes.add_textbox(Inches(x), Inches(y), Inches(4), Inches(0.8)).text_frame.text = text
+
+    slide = show.slides.add_slide(titled)
+    slide.shapes.title.text, slide.placeholders[1].text = "경화 공정 교육", "2026년 신입 과정"
+
+    slide = show.slides.add_slide(bare)
+    slide.shapes.title.text = "경화 조건"
+    table = slide.shapes.add_table(4, 3, Inches(1), Inches(1.8), Inches(8), Inches(2.4)).table
+    for r, row in enumerate((("품번", "온도", "시간"), ("C-210", "165 ℃", "22분"), ("C-305", "172 ℃", "18분"), ("C-440", "158 ℃", "31분"))):
+        for c, value in enumerate(row):
+            table.cell(r, c).text = value
+    box(slide.shapes, 1, 5, "온도는 금형 가운데에서 잰다.")
+
+    slide = show.slides.add_slide(bulleted)
+    slide.shapes.title.text = "작업 순서"
+    frame = slide.placeholders[1].text_frame
+    frame.text = "배기 밸브 V-13 을 연다."
+    for step in ("금형을 예열한다.", "이형제를 고르게 뿌린다."):
+        frame.add_paragraph().text = step
+    slide.notes_slide.notes_text_frame.text = "V-13 은 정비 1팀이 맡는다고 다시 말한다."
+
+    slide = show.slides.add_slide(bulleted)
+    slide.shapes.title.text, slide.placeholders[1].text = "교육 예산", "강사료는 420만 원이다."
+    slide._element.set("show", "0")
+
+    slide = show.slides.add_slide(empty)
+    with tempfile.TemporaryDirectory() as t:
+        source, picture = pathlib.Path(t, "in.html"), pathlib.Path(t, "in.png")
+        words = "<h1>비상 정지</h1><p>경보가 울리면 붉은 단추를 누른다.</p><p>다시 켜기 전에 압력을 0.2 MPa 아래로 낮춘다.</p>"
+        source.write_text(f'<!doctype html><meta charset="utf-8"><body style="margin:60px;background:#fff8e8;font:34px/1.8 Nanum Gothic;word-break:keep-all">{words}', "utf-8")
+        run(CHROME, "--headless", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,900", f"--user-data-dir={t}/profile", f"--screenshot={picture}", source.as_uri())
+        shape = slide.shapes.add_picture(str(picture), 0, 0, show.slide_width)
+    # What PowerPoint writes by itself when it guesses what a picture shows.
+    shape._element.nvPicPr.cNvPr.set("descr", "텍스트이(가) 표시된 사진\n\n자동 생성된 설명")
+
+    slide = show.slides.add_slide(bare)
+    slide.shapes.title.text = "마무리"
+    group = slide.shapes.add_group_shape()
+    box(group.shapes, 1, 2, "배기 밸브를 잠근다.")
+    box(group.shapes, 5, 2, "열쇠는 관리실에 돌려준다.")
+
+    about = show.core_properties
+    about.author = about.last_modified_by = about.comments = ""
+    about.title, about.created, about.modified = "경화 공정 교육", datetime.datetime(2026, 1, 2), datetime.datetime(2026, 1, 2)
+    show.save(path)
 
 
 def markdown(content):
@@ -316,9 +373,9 @@ def markdown(content):
 
 
 def main():
-    for folder in (GOOD, BAD, SCANNED, SHEETS):
+    for folder in (GOOD, BAD, SCANNED, SHEETS, SLIDES):
         shutil.rmtree(folder, ignore_errors=True)
-    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD, SCANNED, SHEETS):
+    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD, SCANNED, SHEETS, SLIDES):
         folder.mkdir(parents=True)
     package(GOOD / "공정/mold-check.docx", docx_parts(docx_body(blocks("mold-check"))))
     pdf(GOOD / "공정/oven-manual.pdf", blocks("oven-manual"))
@@ -331,7 +388,10 @@ def main():
     scanned_pdf(SCANNED / "inspection-scan.pdf", blocks("inspection-scan"), {1, 2, 3})
     scanned_pdf(SCANNED / "line-manual.pdf", blocks("line-manual"), {2})
     xlsx(SHEETS / "valves-2026.xlsx", valves())
-    xls(SHEETS / "valves-2026.xls", SHEETS / "valves-2026.xlsx")
+    old(SHEETS / "valves-2026.xls", SHEETS / "valves-2026.xlsx")
+
+    slides(SLIDES / "curing-training.pptx")
+    old(SLIDES / "curing-training.ppt", SLIDES / "curing-training.pptx")
 
     # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
     pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))

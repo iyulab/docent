@@ -99,7 +99,7 @@ The data folder is a new one because an instance keeps the model it was created 
 
 ## Files
 
-The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xls`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
+The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xls`), PowerPoint (`.pptx`, `.pptm`, `.ppsx`, `.ppt`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
 
 ```sh
 dotnet add hello-docent package Docent.Files
@@ -126,10 +126,10 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 
 | Reason | Meaning |
 |---|---|
-| `unsupported` | docent does not read this kind of file. Slides and HTML are among them. |
+| `unsupported` | docent does not read this kind of file. HTML and OpenDocument files are among them. |
 | `empty` | The file has no content. |
 | `no_text` | There is no text in it: it is empty, or shows only pictures. See [scans](#scans-and-other-pictures-of-pages) for how to have those read. |
-| `partial` | Some pages could not be read, or a Word file hides text or a workbook a sheet, which is left out. The rest is found. |
+| `partial` | Some pages could not be read, or a Word file hides text, a workbook a sheet or a presentation a slide, which is left out. The rest is found. |
 | `pictures_not_read` | Its pages are pictures, and the model that should read them could not. The detail says why for each page, and the next sync tries those again. |
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
@@ -156,6 +156,20 @@ valves-2026.xlsx, sheet 점검표, A4:F9
 - **A comment is a passage of its own**, told as `comment on B6` (`Passage.Part`). It is found by its own words.
 - **A hidden sheet is not quoted.** The document is `partial`, and the detail names the sheet. Hidden rows and columns are quoted, since docent cannot tell them yet. Charts and pictures are not read.
 - A row too long for one passage is cut between two cells, and each piece says its own cells.
+
+### Slides
+
+A passage of a PowerPoint presentation is within one slide and says which (`Passage.Slide`, counted from 1 with the hidden ones, as PowerPoint counts them):
+
+```
+curing-training.pptx, slide 3, speaker notes, 작업 순서 (chars 164–190)
+  V-13 은 정비 1팀이 맡는다고 다시 말한다.
+```
+
+- **Speaker notes are told apart** (`Passage.Part`): the audience does not see them.
+- **A hidden slide is not quoted.** The document is `partial`, and the detail names the slide.
+- **A slide that is only a picture, or mostly one, is named as not read**, unless a [model reads it](#scans-and-other-pictures-of-pages). The model is shown the slide without the text the file holds, so what it reads is what the pictures say. Slides of the old format (`.ppt`) cannot be drawn: save them as `.pptx` to have their pictures read.
+- The alternative text of a picture is not quoted, since it is often a guess of the program that wrote the file. A chart is given as the table of its numbers, whose first cell can hold the word «Category», which the slide does not show.
 
 ### Scans and other pictures of pages
 

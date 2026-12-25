@@ -36,6 +36,7 @@ internal sealed class Options
 
           sheets            an Excel workbook, new and old: the row that is asked for, with its sheet, cells and headers
           sheets-large      5,000 rows and 200 columns, compared cell by cell with the workbook
+          slides            a presentation: which slide, what the speaker noted, and a slide that is only a picture
 
           server-all        every server scenario below; they need Docker, and build the image from this repository
           server-same       the scenarios above, once inside the program and once with a server: the same output
@@ -49,7 +50,7 @@ internal sealed class Options
           server-quiet      what is in the log, and what the health check says
           server-swap       another model, filled beside the one in use
           server-folder     a collection that follows a folder of the server
-          server-reading    scanned pages, read without a way out of the network; a long scan does not hold up others
+          server-reading    scanned pages, workbooks and slides without a way out of the network; a long scan does not hold up others
 
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals
