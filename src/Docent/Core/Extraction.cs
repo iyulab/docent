@@ -15,6 +15,9 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
     /// <summary>How far the pages were read; null in formats that have none.</summary>
     public PageFacts? Pages { get; init; }
 
+    /// <summary>The sheets of a workbook, by the number its rows name; null for other documents.</summary>
+    public IReadOnlyList<Sheet>? Sheets { get; init; }
+
     public static Extraction Unreadable(string reason, string detail) => new("", [], reason, detail);
 }
 
@@ -24,7 +27,8 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
 /// <param name="Heading">Its level from 1 when it is a heading, otherwise 0.</param>
 /// <param name="Page">The page it is on, from 1, in formats that have pages.</param>
 /// <param name="ReadBy">The model that read it from a picture; null when the words are the file's own.</param>
-internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null);
+/// <param name="Row">What of a workbook it is; null in other documents.</param>
+internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null);
 
 /// <summary>What a reader could not see on the pages of a file.</summary>
 /// <param name="Count">How many pages there are.</param>
@@ -74,6 +78,28 @@ internal sealed class ExtractionBuilder
         var start = _text.Length;
         _text.Append(text);
         _blocks.Add(new Block(start, _text.Length, heading, page, readBy));
+    }
+
+    /// <summary>Adds a row of a sheet, or a comment on one of its cells.</summary>
+    /// <param name="sheet">The number of the sheet.</param>
+    /// <param name="row">The row's number as the sheet shows it.</param>
+    /// <param name="cells">Its cells in order. An empty one keeps the place of its column.</param>
+    /// <param name="comment">The words of the comment, when it is one.</param>
+    public void AddRow(int sheet, int row, IReadOnlyList<(int Column, string Text, int LastColumn, int LastRow)> cells, string? comment = null)
+    {
+        var line = new StringBuilder();
+        var places = new List<SheetCell>(cells.Count);
+        foreach (var (column, text, lastColumn, lastRow) in cells)
+        {
+            if (line.Length > 0 || column > cells[0].Column) line.Append(line.Length > 0 ? " | " : "| ");
+            var start = line.Length;
+            line.Append(comment is null ? Storable(text) : Storable(comment));
+            if (line.Length > start) places.Add(new SheetCell(column, start, line.Length, lastColumn, lastRow));
+        }
+
+        var before = _blocks.Count;
+        Add(line.ToString());
+        if (_blocks.Count > before) _blocks[^1] = _blocks[^1] with { Row = new SheetRow(sheet, row, places, comment is not null) };
     }
 
     /// <summary>Adds the rows of a table, each cell in its column.</summary>

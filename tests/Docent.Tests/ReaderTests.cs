@@ -59,7 +59,7 @@ public sealed class ReaderTests
     [InlineData("half-scanned.pdf", "partial")]
     [InlineData("contract.pdf", "encrypted")]
     [InlineData("old-report.docx", "damaged")]
-    [InlineData("price-list.xlsx", "unsupported")]
+    [InlineData("price-list.html", "unsupported")]
     [InlineData("empty.txt", "empty")]
     [InlineData("blank.docx", "no_text")]
     public void What_cannot_be_read_has_its_reason(string name, string reason)
@@ -77,6 +77,8 @@ public sealed class ReaderTests
     [InlineData(".doc")]
     [InlineData(".hwpx")]
     [InlineData(".hwp")]
+    [InlineData(".xlsx")]
+    [InlineData(".xls")]
     public void Any_bytes_give_a_reason_not_an_exception(string extension)
     {
         Assert.Equal(DocumentReason.Empty, FileReaders.For("x" + extension).Read([]).Reason);
@@ -84,6 +86,13 @@ public sealed class ReaderTests
         var random = new byte[5000];
         new Random(7).NextBytes(random);
         Assert.Equal(DocumentReason.Damaged, FileReaders.For("x" + extension).Read(random).Reason);
+    }
+
+    [Fact]
+    public void A_program_sends_a_server_every_kind_of_file_that_is_read()
+    {
+        Assert.All(DocentFiles.Extensions, e => Assert.NotSame(FileReaders.None, FileReaders.For("a" + e)));
+        Assert.Equal(FileReaders.Known.Count, DocentFiles.Extensions.Select(e => FileReaders.For("a" + e)).Distinct().Count());
     }
 
     [Fact]
@@ -104,7 +113,7 @@ public sealed class ReaderTests
     [InlineData(90)]
     public void A_file_cut_short_is_damaged_not_quoted(int percent)
     {
-        foreach (var name in new[] { "공정/oven-manual.pdf", "공정/mold-check.docx", "인사/travel-cost.doc", "인사/leave-rule.hwpx" })
+        foreach (var name in new[] { "공정/oven-manual.pdf", "공정/mold-check.docx", "인사/travel-cost.doc", "인사/leave-rule.hwpx", "../sheets/valves-2026.xlsx", "../sheets/valves-2026.xls" })
         {
             var whole = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, name));
             var read = FileReaders.For(name).Read(whole[..(whole.Length * percent / 100)]);

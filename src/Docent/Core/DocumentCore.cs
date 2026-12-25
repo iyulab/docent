@@ -86,7 +86,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
             {
                 foreach (var ids in fused.Select(c => c.Id).Where(id => !rows.ContainsKey(id)).Chunk(500))
                     foreach (var (part, passage, document) in await store.ReadVisibleAsync(collection.Uid, ids, ct).ConfigureAwait(false))
-                        if (Rules.Meets(Rules.FromJson(document.Attributes), conditions)) rows[part] = new FoundPassage(collection, new PassageHit(Present(document.Present(collection), passage), 0));
+                        if (Rules.Meets(Rules.FromJson(document.Attributes), conditions)) rows[part] = new FoundPassage(collection, new PassageHit(Present(document.Present(collection), passage), 0), passage.SearchText);
             }
 
             var hits = fused.Where(c => rows.ContainsKey(c.Id)).Select(c => rows[c.Id] with { Hit = rows[c.Id].Hit with { Score = c.Score } }).ToList();
@@ -106,7 +106,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
                 : scopes.Any(s => s.Conditions.All.Count > 0) || request.Among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
             // The name goes with the text: which of several like documents is meant, such as the reports of each quarter, is often said nowhere else.
-            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => $"{h.Hit.Passage.Document.Name}\n{h.Hit.Passage.Text}", (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => $"{h.Hit.Passage.Document.Name}\n{(string.IsNullOrEmpty(h.SearchText) ? "" : h.SearchText + "\n")}{h.Hit.Passage.Text}", (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
             return new FoundPassages([.. ordered.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason, rerank);
         }
 
@@ -148,6 +148,13 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
     public async Task<DocumentCounts> CountsAsync(CollectionRow collection, CancellationToken ct) =>
         (await store.CountAsync(collection.Uid, ct).ConfigureAwait(false)).GetValueOrDefault(collection.Uid, DocumentCounts.None);
 
-    public static Passage Present(DocumentInfo document, PassageRow row) => new(
-        document, row.Text, row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal)) { ReadBy = row.Origin?.ReadBy };
+    public static Passage Present(DocumentInfo document, PassageRow row)
+    {
+        var origin = row.Origin ?? new PassageOrigin();
+        return new Passage(document, row.Text, origin.IsSlide ? null : row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal))
+        {
+            ReadBy = origin.ReadBy, Slide = origin.IsSlide ? row.Page : null, Sheet = origin.Sheet, Cells = origin.Cells, ColumnHeaders = origin.ColumnHeaders, HeaderCells = origin.HeaderCells,
+            Part = origin.IsComment ? PassagePart.Comment : origin.IsNotes ? PassagePart.SpeakerNotes : PassagePart.Body,
+        };
+    }
 }

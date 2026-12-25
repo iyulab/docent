@@ -15,11 +15,13 @@ internal sealed record NextCall(string Tool, Dictionary<string, object> Argument
 
 /// <summary>A passage as agents get it.</summary>
 internal sealed record AgentPassage(
-    string Id, string Collection, string Document, int? Page, IReadOnlyList<string> Headings, int Start, int End, long Version, DateTimeOffset UpdatedAt, string Text, string? ReadFrom = null, string? ReadBy = null)
+    string Id, string Collection, string Document, int? Page, IReadOnlyList<string> Headings, int Start, int End, long Version, DateTimeOffset UpdatedAt, string Text, string? ReadFrom = null, string? ReadBy = null,
+    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, string? Part = null)
 {
     public static AgentPassage From(CollectionRow collection, Passage passage) => new(
         IdOf(collection, passage.Location), collection.Name, passage.Document.Name, passage.Page, passage.Headings, passage.Start, passage.End, passage.Location.Version, passage.Document.UpdatedAt, passage.Text,
-        passage.ReadBy is null ? null : "picture", passage.ReadBy);
+        passage.ReadBy is null ? null : "picture", passage.ReadBy, passage.Sheet, passage.Cells, passage.ColumnHeaders, passage.HeaderCells, passage.Slide,
+        passage.Part switch { PassagePart.Comment => "comment", PassagePart.SpeakerNotes => "speaker_notes", _ => null });
 
     public static string IdOf(CollectionRow collection, PassageLocation location) => $"{collection.Name}/{location}";
 }
@@ -50,7 +52,10 @@ internal sealed record AgentAnswer(string Status, string Summary)
             "headings":{"type":"array","items":{"type":"string"}},"start":{"type":"integer"},"end":{"type":"integer"},
             "version":{"type":"integer"},"updated_at":{"type":"string"},"text":{"type":"string"},
             "read_from":{"type":"string","description":"'picture' when a model read the text from a picture of the page, so that it may be misread."},
-            "read_by":{"type":"string","description":"The model that read it."}},
+            "read_by":{"type":"string","description":"The model that read it."},
+            "sheet":{"type":"string"},"cells":{"type":"string","description":"The cells of the sheet, such as A4:D8."},
+            "column_headers":{"type":"string","description":"What stands above the columns; no part of the text."},"header_cells":{"type":"string"},
+            "slide":{"type":"integer"},"part":{"type":"string","description":"'comment' for a comment on a cell, 'speaker_notes' for what the audience of a slide does not see."}},
             "required":["id","collection","document","headings","start","end","version","updated_at","text"]}},
           "not_covered":{"type":"array","items":{"type":"object","properties":{"collection":{"type":"string"},"document":{"type":"string"},"reason":{"type":"string"},"pages":{"type":"array","items":{"type":"integer"},"description":"The pages that were not read, when it is not all of it."}},"required":["collection","document","reason"]}},
           "not_covered_count":{"type":"integer","description":"How many documents could not be read, or only in part."},
@@ -105,6 +110,10 @@ internal sealed record AgentAnswer(string Status, string Summary)
                 var p = Passages[i];
                 text.Append(CultureInfo.InvariantCulture, $"\n[{i + 1}] id: {p.Id}\n    document: {Quote(p.Document)}");
                 if (p.Page is { } page) text.Append(CultureInfo.InvariantCulture, $" · page {page}");
+                if (p.Slide is { } slide) text.Append(CultureInfo.InvariantCulture, $" · slide {slide}");
+                if (p.Sheet is { } sheet) text.Append($" · sheet {Quote(sheet)}, {(p.Part == "comment" ? "comment on " : "")}{p.Cells}");
+                if (p.Part == "speaker_notes") text.Append(" · speaker notes");
+                if (p.ColumnHeaders is { } headers) text.Append($" · under {Quote(headers)}");
                 if (p.ReadBy is { } model) text.Append(CultureInfo.InvariantCulture, $" · read from a picture by {Quote(model)}, may be misread");
                 if (p.Headings.Count > 0) text.Append(" · ").AppendJoin(" > ", p.Headings.Select(Quote));
                 text.Append(CultureInfo.InvariantCulture, $" · chars {p.Start}–{p.End} · updated {p.UpdatedAt:yyyy-MM-dd}\n{fence}\n{p.Text}\n{fence}\n");

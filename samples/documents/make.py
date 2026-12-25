@@ -9,7 +9,7 @@ after taking those marks away must come out of the document character by charact
 import hashlib, html, os, pathlib, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-GOOD, BAD, SCANNED = HERE / "readable", HERE / "unreadable", HERE / "pictures"
+GOOD, BAD, SCANNED, SHEETS = HERE / "readable", HERE / "unreadable", HERE / "pictures", HERE / "sheets"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SOFFICE = os.environ.get("SOFFICE", "soffice")
 OLD = (2020, 1, 1, 0, 0, 0)
@@ -232,6 +232,76 @@ def raw_pdf(path, pages, password=None):
     path.write_bytes(out + b"xref\n0 %d\n0000000000 65535 f \n" % last + table + b"trailer << /Size %d /Root 1 0 R %s>>\nstartxref\n%d\n%%%%EOF\n" % (last, trailer, len(out)))
 
 
+# ---- Excel
+
+S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+# The formats of the cells by name: how the number is shown is not how it is stored.
+FORMATS = {"date": (1, "yyyy-mm-dd"), "percent": (2, "0.0%"), "money": (3, "#,##0")}
+
+
+def xlsx(path, sheets):
+    """Each sheet: its name, whether it is hidden, its rows {number: {column letter: value}}, merged ranges and comments {cell: text}.
+    A value is a text, a number, or (what is stored, format) with a formula as a third."""
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    names, kinds, links, parts = "", "", "", []
+    for n, (name, hidden, rows, merged, comments) in enumerate(sheets, 1):
+        data = ""
+        for number, row in rows.items():
+            cells = ""
+            for column, value in row.items():
+                at, value = f"{column}{number}", value if isinstance(value, tuple) else (value, None)
+                style = f' s="{FORMATS[value[1]][0]}"' if value[1] else ""
+                if isinstance(value[0], str):
+                    cells += f'<c r="{at}"{style} t="inlineStr"><is><t>{html.escape(value[0], False)}</t></is></c>'
+                else:
+                    cells += f'<c r="{at}"{style}>{f"<f>{value[2]}</f>" if len(value) > 2 else ""}<v>{value[0]}</v></c>'
+            data += f'<row r="{number}">{cells}</row>'
+        joined = f'<mergeCells count="{len(merged)}">{"".join(f"<mergeCell ref={chr(34)}{m}{chr(34)}/>" for m in merged)}</mergeCells>' if merged else ""
+        parts.append((f"xl/worksheets/sheet{n}.xml", HEAD + f"<worksheet {S}><sheetData>{data}</sheetData>{joined}</worksheet>"))
+        if comments:
+            said = "".join(f'<comment ref="{at}" authorId="0"><text><t>{html.escape(text, False)}</t></text></comment>' for at, text in comments.items())
+            parts.append((f"xl/comments{n}.xml", HEAD + f"<comments {S}><authors><author>-</author></authors><commentList>{said}</commentList></comments>"))
+            parts.append((f"xl/worksheets/_rels/sheet{n}.xml.rels", HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                          f'<Relationship Id="rId1" Type="{office}/comments" Target="../comments{n}.xml"/></Relationships>'))
+            kinds += f'<Override PartName="/xl/comments{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>'
+        kinds += f'<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        names += f'<sheet name="{name}" sheetId="{n}"{" state=" + chr(34) + "hidden" + chr(34) if hidden else ""} r:id="rId{n}"/>'
+        links += f'<Relationship Id="rId{n}" Type="{office}/worksheet" Target="worksheets/sheet{n}.xml"/>'
+    styles = (HEAD + f'<styleSheet {S}><numFmts count="{len(FORMATS)}">' + "".join(f'<numFmt numFmtId="{170 + i}" formatCode="{code}"/>' for i, code in FORMATS.values())
+              + '</numFmts><fonts count="1"><font><sz val="11"/><name val="NanumGothic"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders>'
+              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/>' + "".join(f'<xf numFmtId="{170 + i}" applyNumberFormat="1"/>' for i, _ in FORMATS.values()) + "</cellXfs></styleSheet>")
+    package(path, [
+        ("[Content_Types].xml", HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+         '<Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+         f'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>{kinds}</Types>'),
+        ("_rels/.rels", HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{office}/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+        ("xl/workbook.xml", HEAD + f'<workbook {S} xmlns:r="{office}"><sheets>{names}</sheets></workbook>'),
+        ("xl/_rels/workbook.xml.rels", HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{links}<Relationship Id="rId99" Type="{office}/styles" Target="styles.xml"/></Relationships>'),
+        ("xl/styles.xml", styles), *parts])
+
+
+def valves():
+    """A list as offices keep them: a title over all columns, an empty row, headers, groups in merged cells, a comment, a sum, and a hidden sheet."""
+    day = lambda n: (46023 + n, "date")  # 2026-01-01 and later
+    checks = {1: {"A": "2026년 밸브 점검표"}, 3: dict(zip("ABCDEF", ("구역", "밸브", "점검 횟수", "완료율", "다음 점검일", "담당")))}
+    people = ("정비 1팀", "정비 2팀", "설비 관리팀")
+    for i in range(24):
+        row = {"B": f"V-{11 + i}", "C": 4 + i * 7 % 9, "D": ((40 + i * 13 % 60) / 100, "percent"), "E": day(75 + i * 11), "F": people[i * 5 % 3]}
+        checks[4 + i] = {**({"A": f"{'가나다라'[i // 6]}동"} if i % 6 == 0 else {}), **row}
+    checks[29] = {"B": "합계", "C": (sum(checks[r]["C"] for r in range(4, 28)), None, "SUM(C4:C27)")}
+    spares = {1: dict(zip("ABCD", ("품목", "규격", "재고", "단가"))), 2: {"A": "개스킷", "B": "50A 흑연", "C": 120, "D": (3500, "money")}, 3: {"A": "볼트", "B": "M16 x 70", "C": 860, "D": (1200, "money")},
+              4: {"A": "밸브 시트", "B": "PTFE", "C": 14, "D": (48000, "money")}}
+    costs = {1: {"A": "항목", "B": "원가"}, 2: {"A": "외주 점검비", "B": (7310000, "money")}}
+    return [("점검표", False, checks, ["A1:F1"] + [f"A{4 + 6 * g}:A{9 + 6 * g}" for g in range(4)], {"B6": "핸들이 뻑뻑하니 다음에는 윤활제를 챙긴다."}), ("예비품", False, spares, [], {}), ("원가", True, costs, [], {})]
+
+
+def xls(path, source):
+    """Excel 97's format, by LibreOffice, from the new one."""
+    with tempfile.TemporaryDirectory() as work:
+        subprocess.run([SOFFICE, "--headless", "--convert-to", "xls", "--outdir", work, source], check=True, capture_output=True)
+        shutil.move(pathlib.Path(work) / (source.stem + ".xls"), path)
+
+
 def markdown(content):
     out = ""
     for kind, value in content:
@@ -246,9 +316,9 @@ def markdown(content):
 
 
 def main():
-    for folder in (GOOD, BAD, SCANNED):
+    for folder in (GOOD, BAD, SCANNED, SHEETS):
         shutil.rmtree(folder, ignore_errors=True)
-    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD, SCANNED):
+    for folder in (GOOD / "공정", GOOD / "인사", GOOD / "안전", BAD, SCANNED, SHEETS):
         folder.mkdir(parents=True)
     package(GOOD / "공정/mold-check.docx", docx_parts(docx_body(blocks("mold-check"))))
     pdf(GOOD / "공정/oven-manual.pdf", blocks("oven-manual"))
@@ -260,6 +330,8 @@ def main():
 
     scanned_pdf(SCANNED / "inspection-scan.pdf", blocks("inspection-scan"), {1, 2, 3})
     scanned_pdf(SCANNED / "line-manual.pdf", blocks("line-manual"), {2})
+    xlsx(SHEETS / "valves-2026.xlsx", valves())
+    xls(SHEETS / "valves-2026.xls", SHEETS / "valves-2026.xlsx")
 
     # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
     pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))
@@ -272,7 +344,7 @@ def main():
     raw_pdf(BAD / "contract.pdf", [b"This contract is secret."], password=b"open-sesame")
     whole = (GOOD / "공정/mold-check.docx").read_bytes()
     (BAD / "old-report.docx").write_bytes(whole[:len(whole) // 2])
-    package(BAD / "price-list.xlsx", [("[Content_Types].xml", HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')])
+    (BAD / "price-list.html").write_text('<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8"><title>단가표</title></head><body><p>개스킷 3,500원</p></body></html>\n', "utf-8")
     (BAD / "empty.txt").write_bytes(b"")
     package(BAD / "blank.docx", docx_parts("<w:p/>"))
 

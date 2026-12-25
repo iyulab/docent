@@ -18,6 +18,7 @@ internal static class FileReaders
 
     private static readonly FileReader Pdf = With<Unpdf.UnpdfDocument>("unpdf", PdfReader.Read, () => Unpdf.UnpdfDocument.Version);
     private static readonly FileReader Word = With<Undoc.UndocDocument>("undoc", WordReader.Read, () => Undoc.UndocDocument.Version);
+    private static readonly FileReader Sheets = With<Undoc.UndocDocument>("undoc", SheetReader.Read, () => Undoc.UndocDocument.Version);
     private static readonly FileReader Hangul = With<Unhwp.UnhwpDocument>("unhwp", HangulReader.Read, () => Unhwp.UnhwpDocument.Version);
     private static readonly FileReader Marked = With<Markdig.MarkdownPipeline>("markdig", MarkdownReader.Read);
     private static readonly FileReader Plain = new($"text/{Own}", TextReader.Read);
@@ -25,12 +26,13 @@ internal static class FileReaders
     public static FileReader None { get; } = new("none/" + Own, _ => Extraction.Unreadable(DocumentReason.Unsupported, FolderSync.Unsupported));
 
     /// <summary>All that read something.</summary>
-    public static IReadOnlyList<FileReader> Known => [Pdf, Word, Hangul, Marked, Plain];
+    public static IReadOnlyList<FileReader> Known => [Pdf, Word, Sheets, Hangul, Marked, Plain];
 
     public static FileReader For(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
         ".pdf" => Pdf,
         ".docx" or ".doc" => Word,
+        ".xlsx" or ".xlsm" or ".xls" => Sheets,
         ".hwpx" or ".hwp" => Hangul,
         ".md" or ".markdown" => Marked,
         ".txt" => Plain,

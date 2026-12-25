@@ -7,7 +7,7 @@ namespace Docent.Core;
 internal sealed record TokenMeter(int Limit, bool IsExact, Func<string, int> Count);
 
 /// <summary>A passage: a stretch of an extraction, and what stands above it.</summary>
-internal sealed record PassageSpan(int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, PassageOrigin? Origin = null);
+internal sealed record PassageSpan(int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, PassageOrigin? Origin = null, string? SearchText = null);
 
 /// <summary>
 /// Cuts an extraction into passages. A passage is a slice of the text, never a rewriting of it; it stays within one
@@ -32,8 +32,21 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
             open = null;
         }
 
-        foreach (var block in extraction.Blocks)
+        var sheets = new SheetSplitter(extraction, (search, text) => text.Length <= maxLength && FitsWith(search, text), (start, end, search) => Cut(extraction.Text, start, end, search));
+        for (var i = 0; i < extraction.Blocks.Count; i++)
         {
+            var block = extraction.Blocks[i];
+            if (block.Row is { Sheet: var sheet })
+            {
+                Close();
+                var next = i;
+                while (next < extraction.Blocks.Count && extraction.Blocks[next].Row?.Sheet == sheet) next++;
+                foreach (var (start, end, origin, search) in sheets.Split(i, next))
+                    passages.Add(new PassageSpan(start, end, null, [], tokens is { IsExact: true } ? tokens.Count(extraction.Text[start..end]) : null, origin, search));
+                i = next - 1;
+                continue;
+            }
+
             // A whole paragraph in a heading's style is text, not a title.
             var level = block.End - block.Start <= LongestHeading ? block.Heading : 0;
 
@@ -55,14 +68,14 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
         return passages;
     }
 
-    private IEnumerable<(int Start, int End)> Cut(string text, int start, int end)
+    private IEnumerable<(int Start, int End)> Cut(string text, int start, int end, string search = "")
     {
         while (true)
         {
             while (start < end && char.IsWhiteSpace(text[start])) start++;
             while (end > start && char.IsWhiteSpace(text[end - 1])) end--;
             if (start == end) yield break;
-            var stop = Break(text, start, end);
+            var stop = Break(text, start, end, search);
             var last = stop;
             while (last > start && char.IsWhiteSpace(text[last - 1])) last--;
             yield return (start, last);
@@ -71,16 +84,16 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
     }
 
     /// <summary>Where the passage that starts here ends: as far as the limits allow, at the best place to stop.</summary>
-    private int Break(string text, int start, int end)
+    private int Break(string text, int start, int end, string search)
     {
         var furthest = Math.Min(end, start + maxLength);
-        if (!Fits(text, start, furthest))
+        if (!Fits(text, start, furthest, search))
         {
             var fits = start;
             while (furthest - fits > 1)
             {
                 var middle = fits + (furthest - fits) / 2;
-                if (Fits(text, start, middle)) fits = middle;
+                if (Fits(text, start, middle, search)) fits = middle;
                 else furthest = middle;
             }
 
@@ -96,12 +109,15 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
         int? Last(Func<int, bool> isStop)
         {
             for (var i = furthest; i > half; i--)
-                if (isStop(i) && Fits(text, start, i)) return i;
+                if (isStop(i) && Fits(text, start, i, search)) return i;
             return null;
         }
     }
 
-    private bool Fits(string text, int start, int end) => end - start <= maxLength && (tokens is null || tokens.Count(text[start..end]) <= tokens.Limit);
+    private bool Fits(string text, int start, int end, string search) => end - start <= maxLength && FitsWith(search, text[start..end]);
+
+    /// <summary>Whether the model takes a text with what it is searched with.</summary>
+    private bool FitsWith(string search, string text) => tokens is null || tokens.Count(search.Length == 0 ? text : $"{search}\n{text}") <= tokens.Limit;
 
     /// <summary>Moves a cut back so that it does not fall inside one character as people see it.</summary>
     private static int Whole(string text, int start, int cut)

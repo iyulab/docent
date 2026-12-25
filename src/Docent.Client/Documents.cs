@@ -128,6 +128,19 @@ public sealed record PassageLocation(string DocumentId, long Version, int Number
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{DocumentId}/{Version}/{Number}");
 }
 
+/// <summary>What of a document a passage is.</summary>
+public enum PassagePart
+{
+    /// <summary>What the document itself says.</summary>
+    Body,
+
+    /// <summary>A comment somebody put on a cell of a sheet.</summary>
+    Comment,
+
+    /// <summary>What the speaker noted for a slide. The audience does not see it.</summary>
+    SpeakerNotes,
+}
+
 /// <summary>A passage of a document, in the document's own words, unless <see cref="ReadBy"/> says that a model read them from a picture.</summary>
 /// <param name="Document">The document it is in.</param>
 /// <param name="Text">The words, exactly as they were taken out of the file or as the model read them.</param>
@@ -145,14 +158,35 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
     /// </summary>
     public string? ReadBy { get; init; }
 
-    /// <summary>Where it is, for people: <c>page 3, 2. Curing (chars 402–530)</c> or <c>page 2 · read from a picture by ocr-ko</c>.</summary>
+    /// <summary>The sheet of a workbook it is on.</summary>
+    public string? Sheet { get; init; }
+
+    /// <summary>Its cells on the sheet, as the program that shows it names them: <c>A4:D8</c>, or <c>B6</c>.</summary>
+    public string? Cells { get; init; }
+
+    /// <summary>What stands above its columns, such as <c>No. | Valve | Checked by</c>. It is searched with the passage and is no part of <see cref="Text"/>. Null when docent found no row of headers.</summary>
+    public string? ColumnHeaders { get; init; }
+
+    /// <summary>Where the headers stand: <c>A3:D3</c>.</summary>
+    public string? HeaderCells { get; init; }
+
+    /// <summary>The slide of a presentation it is on, from 1, counting hidden ones. A passage never runs over to another slide.</summary>
+    public int? Slide { get; init; }
+
+    /// <summary>Whether it is the document's text, a comment on a cell or a speaker's note.</summary>
+    public PassagePart Part { get; init; }
+
+    /// <summary>Where it is, for people: <c>page 3, 2. Curing (chars 402–530)</c>, <c>page 2 · read from a picture by ocr-ko</c>, <c>sheet Valves, A4:D8</c> or <c>slide 3, speaker notes</c>.</summary>
     public string Place
     {
         get
         {
-            if (ReadBy is not null) return string.Create(CultureInfo.InvariantCulture, $"page {Page} · read from a picture by {ReadBy}");
+            if (ReadBy is not null) return string.Create(CultureInfo.InvariantCulture, $"{(Slide is null ? "page" : "slide")} {Slide ?? Page} · read from a picture by {ReadBy}");
+            if (Sheet is not null) return $"sheet {Sheet}, {(Part == PassagePart.Comment ? "comment on " : "")}{Cells}";
             var parts = new List<string>(2);
             if (Page is { } page) parts.Add(string.Create(CultureInfo.InvariantCulture, $"page {page}"));
+            if (Slide is { } slide) parts.Add(string.Create(CultureInfo.InvariantCulture, $"slide {slide}"));
+            if (Part == PassagePart.SpeakerNotes) parts.Add("speaker notes");
             if (Headings.Count > 0) parts.Add(string.Join(" > ", Headings));
             var span = string.Create(CultureInfo.InvariantCulture, $"chars {Start}–{End}");
             return parts.Count == 0 ? span : $"{string.Join(", ", parts)} ({span})";
@@ -160,7 +194,7 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
     }
 
     /// <summary>The document and the place, then the words.</summary>
-    public override string ToString() => $"{Document.Name}, {Place}{(ReadBy is null ? "" : " — check the page before you rely on a number")}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
+    public override string ToString() => $"{Document.Name}, {Place}{(ReadBy is null ? "" : " — check the page before you rely on a number")}{(ColumnHeaders is null ? "" : $"\n  under: {ColumnHeaders}   ({HeaderCells})")}\n  {Text.Replace("\n", "\n  ", StringComparison.Ordinal)}";
 }
 
 /// <summary>Passages read again by location.</summary>

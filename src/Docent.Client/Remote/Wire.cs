@@ -171,13 +171,18 @@ internal sealed record DocumentsBody(IReadOnlyList<DocumentBody> Documents, Queu
 internal sealed record UploadBody(string Upload, string Name, DocumentState State, long? Ahead = null, DocumentOutcome? Outcome = null, DocumentBody? Document = null, string? Problem = null);
 
 /// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
-internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null, string? ReadBy = null)
+internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null, string? ReadBy = null,
+    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, PassagePart? Part = null)
 {
-    public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score, ReadBy: p.ReadBy);
+    public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score, null, p.ReadBy,
+        p.Sheet, p.Cells, p.ColumnHeaders, p.HeaderCells, p.Slide, p.Part == PassagePart.Body ? null : p.Part);
 
     public static PassageBody From(PassageHit hit) => From(hit.Passage, hit.Score) with { RerankScore = hit.RerankScore };
 
-    public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id)) { ReadBy = ReadBy };
+    public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id))
+    {
+        ReadBy = ReadBy, Sheet = Sheet, Cells = Cells, ColumnHeaders = ColumnHeaders, HeaderCells = HeaderCells, Slide = Slide, Part = Part ?? PassagePart.Body,
+    };
 }
 
 internal sealed record PassageHitsBody(IReadOnlyList<PassageBody> Passages, PassageExplanationBody Explanation);

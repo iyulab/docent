@@ -9,7 +9,7 @@ namespace Docent.Storage;
 internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IRecordStore
 {
     /// <summary>What a record is found by. The search text comes first, as a heading stands above its text: behind it, a model hardly heeds it.</summary>
-    private const string Searched = "CASE WHEN search_text IS NULL THEN text ELSE search_text || '\n' || text END";
+    internal const string Searched = "CASE WHEN search_text IS NULL THEN text ELSE search_text || '\n' || text END";
 
     private readonly string _p = dialect.Prefix;
 

@@ -161,7 +161,7 @@ internal sealed class FileScenarios(Options options)
             var expected = new Dictionary<string, string?>
             {
                 ["line-scan.pdf"] = "no_text", ["blank.docx"] = "no_text", ["half-scanned.pdf"] = "partial", ["contract.pdf"] = "encrypted", ["old-report.docx"] = "damaged",
-                ["price-list.xlsx"] = "unsupported", ["empty.txt"] = "empty", ["distribution.hwp"] = "restricted",
+                ["price-list.html"] = "unsupported", ["empty.txt"] = "empty", ["distribution.hwp"] = "restricted",
             };
             if (canClose) expected["locked/"] = "unreadable_folder";
             Check("each has its own reason", reasons.Count == expected.Count && expected.All(e => reasons.GetValueOrDefault(e.Key) == e.Value));

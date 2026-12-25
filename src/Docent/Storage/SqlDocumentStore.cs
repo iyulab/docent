@@ -10,7 +10,7 @@ namespace Docent.Storage;
 internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), IDocumentStore
 {
     private const string Columns = "d.id, d.name, d.from_folder, d.hash, d.size, d.modified, d.reader, d.state, d.reason, d.detail, d.attributes, d.passages, d.version, d.indexed_version, d.updated_at, d.pages";
-    private const string PassageColumns = "p.document_id, p.version, p.ordinal, p.start_at, p.end_at, p.page, p.headings, p.tokens, p.text, p.origin";
+    private const string PassageColumns = "p.document_id, p.version, p.ordinal, p.start_at, p.end_at, p.page, p.headings, p.tokens, p.text, p.origin, p.search_text";
 
     /// <summary>The one rule of what a search may show: the latest text of a readable document, all of it in the index.</summary>
     private const string Visible = $"d.state = '{DocumentRow.Readable}' AND d.indexed_version = d.version";
@@ -23,7 +23,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     private readonly string _p = dialect.Prefix;
 
     public IIndexedItems Items { get; } = new SqlIndexedItems(dialect, ItemKind.Document, "documents",
-        $"SELECT document_id, id, text FROM {dialect.Prefix}passages WHERE document_id IN {dialect.Strings("@ids")} ORDER BY document_id, ordinal",
+        $"SELECT document_id, id, {SqlRecordStore.Searched} FROM {dialect.Prefix}passages WHERE document_id IN {dialect.Strings("@ids")} ORDER BY document_id, ordinal",
         $"""
         DELETE FROM {dialect.Prefix}passages WHERE document_id = @id;
         DELETE FROM {dialect.Prefix}page_readings WHERE collection_uid = @uid AND {Orphaned(dialect.Prefix)};
@@ -44,7 +44,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         CREATE INDEX IF NOT EXISTS documents_lagging ON {p}documents (collection_uid, id) WHERE indexed_version <> version;
         CREATE TABLE IF NOT EXISTS {p}passages (
             id TEXT PRIMARY KEY, document_id TEXT NOT NULL, version BIGINT NOT NULL, ordinal INTEGER NOT NULL, start_at INTEGER NOT NULL,
-            end_at INTEGER NOT NULL, page INTEGER, headings TEXT NOT NULL, tokens INTEGER, text TEXT NOT NULL, origin TEXT);
+            end_at INTEGER NOT NULL, page INTEGER, headings TEXT NOT NULL, tokens INTEGER, text TEXT NOT NULL, origin TEXT, search_text TEXT);
         CREATE INDEX IF NOT EXISTS passages_document ON {p}passages (document_id, ordinal);
         CREATE TABLE IF NOT EXISTS {p}folders (
             collection_uid TEXT PRIMARY KEY, path TEXT NOT NULL, runs BIGINT NOT NULL, finished_run BIGINT NOT NULL, finished_at BIGINT);
@@ -54,7 +54,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         """;
 
     /// <summary>The columns that instances of earlier formats lack.</summary>
-    public static IReadOnlyList<(string Table, string Column)> Added { get; } = [("documents", "pages"), ("passages", "origin")];
+    public static IReadOnlyList<(string Table, string Column)> Added { get; } = [("documents", "pages"), ("passages", "origin"), ("passages", "search_text")];
 
     /// <summary>Removes a collection's documents within the transaction that removes the collection.</summary>
     public static string DeleteAll(string p) => $"""
@@ -109,12 +109,12 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             {
                 var passage = draft.Passages[i];
                 await ExecuteAsync(connection, $"""
-                    INSERT INTO {_p}passages (id, document_id, version, ordinal, start_at, end_at, page, headings, tokens, text, origin)
-                    VALUES (@part, @id, @version, @ordinal, @start, @end, @page, @headings, @tokens, @text, @origin)
+                    INSERT INTO {_p}passages (id, document_id, version, ordinal, start_at, end_at, page, headings, tokens, text, origin, search_text)
+                    VALUES (@part, @id, @version, @ordinal, @start, @end, @page, @headings, @tokens, @text, @origin, @search)
                     """,
                     [("part", new PassageLocation(written.Id, written.Version, i + 1).ToString()), ("id", written.Id), ("version", written.Version), ("ordinal", i + 1),
                         ("start", passage.Start), ("end", passage.End), ("page", passage.Page), ("headings", Json(passage.Headings)), ("tokens", passage.Tokens),
-                        ("text", draft.Extraction.Text[passage.Start..passage.End]), ("origin", Origin(passage.Origin))], ct, transaction).ConfigureAwait(false);
+                        ("text", draft.Extraction.Text[passage.Start..passage.End]), ("origin", Origin(passage.Origin)), ("search", passage.SearchText)], ct, transaction).ConfigureAwait(false);
             }
         }
 
@@ -203,7 +203,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             SELECT {PassageColumns}, {Columns}, p.id FROM {_p}passages p JOIN {_p}documents d ON d.id = p.document_id AND d.version = p.version
             WHERE d.collection_uid = @uid AND p.id IN {Dialect.Strings("@parts")} AND {Visible}
             """, [("uid", uid), ("parts", Json(parts))], ct).ConfigureAwait(false))
-            rows.Add((row.GetString(26), ReadPassage(row), ReadDocument(row, 10)));
+            rows.Add((row.GetString(27), ReadPassage(row), ReadDocument(row, 11)));
         return rows;
     });
 
@@ -280,14 +280,16 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
 
     private static PassageRow ReadPassage(DbDataReader row) => new(
         row.GetString(0), row.GetInt64(1), row.GetInt32(2), row.GetInt32(3), row.GetInt32(4), row.IsDBNull(5) ? null : row.GetInt32(5),
-        JsonSerializer.Deserialize<string[]>(row.GetString(6))!, row.IsDBNull(7) ? null : row.GetInt32(7), row.GetString(8), Text(row, 9) is { } origin ? JsonSerializer.Deserialize<PassageOrigin>(origin) : null);
+        JsonSerializer.Deserialize<string[]>(row.GetString(6))!, row.IsDBNull(7) ? null : row.GetInt32(7), row.GetString(8), Text(row, 9) is { } origin ? JsonSerializer.Deserialize<PassageOrigin>(origin) : null, Text(row, 10));
 
     private static string? Text(DbDataReader row, int at) => row.IsDBNull(at) ? null : row.GetString(at);
 
     /// <summary>A name of any length as a key of fixed length.</summary>
     private static string Key(string name) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
 
-    private static string? Origin(PassageOrigin? origin) => origin is null ? null : JsonSerializer.Serialize(origin);
+    private static string? Origin(PassageOrigin? origin) => origin is null ? null : JsonSerializer.Serialize(origin, Sparse);
+
+    private static readonly JsonSerializerOptions Sparse = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 
     /// <summary>
     /// What makes a document's content: its text, how it is cut, where that comes from, and what could not be read of it.
@@ -296,7 +298,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     private static string Digest(DocumentDraft draft)
     {
         var cut = JsonSerializer.Serialize(draft.Passages.Select(p => new { p.Start, p.End, p.Page, p.Headings, p.Tokens }));
-        var origins = draft.Passages.All(p => p.Origin is null) ? "" : JsonSerializer.Serialize(draft.Passages.Select(p => Origin(p.Origin)));
+        var origins = draft.Passages.All(p => p.Origin is null) ? "" : JsonSerializer.Serialize(draft.Passages.Select(p => new[] { Origin(p.Origin), p.SearchText }));
         return Rules.Hash(draft.Extraction.Text, cut + origins, $"{draft.Extraction.Reason}|{draft.Extraction.Detail}");
     }
 }

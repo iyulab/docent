@@ -99,7 +99,7 @@ The data folder is a new one because an instance keeps the model it was created 
 
 ## Files
 
-The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
+The package `Docent.Files` reads PDF, Word (`.docx`, `.doc`), Excel (`.xlsx`, `.xlsm`, `.xls`), Hangul (`.hwpx`, `.hwp`), Markdown and plain text, inside your own process:
 
 ```sh
 dotnet add hello-docent package Docent.Files
@@ -126,10 +126,10 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 
 | Reason | Meaning |
 |---|---|
-| `unsupported` | docent does not read this kind of file. Spreadsheets, slides and HTML are among them. |
+| `unsupported` | docent does not read this kind of file. Slides and HTML are among them. |
 | `empty` | The file has no content. |
 | `no_text` | There is no text in it: it is empty, or shows only pictures. See [scans](#scans-and-other-pictures-of-pages) for how to have those read. |
-| `partial` | Some pages could not be read, or a Word file hides text, which is left out. The rest is found. |
+| `partial` | Some pages could not be read, or a Word file hides text or a workbook a sheet, which is left out. The rest is found. |
 | `pictures_not_read` | Its pages are pictures, and the model that should read them could not. The detail says why for each page, and the next sync tries those again. |
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
@@ -139,6 +139,23 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 | `unreadable_folder` | The operating system did not let docent look into the folder. What lay in it has this reason too. |
 
 `FolderSyncOptions.Attributes` gives each document its attributes from its name and text, and `PutAsync(name, bytes)` takes a single document that is not in a folder. The readers run on Windows x64, macOS, and Linux x64; elsewhere, PDF, Word and Hangul files are `unsupported`.
+
+### Workbooks
+
+A passage of an Excel workbook is one or more whole rows of a sheet, and says which cells they are:
+
+```
+valves-2026.xlsx, sheet 점검표, A4:F9
+  under: 구역 | 밸브 | 점검 횟수 | 완료율 | 다음 점검일 | 담당   (A3:F3)
+  가동 | V-11 | 4 | 40% | 2026-03-17 | 정비 1팀
+  | V-12 | 11 | 53% | 2026-03-28 | 설비 관리팀
+```
+
+- **The headers are beside the text, not in it.** `Passage.ColumnHeaders` tells what stands above the columns and `HeaderCells` where, so that a row can be read without opening the file. A passage is searched with the name of its sheet, its headers and the merged cells that reach into it from above, so that «정비 2팀 점검 횟수» finds a row that says neither what it counts nor which list it is in. When no row looks like headers, none are told.
+- **Cells are quoted as text.** Dates, times and percentages are written as such, and a formula gives the result the file holds. Other number formats are not followed yet: a cell that shows `3,500` or `007` gives `3500` or `7`. A formula that was never calculated, as some programs leave it, gives nothing.
+- **A comment is a passage of its own**, told as `comment on B6` (`Passage.Part`). It is found by its own words.
+- **A hidden sheet is not quoted.** The document is `partial`, and the detail names the sheet. Hidden rows and columns are quoted, since docent cannot tell them yet. Charts and pictures are not read.
+- A row too long for one passage is cut between two cells, and each piece says its own cells.
 
 ### Scans and other pictures of pages
 

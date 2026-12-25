@@ -34,6 +34,9 @@ internal sealed class Options
           pictures-fail     pages the model refuses, misses or garbles are named, and only they are tried again
           pictures-remote   the same with a vision model behind an OpenAI-compatible address
 
+          sheets            an Excel workbook, new and old: the row that is asked for, with its sheet, cells and headers
+          sheets-large      5,000 rows and 200 columns, compared cell by cell with the workbook
+
           server-all        every server scenario below; they need Docker, and build the image from this repository
           server-same       the scenarios above, once inside the program and once with a server: the same output
           server-upload     files over HTTP with curl: accepted at once, followed until they are found

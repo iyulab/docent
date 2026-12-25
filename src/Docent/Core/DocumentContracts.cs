@@ -11,13 +11,24 @@ internal sealed record DocumentDraft(string Name, bool FromFolder, FileFacts Fil
 
 /// <summary>Where a passage comes from, when it is more than a stretch of text on a page.</summary>
 /// <param name="ReadBy">The model that read it from a picture.</param>
-internal sealed record PassageOrigin(string? ReadBy = null);
+/// <param name="Sheet">The sheet of a workbook it is on.</param>
+/// <param name="Cells">Its cells there.</param>
+/// <param name="ColumnHeaders">What stands above its columns.</param>
+/// <param name="HeaderCells">Where that stands.</param>
+/// <param name="IsComment">Whether it is a comment on the cell.</param>
+/// <param name="IsSlide">Whether its page is a slide.</param>
+/// <param name="IsNotes">Whether it is what the speaker noted for the slide.</param>
+internal sealed record PassageOrigin(
+    string? ReadBy = null, string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, bool IsComment = false, bool IsSlide = false, bool IsNotes = false);
 
 /// <summary>A passage as it sits in the store.</summary>
-internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text, PassageOrigin? Origin = null);
+internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text, PassageOrigin? Origin = null, string? SearchText = null);
 
 /// <summary>A found passage and the collection it is in.</summary>
-internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit);
+/// <param name="Collection">The collection.</param>
+/// <param name="Hit">The passage.</param>
+/// <param name="SearchText">What it is searched with besides its words.</param>
+internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit, string? SearchText = null);
 
 /// <summary>What a search over some collections found. The counts are in the order of the collections.</summary>
 internal sealed record FoundPassages(
