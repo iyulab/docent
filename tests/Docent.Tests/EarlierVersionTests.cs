@@ -110,6 +110,7 @@ public abstract class EarlierVersionTests : IAsyncLifetime
         var documents = (await docent.Collections.GetAsync("notes")).Documents;
         Assert.Equal(["inspection-scan.pdf", "curing-training.pptx", "valves-2026.xlsx"], (await documents.ListAsync()).Where(d => !d.IsReadable).Select(d => d.Name).OrderBy(n => n[0] == 'i' ? 0 : n[0]));
         var before = (await documents.GetAsync("oven.md"))!;
+        var manual = (await documents.GetAsync("oven-manual.pdf"))!;
 
         var synced = await documents.SyncFolderAsync(_folder.Path);
 
@@ -117,6 +118,12 @@ public abstract class EarlierVersionTests : IAsyncLifetime
         Assert.Equal(["curing-training.pptx", "inspection-scan.pdf", "valves-2026.xlsx"], synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed && c.Document.Name != "oven-manual.pdf").Select(c => c.Document.Name).Order(StringComparer.Ordinal));
         var after = (await documents.GetAsync("oven.md"))!;
         Assert.Equal((before.Info.Version, before.Text), (after.Info.Version, after.Text));
+        // This version tells more headings apart in it. That is written down, and the words stay in the index as they are.
+        var told = (await documents.GetAsync("oven-manual.pdf"))!;
+        Assert.Equal((manual.Info.Version, manual.Text), (told.Info.Version, told.Text));
+        Assert.Equal(manual.Passages.Select(p => (p.Location, p.Text)), told.Passages.Select(p => (p.Location, p.Text)));
+        Assert.Contains(told.Passages, p => p.Headings.Count > 0);
+        Assert.Equal(synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed && c.Document.Name != "oven-manual.pdf").Sum(c => c.Document.Passages), synced.PassagesEmbedded);
         Assert.Equal("예비품", (await documents.SearchAsync("PTFE 재고", top: 1)).Passages[0].Sheet);
         Assert.Equal(2, (await documents.SearchAsync("C-305 172 ℃", top: 1)).Passages[0].Slide);
     }

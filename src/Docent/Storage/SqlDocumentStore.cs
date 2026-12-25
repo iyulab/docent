@@ -81,6 +81,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         if (!await AliveAsync(connection, transaction, uid, ct).ConfigureAwait(false)) return null;
 
         string? before = null;
+        var amended = false;
         await foreach (var row in QueryAsync(connection, $"SELECT hash FROM {_p}documents WHERE collection_uid = @uid AND name_key = @key", [("uid", uid), ("key", Key(draft.Name))], ct, transaction).ConfigureAwait(false)) before = Text(row, 0);
 
         // Where there is nothing to load, nothing is behind.
@@ -89,6 +90,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             VALUES (@uid, @id, @name, @key, @from_folder, @hash, @size, @modified, @reader, @state, @reason, @detail, COALESCE(@attributes, '{"{}"}'), @text, @digest, @passages, 1, {(readable ? 0 : 1)}, @now, @now, @pages)
             ON CONFLICT (collection_uid, name_key) DO NOTHING RETURNING id, version, indexed_version
             """).ConfigureAwait(false)
+            ?? await AmendAsync().ConfigureAwait(false)
             ?? await OneAsync(PutOutcome.Replaced, $"""
             UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail,
                 attributes = COALESCE(@attributes, attributes), text = @text, digest = @digest, passages = @passages, version = version + 1, updated_at = @now, pages = @pages
@@ -102,7 +104,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
                 WHERE collection_uid = @uid AND name_key = @key RETURNING id, version, indexed_version
                 """).ConfigureAwait(false);
         }
-        else
+        else if (!amended)
         {
             await ExecuteAsync(connection, $"DELETE FROM {_p}passages WHERE document_id = @id", [("id", written.Id)], ct, transaction).ConfigureAwait(false);
             for (var i = 0; i < draft.Passages.Count; i++)
@@ -125,6 +127,45 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             """, [("uid", uid), ("hash", draft.File.Hash ?? ""), ("reader", draft.Extraction.Pages?.Reader), ("before", before ?? ""), ("old", now - KeepUnused)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return written ?? throw DocentException.NotAvailable("document_changed", $"The document '{draft.Name}' was deleted while it was being stored. Store it again.", subject: draft.Name);
+
+        // Where every passage is searched by the same words as before, only what is said about it is new. The index needs none of that.
+        async Task<WrittenDocument?> AmendAsync()
+        {
+            (string Id, long Version)? same = null;
+            await foreach (var row in QueryAsync(connection, $"""
+                SELECT id, version FROM {_p}documents
+                WHERE collection_uid = @uid AND name_key = @key AND digest <> @digest AND text = @text AND passages = @passages AND passages > 0 AND attributes = COALESCE(@attributes, attributes)
+                """, values, ct, transaction).ConfigureAwait(false)) same = (row.GetString(0), row.GetInt64(1));
+            if (same is not { } known) return null;
+
+            var at = 0;
+            var differs = false;
+            await foreach (var row in QueryAsync(connection, $"SELECT start_at, end_at, search_text FROM {_p}passages WHERE document_id = @id ORDER BY ordinal", [("id", known.Id)], ct, transaction).ConfigureAwait(false))
+            {
+                var passage = at < draft.Passages.Count ? draft.Passages[at] : null;
+                differs |= passage is null || (passage.Start, passage.End, passage.SearchText) != (row.GetInt32(0), row.GetInt32(1), Text(row, 2));
+                at++;
+            }
+
+            if (differs || at != draft.Passages.Count) return null;
+            WrittenDocument? result = null;
+            await foreach (var row in QueryAsync(connection, $"""
+                UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail,
+                    digest = @digest, updated_at = @now, pages = @pages
+                WHERE collection_uid = @uid AND name_key = @key AND version = @seen AND text = @text RETURNING id, version, indexed_version
+                """, [.. values, ("seen", known.Version)], ct, transaction).ConfigureAwait(false))
+                result = new WrittenDocument(row.GetString(0), row.GetInt64(1), PutOutcome.Replaced, row.GetInt64(2));
+            if (result is null) return null;
+            for (var i = 0; i < draft.Passages.Count; i++)
+            {
+                var passage = draft.Passages[i];
+                await ExecuteAsync(connection, $"UPDATE {_p}passages SET page = @page, headings = @headings, tokens = @tokens, origin = @origin WHERE document_id = @id AND ordinal = @ordinal",
+                    [("page", passage.Page), ("headings", Json(passage.Headings)), ("tokens", passage.Tokens), ("origin", Origin(passage.Origin)), ("id", result.Id), ("ordinal", i + 1)], ct, transaction).ConfigureAwait(false);
+            }
+
+            amended = true;
+            return result;
+        }
 
         async Task<WrittenDocument?> OneAsync(PutOutcome outcome, string sql)
         {
