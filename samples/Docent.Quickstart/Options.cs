@@ -177,6 +177,9 @@ internal sealed class Options
         return builder.ConnectionString;
     }
 
+    /// <summary>Whether the store is a database that is reached over the network.</summary>
+    public bool HasDatabase => IsPostgres(new DbConnectionStringBuilder { ConnectionString = Connection });
+
     private static bool IsPostgres(DbConnectionStringBuilder builder) => builder.TryGetValue("Store", out var store) && string.Equals((string)store, "postgres", StringComparison.OrdinalIgnoreCase);
 
     private static string FindModelFolder()

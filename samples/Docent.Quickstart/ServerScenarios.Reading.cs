@@ -10,22 +10,25 @@ internal sealed partial class ServerScenarios
 {
     public async Task Reading()
     {
-        Title("server-reading — scanned pages, workbooks and slides in a network without a way out, read by a model from the image of the models");
+        Title("server-reading — scanned pages, workbooks and slides, read by a model from the image of the models");
         const string image = "docent-quickstart-model";
         var id = $"docent-quickstart-{Guid.NewGuid().ToString("N")[..8]}";
         await ServerContainer.BuiltAsync();
         await Docker.BuildAsync(image, "Dockerfile.model", "--build-arg", $"DOCENT={ServerContainer.Image}");
         await Docker.RunAsync("network", "create", "--internal", id);
         await Docker.RunAsync("volume", "create", id);
+        // A database on this machine is out of reach from a network without a way out.
+        var shut = options.HasDatabase ? null : id;
+        Say(shut is null ? "The store is a database, so the server is on a network with a way out." : "The server is on a network without a way out.");
         try
         {
             var files = await Docker.RunAsync("create", "--platform", "linux/amd64", "--volume", $"{id}:/models", image, "files");
             await Docker.RunAsync("rm", files.Split('\n')[^1]);
-            await SameAsync("pictures", new() { Network = id, Models = id }, o => new PictureScenarios(o).Read());
-            await SameAsync("sheets", new() { Network = id }, o => new SheetScenarios(o).Find());
-            await SameAsync("slides", new() { Network = id, Models = id }, o => new SlideScenarios(o).Find());
-            await SameAsync("pictures-fail", new(), o => new PictureScenarios(o).Fail());
-            await AgentsAsync(new() { Network = id, Models = id });
+            await SameAsync("pictures", new() { Network = shut, Models = id }, o => new PictureScenarios(o).Read());
+            await SameAsync("sheets", new() { Network = shut }, o => new SheetScenarios(o).Find());
+            await SameAsync("slides", new() { Network = shut, Models = id }, o => new SlideScenarios(o).Find());
+            await SameAsync("fail", new(), o => new PictureScenarios(o).Fail());
+            await AgentsAsync(new() { Network = shut, Models = id });
         }
         finally
         {
@@ -39,7 +42,7 @@ internal sealed partial class ServerScenarios
     /// <summary>Runs a scenario inside the program and with servers, and compares what is printed.</summary>
     private async Task SameAsync(string name, ServerContainer.More more, Func<Options, Task> run)
     {
-        await using var servers = new Servers(options, await StartAsync("reading_" + name, options.Embedding, more), "reading_" + name, more);
+        await using var servers = new Servers(options, await StartAsync("read_" + name, options.Embedding, more), "read_" + name, more);
         await servers.OpenAsync();
         var expected = Comparable(await CaptureAsync(() => run(options), isShown: false), onlyChecks: false);
         var seen = Comparable(await CaptureAsync(() => run(options.At(servers)), isShown: true), onlyChecks: false);
@@ -55,7 +58,7 @@ internal sealed partial class ServerScenarios
     private async Task AgentsAsync(ServerContainer.More more)
     {
         Say("Ask as an agent:");
-        await using var server = await StartAsync("reading_agent", $"{options.Embedding};Page Reading=local;Page Reading Model=/models/{Path.GetFileName(options.PageModelFolder)}", more);
+        await using var server = await StartAsync("read_agent", $"{options.Embedding};Page Reading=local;Page Reading Model=/models/{Path.GetFileName(options.PageModelFolder)}", more);
         await using var docent = await DocentClient.OpenAsync(await server.ConnectAsync("t1"));
         var manuals = await docent.Collections.EnsureAsync("manuals");
         using var folder = SampleFolder.Empty();
