@@ -70,6 +70,20 @@ public abstract class RerankTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_reranker_sees_the_name_of_the_document_and_the_passage_stays_as_it_is()
+    {
+        await FilledAsync();
+        _models.Prefer = "27.txt";
+        await using var docent = await Store.OpenAsync(Reranked + ";Rerank Depth=30");
+        var c = await docent.Collections.GetAsync("c");
+
+        var first = (await c.Documents.SearchAsync("오븐 온도", top: 1)).Passages[0];
+
+        Assert.Equal("27.txt", first.Document.Name);
+        Assert.DoesNotContain("27.txt", first.Text);
+    }
+
+    [Fact]
     public async Task A_reranker_that_fails_leaves_the_order_and_says_so()
     {
         var before = await FilledAsync();

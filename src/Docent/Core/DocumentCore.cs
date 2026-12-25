@@ -105,7 +105,8 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
                 : counts.All(c => c.Searchable == 0) ? EmptyReason.NothingIndexed
                 : scopes.Any(s => s.Conditions.All.Count > 0) || request.Among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
-            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Hit.Passage.Text, (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
+            // The name goes with the text: which of several like documents is meant, such as the reports of each quarter, is often said nowhere else.
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => $"{h.Hit.Passage.Document.Name}\n{h.Hit.Passage.Text}", (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
             return new FoundPassages([.. ordered.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason, rerank);
         }
 
