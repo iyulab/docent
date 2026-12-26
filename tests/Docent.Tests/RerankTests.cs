@@ -98,14 +98,14 @@ public abstract class RerankTests : IAsyncDisposable
     public async Task A_reranker_that_fails_leaves_the_order_and_says_so()
     {
         var before = await FilledAsync();
-        await using var docent = await Store.OpenAsync(Reranked + ";Rerank Timeout=1");
+        await using var docent = await Store.OpenAsync(Reranked + ";Rerank Timeout=5");
         var c = await docent.Collections.GetAsync("c");
 
         _models.RerankTrouble = 500;
         await WithoutAsync("the server answered HTTP 500");
         _models.RerankTrouble = null;
-        _models.RerankDelay = TimeSpan.FromSeconds(3);
-        await WithoutAsync("the server did not answer within 1 s");
+        _models.RerankDelay = TimeSpan.FromMinutes(2);
+        await WithoutAsync("the server did not answer within 5 s");
 
         // A slow one is not waited for again by the very next search.
         var asked = _models.Requests;

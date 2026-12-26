@@ -146,17 +146,17 @@ public abstract class PictureTests : IAsyncDisposable
     public async Task A_page_that_fails_is_named_with_its_cause_and_only_it_is_tried_again()
     {
         _models.Blunders = text => text.StartsWith("밸브", StringComparison.Ordinal) ? new Blunder(Status: 400)
-            : text.StartsWith("점검", StringComparison.Ordinal) ? new Blunder(text, Delay: TimeSpan.FromSeconds(4))
+            : text.StartsWith("점검", StringComparison.Ordinal) ? new Blunder(text, Delay: TimeSpan.FromMinutes(2))
             : text.StartsWith("이상", StringComparison.Ordinal) ? new Blunder(string.Concat(Enumerable.Repeat("새는 곳을 찾으면 알린다.\n", 60)))
             : new Blunder("NO TEXT");
-        await using var docent = await Store.OpenAsync(Reading + ";Page Reading Timeout=2");
+        await using var docent = await Store.OpenAsync(Reading + ";Page Reading Timeout=10");
         var c = await docent.Collections.EnsureAsync("c");
         var synced = await c.Documents.SyncFolderAsync(_folder.Path);
         var scan = synced.NotCovered.Single();
         Assert.Equal((Scan, "pictures_not_read"), (scan.Name, scan.Reason));
         Assert.Equal([1, 2, 3], scan.Pages!.Unread);
         Assert.Contains("page 1 could not be read from its picture: the model's server answered HTTP 400", scan.Detail);
-        Assert.Contains("page 2 could not be read from its picture: the model did not answer in 2 s", scan.Detail);
+        Assert.Contains("page 2 could not be read from its picture: the model did not answer in 10 s", scan.Detail);
         Assert.Contains("page 3 could not be read from its picture: the model repeated itself instead of reading on", scan.Detail);
         Assert.Contains($"{Scan} (pictures_not_read)", (await c.Documents.SearchAsync("오븐 온도")).Explanation.ToString());
 

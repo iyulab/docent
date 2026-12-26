@@ -157,13 +157,13 @@ internal sealed class MockModelServer : IAsyncDisposable
         var address = request.GetProperty("messages")[0].GetProperty("content").EnumerateArray().Single(c => c.GetProperty("type").GetString() == "image_url").GetProperty("image_url").GetProperty("url").GetString()!;
         var seen = await Sight!(Convert.FromBase64String(address["data:image/png;base64,".Length..]));
         var answer = Blunders?.Invoke(seen) ?? new Blunder(seen.Length == 0 ? "NO TEXT" : seen);
-        if (answer.Delay > TimeSpan.Zero) await Task.Delay(answer.Delay);
+        if (answer.Delay > TimeSpan.Zero) await Task.Delay(answer.Delay, context.RequestAborted);
         await SendAsync(context, new { model = VisionModel, choices = new[] { new { index = 0, finish_reason = "stop", message = new { role = "assistant", content = answer.Text } } } }, answer.Status);
     }
 
     private async Task RerankAsync(HttpContext context, JsonElement request)
     {
-        if (RerankDelay > TimeSpan.Zero) await Task.Delay(RerankDelay);
+        if (RerankDelay > TimeSpan.Zero) await Task.Delay(RerankDelay, context.RequestAborted);
         var query = Vector(request.GetProperty("query").GetString()!);
         string[] texts = [.. request.GetProperty("documents").EnumerateArray().Select(t => t.GetString()!)];
         LastReranked = texts.Length;
