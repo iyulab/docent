@@ -38,6 +38,7 @@
     <EarlierVersion Include="0.2.0" />
     <EarlierVersion Include="0.3.0" />
     <EarlierVersion Include="0.4.0" />
+    <EarlierVersion Include="0.4.1" />
     <AssemblyMetadata Include="Server" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\src\Docent.Server\$(OutputPath)Docent.Server.dll'))" />
     <AssemblyMetadata Include="EarlierVersions" Value="@(EarlierVersion)" />
   </ItemGroup>
