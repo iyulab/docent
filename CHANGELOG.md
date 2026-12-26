@@ -10,7 +10,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
-- PDF files (Unpdf 0.64.1): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files (Unpdf 0.64.2): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
 - PDF files: the last two columns of a table no longer run together under one heading when one of them is mostly empty.
 - PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit. It could be taken for a page number and left out.
 - A PDF file with a broken part or a broken font is no longer refused as a whole. The page that needs it is left out and named, and the others are read.
@@ -18,7 +18,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - A page of a PDF file that holds a picture and hardly a line of letters, such as a table pasted as an image under its title, is named among those that are mostly a picture. The picture used to have to cover half the page.
 - What is filled into a PDF form is read, and so are text boxes and stamps laid over a page. They used to be left out without a word. A value that the file holds but paints nowhere makes the document `partial`, and the detail says so.
 - All pages of a PDF file that could not be read are named, however many.
-- Undoc 0.36.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Undoc 0.37.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
 - `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.
