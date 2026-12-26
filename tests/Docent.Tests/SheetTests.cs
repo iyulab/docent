@@ -179,21 +179,32 @@ public sealed class SheetReaderTests
     }
 
     [Fact]
-    public void Numbers_are_quoted_as_their_format_shows_them()
+    public void Cells_are_quoted_as_their_format_shows_them()
     {
-        string[] formats = ["0.0%", "0%", "0.0", "#,##0", "0.00;[Red](0.00)", ";;;", "#,###"];
-        string[] values = ["0.869166666666667", "0.884825637963637", "66.4666666666667", "15230.5", "-0.03456", "4711", "0"];
-        var styled = Edit(Edit(Edit(Edit(Workbook.Write(("표", [["비율", "평균", "점수", "금액", "차이", "비밀", "없음"], values])),
-            sheet => Regex.Replace(sheet, "r=\"([A-G])2\"", m => $"{m.Value} s=\"{m.Groups[1].Value[0] - 'A' + 1}\"")),
+        string[] formats = ["0.0%", "0%", "0.0", "#,##0", "0.00;[Red](0.00)", ";;;", "#,###", ";;;", "&quot;품번 &quot;@"];
+        string[] values = ["0.869166666666667", "0.884825637963637", "66.4666666666667", "15230.5", "-0.03456", "4711", "0", "가린 글", "X-1"];
+        var styled = Edit(Edit(Edit(Edit(Workbook.Write(("표", [["비율", "평균", "점수", "금액", "차이", "비밀", "없음", "메모", "품번"], values])),
+            sheet => Regex.Replace(sheet, "r=\"([A-I])2\"", m => $"{m.Value} s=\"{m.Groups[1].Value[0] - 'A' + 1}\"")),
             types => types.Replace("</Types>", "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>", StringComparison.Ordinal), "[Content_Types].xml"),
             links => links.Replace("</Relationships>", "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>", StringComparison.Ordinal), "xl/_rels/workbook.xml.rels"),
-            _ => $"<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"7\">{string.Concat(formats.Select((f, i) => $"<numFmt numFmtId=\"{170 + i}\" formatCode=\"{f}\"/>"))}</numFmts><cellXfs count=\"8\"><xf numFmtId=\"0\"/>{string.Concat(formats.Select((_, i) => $"<xf numFmtId=\"{170 + i}\" applyNumberFormat=\"1\"/>"))}</cellXfs></styleSheet>", "xl/styles.xml");
+            _ => $"<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"9\">{string.Concat(formats.Select((f, i) => $"<numFmt numFmtId=\"{170 + i}\" formatCode=\"{f}\"/>"))}</numFmts><cellXfs count=\"10\"><xf numFmtId=\"0\"/>{string.Concat(formats.Select((_, i) => $"<xf numFmtId=\"{170 + i}\" applyNumberFormat=\"1\"/>"))}</cellXfs></styleSheet>", "xl/styles.xml");
 
         var read = FileReaders.For("a.xlsx").Read(styled);
 
         Assert.Contains("86.9% | 88% | 66.5 | 15,231 | (0.03)", read.Text);
+        Assert.EndsWith("| 품번 X-1", read.Text.Trim());
         Assert.DoesNotContain("4711", read.Text);
-        Assert.Equal(("partial", "1 number has a format that shows nothing and was left out"), (read.Reason, read.Detail));
+        Assert.DoesNotContain("가린 글", read.Text);
+        Assert.Equal(("partial", "2 cells have a format that shows nothing and were left out"), (read.Reason, read.Detail));
+    }
+
+    [Fact]
+    public void A_line_break_in_a_cell_is_no_letters()
+    {
+        var read = FileReaders.For("a.xlsx").Read(Edit(Workbook.Write(("표", [["학교@대표", "수"], ["소음@3회", "7"]])), sheet => sheet.Replace("@", "_x000D_\n", StringComparison.Ordinal)));
+
+        Assert.Equal("소음 3회 | 7", read.Text[read.Blocks[^1].Start..read.Blocks[^1].End]);
+        Assert.Contains("학교 대표", new Splitter(1000, null).Split(read)[^1].SearchText);
     }
 
     [Theory]

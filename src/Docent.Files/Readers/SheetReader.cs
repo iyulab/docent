@@ -67,7 +67,7 @@ internal static partial class SheetReader
 
             if (hidden.Count > 0) others.Insert(0, $"{hidden.Count} hidden {(hidden.Count == 1 ? "sheet was" : "sheets were")} left out: {string.Join(", ", hidden)}");
             if (uncalculated > 0) others.Add($"{uncalculated} {(uncalculated == 1 ? "formula has" : "formulas have")} no result in the file, since no program calculated {(uncalculated == 1 ? "it" : "them")}");
-            if (unshown > 0) others.Add($"{unshown} {(unshown == 1 ? "number has" : "numbers have")} a format that shows nothing and {(unshown == 1 ? "was" : "were")} left out");
+            if (unshown > 0) others.Add($"{unshown} {(unshown == 1 ? "cell has" : "cells have")} a format that shows nothing and {(unshown == 1 ? "was" : "were")} left out");
             var detail = others.Count == 0 ? null : string.Join("; ", others);
             var read = detail is null ? builder.Build() : builder.Count == 0 ? Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {detail}") : builder.Build(DocumentReason.Partial, detail);
             return read with { Sheets = sheets };
@@ -96,7 +96,7 @@ internal static partial class SheetReader
                 // What the format shows, where that is not what the cell holds: 86.9% for 0.8692. It can be nothing at all, as it often is for a zero.
                 var shown = cell.Word("displayed")?.Trim();
                 var text = shown ?? string.Join(' ', cell.Each("content").Select(Words).Where(w => w.Length > 0));
-                if (shown is "" && cell.Number("number") != 0) unshown++;
+                if (shown is "" && !(cell.Part("number") is not null && cell.Number("number") == 0)) unshown++;
                 var comment = cell.Word("comment")?.Trim();
                 if (cell.Is("uncalculated")) uncalculated++;
                 if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, column + Math.Max((int)cell.Number("col_span"), 1) - 1, Math.Max((int)cell.Number("sheet_last_row"), number)));

@@ -167,7 +167,7 @@ curing-training.pptx, slide 3, speaker notes, 작업 순서 (chars 164–190)
 ```
 
 - **Speaker notes are told apart** (`Passage.Part`): the audience does not see them.
-- **A hidden slide is not quoted.** The document is `partial`, and the detail names the slide.
+- **A hidden slide is not quoted, and neither are comments of reviewers.** The document is `partial`, and the detail names the slide and says how many comments there are.
 - **A slide that is only a picture, or mostly one, is named as not read**, unless a [model reads it](#scans-and-other-pictures-of-pages). The model is shown the slide without the text the file holds, so what it reads is what the pictures say. Slides of the old format (`.ppt`) cannot be drawn: save them as `.pptx` to have their pictures read.
 - The alternative text of a picture is not quoted, since it is often a guess of the program that wrote the file. A chart is given as the table of its numbers.
 

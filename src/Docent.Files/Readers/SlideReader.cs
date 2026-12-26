@@ -20,7 +20,7 @@ internal static class SlideReader
             if (format is not ("pptx" or "ppt")) return Extraction.Unreadable(DocumentReason.Damaged, "it is not a PowerPoint presentation, whatever its name says");
             var builder = new ExtractionBuilder();
             var (missing, pictured, sparse, hidden) = (new List<int>(), new List<int>(), new List<int>(), new List<int>());
-            var count = 0;
+            var (count, comments) = (0, 0);
             foreach (var slide in json.RootElement.Each("sections"))
             {
                 count++;
@@ -30,6 +30,8 @@ internal static class SlideReader
                     continue;
                 }
 
+                // What a reviewer wrote beside the slide is not what it says.
+                comments += slide.Each("comments").Count();
                 var before = builder.Text.Length;
                 var coverage = 0.0;
                 var pictures = 0;
@@ -69,7 +71,9 @@ internal static class SlideReader
                 else if (letters < 200) sparse.Add(count);
             }
 
-            string[] others = hidden.Count == 0 ? [] : [$"{DocumentPages.Name(hidden, true)} {(hidden.Count == 1 ? "is hidden and was" : "are hidden and were")} left out"];
+            var others = new List<string>();
+            if (hidden.Count > 0) others.Add($"{DocumentPages.Name(hidden, true)} {(hidden.Count == 1 ? "is hidden and was" : "are hidden and were")} left out");
+            if (comments > 0) others.Add($"{comments} {(comments == 1 ? "comment was" : "comments were")} left out");
             return new PageNeeds(count, missing, pictured, sparse, [], others, AreSlides: true, CanBeDrawn: format == "pptx").Told(builder);
         }
         catch (UndocException e)

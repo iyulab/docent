@@ -109,6 +109,15 @@ public sealed class SlideReaderTests
     }
 
     [Fact]
+    public void Comments_are_not_quoted_and_said()
+    {
+        var read = FileReaders.For("a.pptx").Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "documents", "commented.pptx")));
+
+        Assert.Equal((DocumentReason.Partial, "1 comment was left out"), (read.Reason, read.Detail));
+        Assert.Equal("장의 본문", read.Text.Trim());
+    }
+
+    [Fact]
     public void The_title_of_one_slide_does_not_stand_over_the_next()
     {
         var builder = new ExtractionBuilder();
