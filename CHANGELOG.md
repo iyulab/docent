@@ -19,6 +19,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - What is filled into a PDF form is read, and so are text boxes and stamps laid over a page. They used to be left out without a word. A value that the file holds but paints nowhere makes the document `partial`, and the detail says so.
 - All pages of a PDF file that could not be read are named, however many.
 - Undoc 0.37.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Hangul files (Unhwp 0.27.0): the levels of outline headings are right, and a paragraph taken out of the outline, such as an item of a list, no longer counts as a heading.
+- PDF and Hangul files are read on Linux and Windows machines with an ARM64 processor, as Word files are.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
 - `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.

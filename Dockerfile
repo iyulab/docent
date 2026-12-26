@@ -1,9 +1,9 @@
 # docent as a server. Build it with: docker build --platform linux/amd64 -t docent .
-# Not every reader has a build for Linux on ARM, so the image is for x64.
+# The image is made and tested for x64 only.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /source
-RUN if [ "$TARGETARCH" != amd64 ]; then echo "The readers of PDF and Hangul files have no build for linux/$TARGETARCH. Build with --platform linux/amd64." >&2; exit 1; fi
+RUN if [ "$TARGETARCH" != amd64 ]; then echo "This image is not made for linux/$TARGETARCH. Build with --platform linux/amd64." >&2; exit 1; fi
 COPY global.json Directory.Build.props Directory.Packages.props README.md ./
 COPY src src
 RUN dotnet publish src/Docent.Server -c Release -r linux-x64 --self-contained false -p:UseAppHost=false -p:DebugType=none -p:PublishDocumentationFiles=false -p:PublishReferencesDocumentationFiles=false -o /out/app
