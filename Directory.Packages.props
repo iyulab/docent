@@ -12,9 +12,9 @@
     <PackageVersion Include="LMSupply.Embedder" Version="0.145.0" />
     <PackageVersion Include="LMSupply.Ocr" Version="0.145.0" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
-    <PackageVersion Include="Undoc" Version="0.36.0" />
+    <PackageVersion Include="Undoc" Version="0.37.0" />
     <PackageVersion Include="Unhwp" Version="0.26.0" />
-    <PackageVersion Include="Unpdf" Version="0.64.1" />
+    <PackageVersion Include="Unpdf" Version="0.64.2" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />

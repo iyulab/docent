@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using Docent.Core;
 using Docent.Quickstart;
 using Docent.Readers;
@@ -177,6 +178,24 @@ public sealed class SheetReaderTests
         Assert.Contains("볼트 | 120", read.Text);
     }
 
+    [Fact]
+    public void Numbers_are_quoted_as_their_format_shows_them()
+    {
+        string[] formats = ["0.0%", "0%", "0.0", "#,##0", "0.00;[Red](0.00)", ";;;", "#,###"];
+        string[] values = ["0.869166666666667", "0.884825637963637", "66.4666666666667", "15230.5", "-0.03456", "4711", "0"];
+        var styled = Edit(Edit(Edit(Edit(Workbook.Write(("표", [["비율", "평균", "점수", "금액", "차이", "비밀", "없음"], values])),
+            sheet => Regex.Replace(sheet, "r=\"([A-G])2\"", m => $"{m.Value} s=\"{m.Groups[1].Value[0] - 'A' + 1}\"")),
+            types => types.Replace("</Types>", "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>", StringComparison.Ordinal), "[Content_Types].xml"),
+            links => links.Replace("</Relationships>", "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>", StringComparison.Ordinal), "xl/_rels/workbook.xml.rels"),
+            _ => $"<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"7\">{string.Concat(formats.Select((f, i) => $"<numFmt numFmtId=\"{170 + i}\" formatCode=\"{f}\"/>"))}</numFmts><cellXfs count=\"8\"><xf numFmtId=\"0\"/>{string.Concat(formats.Select((_, i) => $"<xf numFmtId=\"{170 + i}\" applyNumberFormat=\"1\"/>"))}</cellXfs></styleSheet>", "xl/styles.xml");
+
+        var read = FileReaders.For("a.xlsx").Read(styled);
+
+        Assert.Contains("86.9% | 88% | 66.5 | 15,231 | (0.03)", read.Text);
+        Assert.DoesNotContain("4711", read.Text);
+        Assert.Equal(("partial", "1 number has a format that shows nothing and was left out"), (read.Reason, read.Detail));
+    }
+
     [Theory]
     [InlineData(120)]
     [InlineData(1000)]
@@ -208,19 +227,22 @@ public sealed class SheetReaderTests
         Assert.All(new Splitter(1000, meter).Split(read), p => Assert.InRange(meter.Count($"{p.SearchText}\n{read.Text[p.Start..p.End]}"), 1, 60));
     }
 
-    /// <summary>The workbook with the XML of its first sheet changed.</summary>
-    private static byte[] Edit(byte[] workbook, Func<string, string> change)
+    /// <summary>The workbook with the XML of a part changed, or added: its first sheet if none is named.</summary>
+    private static byte[] Edit(byte[] workbook, Func<string, string> change, string part = "xl/worksheets/sheet1.xml")
     {
         using var file = new MemoryStream();
         file.Write(workbook);
         using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
         {
-            var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
-            string sheet;
-            using (var reader = new StreamReader(entry.Open())) sheet = reader.ReadToEnd();
-            entry.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
-            writer.Write(change(sheet));
+            var xml = "";
+            if (zip.GetEntry(part) is { } entry)
+            {
+                using (var reader = new StreamReader(entry.Open())) xml = reader.ReadToEnd();
+                entry.Delete();
+            }
+
+            using var writer = new StreamWriter(zip.CreateEntry(part).Open());
+            writer.Write(change(xml));
         }
 
         return file.ToArray();

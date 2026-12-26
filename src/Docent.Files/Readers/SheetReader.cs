@@ -12,7 +12,7 @@ internal static partial class SheetReader
     /// <summary>The headers are looked for in so many rows from the top, and what is usual is taken from so many.</summary>
     private const int HeaderWithin = 15, UsualOf = 400;
 
-    private sealed record Row(int Number, IReadOnlyList<Cell> Cells, bool IsHidden = false, int Uncalculated = 0);
+    private sealed record Row(int Number, IReadOnlyList<Cell> Cells, bool IsHidden = false, int Uncalculated = 0, int Unshown = 0);
 
     private readonly record struct Cell(int Column, string Text, string? Comment, int LastColumn, int LastRow);
 
@@ -27,7 +27,7 @@ internal static partial class SheetReader
             var sheets = new List<Sheet>();
             var hidden = new List<string>();
             var others = new List<string>();
-            var uncalculated = 0;
+            var (uncalculated, unshown) = (0, 0);
             foreach (var section in json.RootElement.Each("sections"))
             {
                 var name = (section.Word("name") ?? "").ReplaceLineEndings(" ").Trim();
@@ -43,6 +43,7 @@ internal static partial class SheetReader
                 var (hiddenRows, hiddenColumns) = (all.Count(r => r.IsHidden && r.Cells.Count > 0), unseen.Count(c => all.Exists(r => r.Cells.Any(x => x.Column == c))));
                 if (hiddenRows + hiddenColumns > 0) others.Add($"{Counted(hiddenRows, hiddenColumns)} of the sheet {name} {(hiddenRows + hiddenColumns == 1 ? "is hidden and was" : "are hidden and were")} left out");
                 uncalculated += all.Sum(r => r.Uncalculated);
+                unshown += all.Where(r => !r.IsHidden).Sum(r => r.Unshown);
                 var rows = all.Where(r => !r.IsHidden).Select(r => r with { Cells = [.. r.Cells.Where(c => !unseen.Contains(c.Column))] }).Where(r => r.Cells.Count > 0).ToList();
 
                 // An empty cell keeps its place, or the values after it would stand under the wrong header. Columns nobody uses have none.
@@ -66,6 +67,7 @@ internal static partial class SheetReader
 
             if (hidden.Count > 0) others.Insert(0, $"{hidden.Count} hidden {(hidden.Count == 1 ? "sheet was" : "sheets were")} left out: {string.Join(", ", hidden)}");
             if (uncalculated > 0) others.Add($"{uncalculated} {(uncalculated == 1 ? "formula has" : "formulas have")} no result in the file, since no program calculated {(uncalculated == 1 ? "it" : "them")}");
+            if (unshown > 0) others.Add($"{unshown} {(unshown == 1 ? "number has" : "numbers have")} a format that shows nothing and {(unshown == 1 ? "was" : "were")} left out");
             var detail = others.Count == 0 ? null : string.Join("; ", others);
             var read = detail is null ? builder.Build() : builder.Count == 0 ? Extraction.Unreadable(DocumentReason.NoText, $"it holds no other text: {detail}") : builder.Build(DocumentReason.Partial, detail);
             return read with { Sheets = sheets };
@@ -86,18 +88,22 @@ internal static partial class SheetReader
         {
             var number = (int)row.Number("sheet_row");
             var cells = new List<Cell>();
-            var uncalculated = 0;
+            var (uncalculated, unshown) = (0, 0);
             foreach (var cell in row.Each("cells"))
             {
                 var column = (int)cell.Number("sheet_column");
-                var text = string.Join(' ', cell.Each("content").Select(Words).Where(w => w.Length > 0));
+
+                // What the format shows, where that is not what the cell holds: 86.9% for 0.8692. It can be nothing at all, as it often is for a zero.
+                var shown = cell.Word("displayed")?.Trim();
+                var text = shown ?? string.Join(' ', cell.Each("content").Select(Words).Where(w => w.Length > 0));
+                if (shown is "" && cell.Number("number") != 0) unshown++;
                 var comment = cell.Word("comment")?.Trim();
                 if (cell.Is("uncalculated")) uncalculated++;
                 if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, column + Math.Max((int)cell.Number("col_span"), 1) - 1, Math.Max((int)cell.Number("sheet_last_row"), number)));
             }
 
             // What a filter hides for now is in the list all the same.
-            if (cells.Count + uncalculated > 0) laid.Add(new Row(number, cells, row.Word("visibility") == "hidden", uncalculated));
+            if (cells.Count + uncalculated + unshown > 0) laid.Add(new Row(number, cells, row.Word("visibility") == "hidden", uncalculated, unshown));
         }
 
         return laid;
