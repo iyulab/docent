@@ -15,18 +15,19 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
-- PDF files (Unpdf 0.64.2): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- PDF files (Unpdf 0.65.0): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
 - PDF files: the last two columns of a table no longer run together under one heading when one of them is mostly empty.
-- PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit. It could be taken for a page number and left out.
+- PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit, and so does a number apart from its words there, such as the total in the last row of a table. They could be taken for a page number and left out.
 - A PDF file with a broken part or a broken font is no longer refused as a whole. The page that needs it is left out and named, and the others are read.
 - Text in a layer of a PDF file that is turned off is no longer quoted, since who opens the file does not see it. The document is `partial`, and its detail says how much was left out.
 - A page of a PDF file that holds a picture and hardly a line of letters, such as a table pasted as an image under its title, is named among those that are mostly a picture. The picture used to have to cover half the page.
 - What is filled into a PDF form is read, and so are text boxes and stamps laid over a page. They used to be left out without a word. A value that the file holds but paints nowhere makes the document `partial`, and the detail says so.
+- Word files: the detail of a document says how many comments of reviewers were left out. They were left out before as well, without a word.
 - All pages of a PDF file that could not be read are named, however many.
 - Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
 - A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
 - Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
-- Undoc 0.37.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Undoc 0.38.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - Hangul files (Unhwp 0.27.0): the levels of outline headings are right, and a paragraph taken out of the outline, such as an item of a list, no longer counts as a heading.
 - PDF and Hangul files are read on Linux and Windows machines with an ARM64 processor, as Word files are.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
