@@ -18,14 +18,22 @@ internal static class WordReader
             using var document = UndocDocument.ParseBytes(content);
             using var json = Json.Parse(document.ToJson(false));
             var builder = new ExtractionBuilder();
-            var hidden = 0;
+            var (hidden, comments) = (0, 0);
             foreach (var section in json.RootElement.Each("sections"))
             {
-                foreach (var block in section.Each("content")) Add(builder, block, ref hidden);
-                foreach (var note in section.Each("notes")) AddNote(builder, note, ref hidden);
+                foreach (var block in section.Each("content").Concat(section.Each("notes")))
+                {
+                    // What a reviewer wrote beside the text is not what the document says.
+                    if (block.Part("comment") is not null) comments++;
+                    else if (block.Word("type") is null) AddNote(builder, block, ref hidden);
+                    else Add(builder, block, ref hidden);
+                }
             }
 
-            return hidden == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, $"it holds {hidden} characters of hidden text, which are left out");
+            var others = new List<string>();
+            if (hidden > 0) others.Add($"it holds {hidden} characters of hidden text, which are left out");
+            if (comments > 0) others.Add($"{comments} {(comments == 1 ? "comment was" : "comments were")} left out");
+            return others.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", others));
         }
         catch (UndocException e)
         {

@@ -473,6 +473,15 @@ public sealed class ReaderTests
         Assert.Equal((DocumentReason.Partial, "it holds 9 characters of hidden text, which are left out"), (read.Reason, read.Detail));
     }
 
+    [Fact]
+    public void Comments_are_not_quoted_as_the_text_of_a_word_file()
+    {
+        var read = Read(Own("commented.docx"));
+
+        Assert.Equal(["교육은 8시간 이상 한다.", "칸", "끝."], Blocks(read));
+        Assert.Equal((DocumentReason.Partial, "2 comments were left out"), (read.Reason, read.Detail));
+    }
+
     private static string Own(string name) => Path.Combine(AppContext.BaseDirectory, "documents", name);
 
     private static List<string> Blocks(Extraction read) => [.. read.Blocks.Select(b => read.Text[b.Start..b.End])];
