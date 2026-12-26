@@ -27,6 +27,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
 - Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
 - Undoc 0.37.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
+- Hangul files (Unhwp 0.27.0): the levels of outline headings are right, and a paragraph taken out of the outline, such as an item of a list, no longer counts as a heading.
+- PDF and Hangul files are read on Linux and Windows machines with an ARM64 processor, as Word files are.
 - FluxIndex 0.117.1. A program on .NET 11 that uses Entity Framework Core 11 opens an instance without naming `Microsoft.EntityFrameworkCore.Sqlite` itself. One that stays on EF Core 10 on .NET 11 moves to 11.
 - SQLite: a search in a small collection no longer takes longer the more there is beside it in the same instance. An instance from an earlier version builds an index for this when it is first opened, once; about ten seconds for 300,000 texts.
 - `Embedding=local` takes less memory while a long document is loaded, at the same speed. The texts go to the model a few at a time.
