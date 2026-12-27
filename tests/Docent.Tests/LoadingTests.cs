@@ -147,9 +147,10 @@ public abstract class LoadingTests : IAsyncLifetime
         _index.Fails = true;
         await core.PutAsync(c, [new DocentRecord("a", "one")], default);
         _index.Fails = false;
-        Assert.Single(await core.Store.Records.LeaseAsync(c.Uid, ["a"], "dead", TimeSpan.FromMilliseconds(300), default));
+        Assert.Single(await core.Store.Records.LeaseAsync(c.Uid, ["a"], "dead", TimeSpan.FromMinutes(1), default));
         Assert.Empty(await core.Store.Records.LeaseAsync(c.Uid, ["a"], "early", TimeSpan.FromMinutes(1), default));
-        await Task.Delay(400);
+        Assert.Single(await core.Store.Records.RenewAsync(c.Uid, ["a"], "dead", TimeSpan.FromMilliseconds(1), default));
+        await Task.Delay(50);
         Assert.Equal(1, (await core.SyncStatusAsync(c, default)).ExpiredLeases);
 
         Assert.True((await core.ReconcileAsync(default)).Status.IsInSync);
