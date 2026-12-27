@@ -129,7 +129,7 @@ var around = await manuals.Documents.ReadAsync(found.Hits[0].Passage.Location, b
 | `unsupported` | docent does not read this kind of file. HTML and OpenDocument files are among them. |
 | `empty` | The file has no content. |
 | `no_text` | There is no text in it: it is empty, or shows only pictures. See [scans](#scans-and-other-pictures-of-pages) for how to have those read. |
-| `partial` | Some pages could not be read, or a Word file hides text, a workbook a sheet or a presentation a slide, or there are comments in a Word file or a presentation, which are left out. The rest is found. |
+| `partial` | Some pages could not be read, or a Word file hides text, a workbook a sheet or a presentation a slide, or there are comments in a Word file, a Hangul file or a presentation, which are left out. The rest is found. |
 | `pictures_not_read` | Its pages are pictures, and the model that should read them could not. The detail says why for each page, and the next sync tries those again. |
 | `encrypted` | A password is needed to open it. |
 | `restricted` | Its author locked the text away from other programs. |
