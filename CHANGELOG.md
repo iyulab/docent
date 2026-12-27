@@ -2,7 +2,7 @@
 
 Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local` and `Docent.Files`, or the server. They share one version.
 
-## Unreleased
+## 0.5.0
 
 - docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.
 - `Endpoint=…; Key=…` in the connection string connects `DocentClient` to a server. The code of the program stays the same.
