@@ -66,7 +66,7 @@ internal abstract class SqlStore(SqlDialect dialect)
         }
         catch (Exception e) when (e is DbException or TimeoutException)
         {
-            throw DocentException.NotAvailable("store_unavailable", $"The {Dialect.Kind} store at {Dialect.Location} {(e is DbException d && Code(d) is { } code ? $"{(code is DiskFull or PostgresDiskFull ? "has no room left on its disk" : "did not answer")} (code {code})" : "did not answer")}.", e, "Store");
+            throw DocentException.NotAvailable("store_unavailable", $"The {Dialect.Kind} store at {Dialect.Location} {(e is DbException d && Code(d) is { } code ? $"{(IsFull(d) ? "has no room left on its disk" : "did not answer")} (code {code})" : "did not answer")}.", e, "Store");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -74,7 +74,11 @@ internal abstract class SqlStore(SqlDialect dialect)
         }
     }
 
-    private const string DiskFull = "13", PostgresDiskFull = "53100";
+    /// <summary>Whether the disk of the store is full. SQLite also says so when it cannot make room for the file it shares between connections.</summary>
+    internal static bool IsFull(DbException e) => e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode == 13 || s.SqliteExtendedErrorCode == NoSharedRoom : e.SqlState == "53100";
 
-    private static string? Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : null);
+    // SQLITE_IOERR_SHMSIZE
+    private const int NoSharedRoom = 4874;
+
+    internal static string? Code(DbException e) => e.SqlState ?? (e is Microsoft.Data.Sqlite.SqliteException s ? s.SqliteErrorCode.ToString(CultureInfo.InvariantCulture) : null);
 }

@@ -5,6 +5,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 ## Unreleased
 
 - Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
+- Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
+- SQLite: a full disk is also named as the reason when it keeps an instance from being opened, and when it is the search index that has no room.
 
 ## 0.5.0
 

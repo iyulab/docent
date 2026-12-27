@@ -285,6 +285,46 @@ public abstract class RecoveryTests : ServerProcessTests
 public sealed class SqliteQuietTests : QuietTests
 {
     private protected override Store Store { get; } = new SqliteStore();
+
+    [Fact]
+    public async Task A_store_that_can_be_read_and_not_written_shows_in_the_health()
+    {
+        var place = await Store.PlaceAsync();
+        await using var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(place[(place.LastIndexOf('=') + 1)..], "records.db")};Pooling=False");
+        await other.OpenAsync();
+        async Task RunAsync(string sql)
+        {
+            await using var command = other.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        async Task<string> HealthAsync(HttpStatusCode awaited)
+        {
+            for (var i = 0; ; i++)
+            {
+                var (status, body) = await _server.SendAsync("", HttpMethod.Get, "/health");
+                if (status == awaited || i == 60) return $"{(int)status} {body}";
+                await Task.Delay(500);
+            }
+        }
+
+        Assert.StartsWith("200 ", await HealthAsync(HttpStatusCode.OK));
+
+        // Somebody who writes much only makes it take longer.
+        await RunAsync("BEGIN IMMEDIATE");
+        await Task.Delay(TimeSpan.FromSeconds(11));
+        var (whileBusy, _) = await _server.SendAsync("", HttpMethod.Get, "/health");
+        await RunAsync("ROLLBACK");
+        Assert.Equal(HttpStatusCode.OK, whileBusy);
+
+        await RunAsync("CREATE TRIGGER full BEFORE INSERT ON server_written BEGIN SELECT RAISE(ABORT, 'full'); END");
+        Assert.Equal("""503 {"status":"not_ready","store":"cannot_write","model":"answers"}""", await HealthAsync(HttpStatusCode.ServiceUnavailable));
+        await RunAsync("DROP TRIGGER full");
+        Assert.StartsWith("200 ", await HealthAsync(HttpStatusCode.OK));
+        for (var i = 0; i < 100 && !_server.Log.Contains("store cannot_write · model answers: The sqlite store", StringComparison.Ordinal); i++) await Task.Delay(100);
+        Assert.Contains("store cannot_write · model answers: The sqlite store", _server.Log);
+    }
 }
 
 public sealed class PostgresQuietTests(PostgresServer server) : QuietTests

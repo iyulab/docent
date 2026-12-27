@@ -257,7 +257,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 - **Give the container 2 GB of memory** with the local model, and more for large files. Below 1.5 GB it can be ended while it works, and the log says so when it starts.
 - **One server for one instance.** It is not made to run several times on the same data.
 - **There is no TLS.** Put a reverse proxy in front of it before anybody reaches it over a network, and let the proxy pass bodies as large as your files.
-- **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
+- **`/health`** answers 503 while the store or the model does not work, a full disk included, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
 - **The log has names of documents and numbers**, and never a text, a question or a key.
 - **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
 - **`/licenses`** in the image lists the license of everything in it, and where the source of the base image's parts is. The model's own is `NOTICE.md` beside its files.

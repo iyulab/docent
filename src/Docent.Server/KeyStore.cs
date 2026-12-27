@@ -14,11 +14,12 @@ internal sealed record KeyRow(string Id, string Namespace, KeyAccess Access, str
 internal sealed class KeyStore(SqlDialect dialect) : SqlStore(dialect)
 {
     private const string Mark = "dk_";
-    private readonly string _table = dialect.Prefix + "server_keys";
+    private readonly string _table = dialect.Prefix + "server_keys", _written = dialect.Prefix + "server_written";
 
     public Task PrepareAsync(CancellationToken ct) => Once($"""
         CREATE TABLE IF NOT EXISTS {_table} (
-            id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, namespace TEXT NOT NULL, access TEXT NOT NULL, label TEXT, created_at BIGINT NOT NULL)
+            id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, namespace TEXT NOT NULL, access TEXT NOT NULL, label TEXT, created_at BIGINT NOT NULL);
+        CREATE TABLE IF NOT EXISTS {_written} (id INTEGER PRIMARY KEY, at BIGINT NOT NULL)
         """, [], ct);
 
     /// <summary>Issues a key. This is the only time it can be seen.</summary>
@@ -41,6 +42,10 @@ internal sealed class KeyStore(SqlDialect dialect) : SqlStore(dialect)
 
     /// <summary>Fails when the store cannot be reached.</summary>
     public Task ReachAsync(CancellationToken ct) => Scalar($"SELECT COUNT(*) FROM {_table} WHERE id = ''", [], ct);
+
+    /// <summary>Fails when the store takes nothing, as with a full disk. It writes a line of its own, over the last one.</summary>
+    public Task WriteAsync(CancellationToken ct) =>
+        Once($"INSERT INTO {_written} (id, at) VALUES (1, @now) ON CONFLICT (id) DO UPDATE SET at = excluded.at", [("now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())], ct);
 
     /// <summary>Whether two keys are the same, in a time that does not tell how much of them is.</summary>
     public static bool AreSame(string one, string other) => CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(one)), SHA256.HashData(Encoding.UTF8.GetBytes(other)));
