@@ -16,6 +16,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
 - PDF files (Unpdf 0.65.0): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
+- Known gap in PDF files: a page number that stands in the outer margin, level with the text, can come out inside the sentence beside it on some pages.
 - PDF files: the last two columns of a table no longer run together under one heading when one of them is mostly empty.
 - PDF files: a number at the end of a line near the edge of a page, such as an amount or a telephone number, keeps its last digit, and so does a number apart from its words there, such as the total in the last row of a table. They could be taken for a page number and left out.
 - A PDF file with a broken part or a broken font is no longer refused as a whole. The page that needs it is left out and named, and the others are read.
