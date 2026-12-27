@@ -327,9 +327,9 @@ internal sealed partial class ServerScenarios
     /// <summary>A server whose store is a PostgreSQL container that the scenario may stop.</summary>
     private static async Task<ServerContainer> OnDatabaseAsync(string database, string embedding)
     {
-        await Docker.RunAsync("run", "--detach", "--name", database, "--publish", "127.0.0.1::5432", "--env", "POSTGRES_PASSWORD=quickstart", "pgvector/pgvector:pg17");
+        var port = ServerContainer.FreePort();
+        await Docker.RunAsync("run", "--detach", "--name", database, "--publish", $"127.0.0.1:{port}:5432", "--env", "POSTGRES_PASSWORD=quickstart", "pgvector/pgvector:pg17");
         for (var i = 0; i < 100 && (await Docker.TryAsync("exec", database, "psql", "-h", "127.0.0.1", "-U", "postgres", "-c", "SELECT 1")).Code != 0; i++) await Task.Delay(300);
-        var port = (await Docker.RunAsync("port", database, "5432")).Split('\n')[0].Split(':')[^1];
         return await ServerContainer.StartAsync($"Store=postgres; Host=127.0.0.1; Port={port}; Database=postgres; Username=postgres; Password=quickstart; Timeout=5; Command Timeout=5; {embedding}");
     }
 }

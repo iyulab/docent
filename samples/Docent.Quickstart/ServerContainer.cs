@@ -85,15 +85,17 @@ internal sealed class ServerContainer : IAsyncDisposable
         }
     }
 
+    /// <summary>A port nobody on this machine has. Docker in a virtual machine only knows the ports of its own containers, and gives out one that another machine's container has.</summary>
+    public static int FreePort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
     private static async Task<ServerContainer> CreateOnceAsync(string connection, More? more)
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
-
+        var port = FreePort();
         var name = $"docent-quickstart-{Guid.NewGuid().ToString("N")[..8]}";
         var arguments = new List<string> { "run", "--detach", "--platform", "linux/amd64", "--name", name, "--read-only", "--tmpfs", "/tmp" };
         arguments.AddRange(more?.Network is { } network ? ["--network", network, "--no-healthcheck"] : SharesNetwork
