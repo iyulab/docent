@@ -141,28 +141,27 @@ One container holds the instance. It takes files over HTTP, and AI agents search
 
 ### Start it
 
-Build the image, and a second image that holds nothing but the embedding model:
+There are two images: the server, and one that holds nothing but the embedding model. Copy the model into a volume, make up the operator key, and start the server:
 
 ```sh
-git clone https://github.com/iyulab/docent && cd docent
-docker build --platform linux/amd64 -t docent .
-docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .
-```
-
-Copy the model into a volume, make up the operator key, and start the server:
-
-```sh
-docker rm $(docker create --platform linux/amd64 -v docent-model:/models docent-model files)
+docker rm $(docker create --platform linux/amd64 -v docent-model:/models ghcr.io/iyulab/docent-model:0.5.0 files)
 
 export OPERATOR_KEY=$(openssl rand -hex 24)
 docker run -d --platform linux/amd64 --name docent -p 127.0.0.1:8080:8080 \
   -v docent-data:/data -v docent-model:/models:ro \
-  -e DOCENT_OPERATOR_KEY=$OPERATOR_KEY docent
+  -e DOCENT_OPERATOR_KEY=$OPERATOR_KEY ghcr.io/iyulab/docent:0.5.0
 
 curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/health
 ```
 
-The last line waits for `{"status":"ready"}`. If it does not come, `docker logs docent` names what is missing.
+The last line waits for `{"status":"ready"}`. If it does not come, `docker logs docent` names what is missing. There is no `latest`: an image is named by its version, and a version is never replaced.
+
+To build the images yourself, clone this repository and use the names `docent` and `docent-model` instead:
+
+```sh
+docker build --platform linux/amd64 -t docent .
+docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .
+```
 
 The operator key only issues keys and looks after the server. Everything else takes a key for one **namespace**, such as a tenant, that may `write` or only `read`. What is in another namespace does not exist for it:
 
@@ -238,7 +237,7 @@ It gets three tools, and none of them changes anything: `search` finds passages,
 Give the server a folder that has one folder for each namespace, named like it, and collections can follow what is below:
 
 ```sh
-docker run … -v /srv/documents:/folders:ro -e DOCENT_FOLDERS=/folders docent
+docker run … -v /srv/documents:/folders:ro -e DOCENT_FOLDERS=/folders ghcr.io/iyulab/docent:0.5.0
 api -X POST "$at/folder/sync?wait=60" --json '{"folder":"manuals"}'      # /srv/documents/acme/manuals
 ```
 
@@ -268,11 +267,12 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 Carry the two images over as files:
 
 ```sh
-docker save docent docent-model | gzip > docent-images.tar.gz     # where there is internet
-docker load -i docent-images.tar.gz                               # where there is none
+for image in docent docent-model; do docker pull --platform linux/amd64 ghcr.io/iyulab/$image:0.5.0; done     # where there is internet
+docker save ghcr.io/iyulab/docent:0.5.0 ghcr.io/iyulab/docent-model:0.5.0 | gzip > docent-images.tar.gz
+docker load -i docent-images.tar.gz                                                                           # where there is none
 ```
 
-and go on from «Copy the model into a volume». Nothing in the container downloads anything.
+and go on from «Start it». Nothing in the container downloads anything.
 
 ## Connection strings
 
