@@ -9,7 +9,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - New package `Docent.Client`, under the MIT license: the public types, and all that a program needs which only talks to a server. `Docent` depends on it, so programs that reference `Docent` need no change in their source. Build them again: the types moved to another assembly.
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
-- `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model.
+- `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model, and `LocalModel.PrepareAsync` writes down which commit the model is from, in `docent-source.txt`.
 - PDF files (Unpdf 0.65.0): a date, a signature or a unit at the right edge stays in its line. It used to come after the paragraphs that follow it.
 - Known gap in PDF files: a page number that stands in the outer margin, level with the text, can come out inside the sentence beside it on some pages.
 - PDF files: the last two columns of a table no longer run together under one heading when one of them is mostly empty.

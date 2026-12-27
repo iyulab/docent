@@ -6,5 +6,13 @@ USER 0
 RUN ["dotnet", "/app/Docent.Server.dll", "prepare-model", "intfloat/multilingual-e5-small", "/models/multilingual-e5-small"]
 
 FROM scratch
+ARG REVISION=unknown
+ARG VERSION=unknown
+LABEL org.opencontainers.image.title="docent-model" \
+      org.opencontainers.image.description="The embedding model multilingual-e5-small as files, for a docent server without internet" \
+      org.opencontainers.image.source="https://github.com/iyulab/docent" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="MIT"
 COPY --from=download /models /models
-COPY docker/model/LICENSE /models/multilingual-e5-small/LICENSE
+COPY docker/model/NOTICE.md /models/multilingual-e5-small/NOTICE.md

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using static Docent.Quickstart.Output;
 
 namespace Docent.Quickstart;
@@ -28,6 +29,9 @@ internal sealed partial class ServerScenarios
             await Docker.RunAsync("volume", "rm", id);
             var files = await Docker.RunAsync("create", "--platform", "linux/amd64", "--volume", $"{id}:/models", image, "files");
             await Docker.RunAsync("rm", files.Split('\n')[^1]);
+            var origin = await InVolumeAsync("cat", "/models/multilingual-e5-small/docent-source.txt", "/models/multilingual-e5-small/NOTICE.md");
+            Show(string.Join('\n', origin.Split('\n').Take(3)));
+            Check("beside the model stand the commit it is from and its license", Regex.IsMatch(origin, "\ncommit [0-9a-f]{40}\n") && origin.Contains("## MIT License"));
             await InVolumeAsync("mv", "/models/multilingual-e5-small/config.json", "/models/config.json");
             said = await ServerContainer.RefusalAsync(connection, shut);
             Show(said);
@@ -66,7 +70,7 @@ internal sealed partial class ServerScenarios
             await Docker.TryAsync("network", "rm", id);
         }
 
-        Task InVolumeAsync(params string[] command) => Docker.RunAsync(["run", "--rm", "--volume", $"{id}:/models", ServerContainer.Tools, .. command]);
+        Task<string> InVolumeAsync(params string[] command) => Docker.RunAsync(["run", "--rm", "--volume", $"{id}:/models", ServerContainer.Tools, .. command]);
     }
 
     public async Task Rerank()
