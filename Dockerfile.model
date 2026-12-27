@@ -7,3 +7,4 @@ RUN ["dotnet", "/app/Docent.Server.dll", "prepare-model", "intfloat/multilingual
 
 FROM scratch
 COPY --from=download /models /models
+COPY docker/model/LICENSE /models/multilingual-e5-small/LICENSE
