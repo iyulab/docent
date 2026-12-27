@@ -40,6 +40,11 @@ internal abstract class SqlDialect : IAsyncDisposable
     /// <summary>Gives back the space of a table's deleted rows, so that nothing of them stays on the disk. Does nothing while the table has rows.</summary>
     public abstract Task ReclaimAsync(string table, CancellationToken ct);
 
+    /// <summary>Hears that text was deleted or replaced. What the store still keeps of it beside its tables goes soon after.</summary>
+    public virtual void Forget()
+    {
+    }
+
     /// <summary>Whether the failure is the configuration's fault rather than an outage.</summary>
     public abstract bool IsRefusal(DbException e);
 

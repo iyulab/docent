@@ -34,6 +34,7 @@ internal sealed class SqlIndexedItems(SqlDialect dialect, ItemKind kind, string 
                 [("uid", key.CollectionUid), ("id", key.Id), ("owner", owner)], ct, transaction).ConfigureAwait(false) == 0) return false;
         if (deleteParts is not null) await ExecuteAsync(connection, deleteParts, [("id", key.Id)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        Dialect.Forget();
         return true;
     });
 

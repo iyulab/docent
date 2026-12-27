@@ -9,6 +9,10 @@ internal sealed class SqliteDialect : SqlDialect
     private readonly string _folder;
     private readonly string _file;
     private readonly string _connectionString;
+    private readonly Lock _lock = new();
+    private readonly CancellationTokenSource _closing = new();
+    private Task _cutting = Task.CompletedTask;
+    private bool _isCutting, _isToCut;
 
     public SqliteDialect(string folder)
     {
@@ -82,9 +86,60 @@ internal sealed class SqliteDialect : SqlDialect
         command.CommandText = $"SELECT EXISTS (SELECT 1 FROM {table})";
         if (Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) != 0) return;
 
-        // Deleting has overwritten the rows in the database (see OpenAsync); the log still holds them until it is cut.
+        await CutAsync(connection, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A little later and once for many, so that deleting one after the other costs no more.</summary>
+    public override void Forget()
+    {
+        lock (_lock)
+        {
+            _isToCut = true;
+            if (_isCutting || _closing.IsCancellationRequested) return;
+            _isCutting = true;
+            _cutting = Task.Run(CutSoonAsync, CancellationToken.None);
+        }
+    }
+
+    private async Task CutSoonAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), _closing.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            // Whoever closes the file last takes the log away.
+            if (_closing.IsCancellationRequested) return;
+            lock (_lock) _isToCut = false;
+            var isCut = false;
+            try
+            {
+                await using var connection = await OpenAsync(CancellationToken.None).ConfigureAwait(false);
+                isCut = await CutAsync(connection, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (SqliteException)
+            {
+                // The disk is full, or the like. Later, then.
+            }
+
+            lock (_lock)
+            {
+                _isToCut |= !isCut;
+                if (_isToCut) continue;
+                _isCutting = false;
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Empties the log. Deleting has overwritten the rows in the database (see <see cref="OpenAsync"/>); the log still holds them
+    /// until then. False when somebody was reading or writing.
+    /// </summary>
+    private static async Task<bool> CutAsync(DbConnection connection, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) == 0;
     }
 
     public override async Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct)
@@ -107,10 +162,11 @@ internal sealed class SqliteDialect : SqlDialect
     // SQLITE_CANTOPEN, SQLITE_NOTADB, SQLITE_READONLY, SQLITE_PERM, SQLITE_CORRUPT
     public override bool IsRefusal(DbException e) => e is SqliteException { SqliteErrorCode: 14 or 26 or 8 or 3 or 11 };
 
-    public override ValueTask DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
-        using var connection = new SqliteConnection(_connectionString);
+        lock (_lock) _closing.Cancel();
+        await _cutting.ConfigureAwait(false);
+        await using var connection = new SqliteConnection(_connectionString);
         SqliteConnection.ClearPool(connection);
-        return ValueTask.CompletedTask;
     }
 }

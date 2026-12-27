@@ -13,6 +13,32 @@ public sealed class SqliteLoading : LoadingTests
 
     private protected override Task<SqlDialect> DialectAsync() => Task.FromResult<SqlDialect>(new SqliteDialect(_store.Folder));
 
+    /// <summary>The files of the index are the engine's own, and not looked at here.</summary>
+    [Fact]
+    public async Task What_was_deleted_or_replaced_leaves_the_records_file_and_its_log_while_the_program_runs_on()
+    {
+        string[] marks = [.. Enumerable.Range(0, 4).Select(_ => "marker-" + Guid.NewGuid().ToString("N"))];
+        string[] Left() => [.. marks.Where(mark => Directory.GetFiles(_store.Folder, "records.db*").Where(f => !f.EndsWith("-shm", StringComparison.Ordinal)).Any(f =>
+        {
+            using var reader = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return reader.ReadToEnd().Contains(mark, StringComparison.Ordinal);
+        }))];
+
+        await using var docent = await Store.OpenAsync();
+        var kept = await docent.Namespace("t").EnsureAsync("kept");
+        var gone = await docent.Namespace("t").EnsureAsync("gone");
+        await kept.PutAsync([new DocentRecord("deleted", marks[0]), new DocentRecord("replaced", marks[1]), new DocentRecord("kept", marks[3])]);
+        await gone.PutAsync(new DocentRecord("r", marks[2]));
+        Assert.Equal(4, Left().Length);
+
+        await kept.DeleteAsync("deleted");
+        await kept.PutAsync(new DocentRecord("replaced", "other words"));
+        await docent.Namespace("t").DeleteAsync("gone", "gone");
+        for (var i = 0; i < 100 && Left().Length > 1; i++) await Task.Delay(100);
+
+        Assert.Equal([marks[3]], Left());
+    }
+
     public override ValueTask DisposeAsync() => _store.DisposeAsync();
 }
 

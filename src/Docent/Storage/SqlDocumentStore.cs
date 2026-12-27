@@ -97,6 +97,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        if (written is { Outcome: PutOutcome.Replaced }) Dialect.Forget();
         return written ?? throw DocentException.NotAvailable("document_changed", $"The document '{draft.Name}' was deleted while it was being stored. Store it again.", subject: draft.Name);
 
         async Task<WrittenDocument?> OneAsync(PutOutcome outcome, string sql)
