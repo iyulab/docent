@@ -81,16 +81,6 @@ internal sealed class SqliteDialect : SqlDialect
         }
     }
 
-    public override async Task ReclaimAsync(string table, CancellationToken ct)
-    {
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM {table})";
-        if (Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) != 0) return;
-
-        await CutAsync(connection, ct).ConfigureAwait(false);
-    }
-
     /// <summary>A little later and once for many, so that deleting one after the other costs no more.</summary>
     public override void Forget()
     {
@@ -115,8 +105,12 @@ internal sealed class SqliteDialect : SqlDialect
             var isCut = false;
             try
             {
+                // Deleting has overwritten the rows in the database (see OpenAsync); the log holds them until it is emptied.
+                // That does not happen while somebody reads or writes, and then the first column is not 0.
                 await using var connection = await OpenAsync(CancellationToken.None).ConfigureAwait(false);
-                isCut = await CutAsync(connection, CancellationToken.None).ConfigureAwait(false);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+                isCut = Convert.ToInt64(await command.ExecuteScalarAsync().ConfigureAwait(false)) == 0;
             }
             catch (SqliteException)
             {
@@ -131,17 +125,6 @@ internal sealed class SqliteDialect : SqlDialect
                 return;
             }
         }
-    }
-
-    /// <summary>
-    /// Empties the log. Deleting has overwritten the rows in the database (see <see cref="OpenAsync"/>); the log still holds them
-    /// until then. False when somebody was reading or writing.
-    /// </summary>
-    private static async Task<bool> CutAsync(DbConnection connection, CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
-        return Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) == 0;
     }
 
     public override async Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct)

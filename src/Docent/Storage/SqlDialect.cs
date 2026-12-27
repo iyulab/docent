@@ -40,8 +40,8 @@ internal abstract class SqlDialect : IAsyncDisposable
 
     public abstract Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct);
 
-    /// <summary>Gives back the space of a table's deleted rows, so that nothing of them stays on the disk. Does nothing while the table has rows.</summary>
-    public abstract Task ReclaimAsync(string table, CancellationToken ct);
+    /// <summary>Gives back the space of a table's deleted rows, where <see cref="Forget"/> does not see to it. Does nothing while the table has rows.</summary>
+    public virtual Task ReclaimAsync(string table, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Hears that text was deleted or replaced. What the store still keeps of it beside its tables goes soon after.</summary>
     public virtual void Forget()

@@ -45,14 +45,20 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
     private const string Columns = "id, collection_uid, namespace, name, attributes, state, attempts, received_at, result";
     private readonly string _table = dialect.Prefix + "server_uploads", _contents = dialect.Prefix + "server_upload_contents";
 
-    public Task PrepareAsync(CancellationToken ct) => Once($"""
-        CREATE TABLE IF NOT EXISTS {_table} (
-            id TEXT PRIMARY KEY, collection_uid TEXT NOT NULL, namespace TEXT NOT NULL, name TEXT NOT NULL, attributes TEXT NOT NULL,
-            state TEXT NOT NULL, attempts INTEGER NOT NULL, received_at BIGINT NOT NULL, finished_at BIGINT, result TEXT);
-        CREATE INDEX IF NOT EXISTS server_uploads_open ON {_table} (namespace, id) WHERE state <> '{UploadState.Done}';
-        CREATE INDEX IF NOT EXISTS server_uploads_name ON {_table} (collection_uid, name);
-        CREATE TABLE IF NOT EXISTS {_contents} (id TEXT PRIMARY KEY, content {Dialect.Bytes} NOT NULL)
-        """, [], ct);
+    public async Task PrepareAsync(CancellationToken ct)
+    {
+        await Once($"""
+            CREATE TABLE IF NOT EXISTS {_table} (
+                id TEXT PRIMARY KEY, collection_uid TEXT NOT NULL, namespace TEXT NOT NULL, name TEXT NOT NULL, attributes TEXT NOT NULL,
+                state TEXT NOT NULL, attempts INTEGER NOT NULL, received_at BIGINT NOT NULL, finished_at BIGINT, result TEXT);
+            CREATE INDEX IF NOT EXISTS server_uploads_open ON {_table} (namespace, id) WHERE state <> '{UploadState.Done}';
+            CREATE INDEX IF NOT EXISTS server_uploads_name ON {_table} (collection_uid, name);
+            CREATE TABLE IF NOT EXISTS {_contents} (id TEXT PRIMARY KEY, content {Dialect.Bytes} NOT NULL)
+            """, [], ct).ConfigureAwait(false);
+
+        // A server that was killed may have had no time for it.
+        Dialect.Forget();
+    }
 
     public async Task<string> AddAsync(string uid, string ns, string name, string attributes, byte[] content, CancellationToken ct)
     {
@@ -141,6 +147,7 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
         var open = await ExecuteAsync(connection, $"DELETE FROM {_table} WHERE {those} AND state <> '{UploadState.Done}'", values, ct, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"DELETE FROM {_table} WHERE {those}", values, ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        Dialect.Forget();
         return open > 0;
     });
 
@@ -169,6 +176,7 @@ internal sealed class UploadStore(SqlDialect dialect) : SqlStore(dialect)
         await ExecuteAsync(connection, $"UPDATE {_table} SET {change} WHERE id = @id", [("id", id), .. values], ct, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"DELETE FROM {_contents} WHERE id = @id", [("id", id)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        Dialect.Forget();
         return true;
     });
 
