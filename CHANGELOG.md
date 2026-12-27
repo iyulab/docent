@@ -7,7 +7,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
 - Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
 - SQLite: a full disk is also named as the reason when it keeps an instance from being opened, and when it is the search index that has no room.
-- SQLite: what was deleted or replaced leaves `records.db` and its log within seconds while the program runs on. It used to stay in `records.db-wal` until the log was written over or the instance closed. For the files of the search index the gap below remains.
+- SQLite: what was deleted or replaced leaves `records.db` and its log within seconds while the program runs on. It used to stay in `records.db-wal` until the log was written over or the instance closed. In a server the same goes for an uploaded file once its text is stored, also after the server was killed. For the files of the search index the gap below remains.
 
 ## 0.5.0
 

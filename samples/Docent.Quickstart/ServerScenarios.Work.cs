@@ -172,8 +172,11 @@ internal sealed partial class ServerScenarios
         await server.StartAgainAsync();
         await Task.Delay(1500);
         Check("0 files are read", (await server.SettledAsync()).GetProperty("files_read_since_start").GetInt32() == 0);
-        var stored = await StoredAsync(server, "restart");
-        Check("nothing of the uploaded files is left, only their text", stored.Length > 0 && stored.All(f => f.AsSpan().IndexOf(locked.AsSpan(200, 64)) < 0 && f.AsSpan().IndexOf(Encoding.UTF8.GetBytes(Convert.ToHexStringLower(locked.AsSpan(200, 64)))) < 0));
+        var hex = Encoding.UTF8.GetBytes(Convert.ToHexStringLower(locked.AsSpan(200, 64)));
+        bool IsGone(byte[][] stored) => stored.Length > 0 && stored.All(f => f.AsSpan().IndexOf(locked.AsSpan(200, 64)) < 0 && f.AsSpan().IndexOf(hex) < 0);
+        var isGone = false;
+        for (var i = 0; i < 10 && !(isGone = IsGone(await StoredAsync(server, "restart"))); i++) await Task.Delay(1000);
+        Check("nothing of the uploaded files is left, only their text", isGone);
 
         async Task FillAsync(string collection)
         {
