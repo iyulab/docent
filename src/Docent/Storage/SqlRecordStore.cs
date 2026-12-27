@@ -136,6 +136,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         await ExecuteAsync(connection, SqlDocumentStore.DeleteAll(_p), [("uid", uid)], ct, transaction).ConfigureAwait(false);
         await ExecuteAsync(connection, $"DELETE FROM {_p}collections WHERE uid = @uid", [("uid", uid)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        Dialect.Forget();
         return true;
     });
 
@@ -183,6 +184,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        if (written.Values.Any(w => w.Outcome == PutOutcome.Replaced)) Dialect.Forget();
         return [.. drafts.Select(d => written[d.Id])];
     });
 

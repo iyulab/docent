@@ -61,7 +61,7 @@ internal static class ApiDocument
         new("delete", "/v1/namespaces", "operator", "Deletes a namespace with everything in it, and its keys. Answers with what is left, which is nothing.", null, typeof(OperatorApi.NamespaceBody), 200, "namespace!: The namespace.", "confirm!: Its name once more."),
         new("get", "/v1/status", "operator", "How the server is doing: the files waiting, what lags, and why a model does not answer.", null, typeof(OperatorApi.StatusBody), 200),
 
-        new("get", "/health", "none", "Whether the server can work. 503 while its store or its model does not answer.", null, typeof(Health.HealthBody), 200),
+        new("get", "/health", "none", "Whether the server can work. 503 while its store or its model does not answer, or nothing can be written ('cannot_write'), as with a full disk.", null, typeof(Health.HealthBody), 200),
         new("get", "/health/live", "none", "Whether the server runs at all.", null, typeof(Health.HealthBody), 200),
         new("get", Address, "none", "This description.", null, null, 200),
     ];

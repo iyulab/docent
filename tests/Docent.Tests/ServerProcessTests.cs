@@ -155,6 +155,29 @@ public abstract class IntakeTests : ServerProcessTests
         await _server.SettledAsync(many);
         Assert.Equal(ServerProcess.MaxModelCalls, _model.MostAtOnce);
     }
+
+    [Fact]
+    public async Task Long_files_of_several_namespaces_do_not_hold_up_the_short_file_of_another()
+    {
+        // Two readers more than one namespace may have, so that these would take all of them while the model is slow.
+        var busy = new[] { await CollectionAsync("t1"), await CollectionAsync("t2") };
+        var one = await CollectionAsync("t3");
+        _model.Delay = TimeSpan.FromMilliseconds(500);
+        var text = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n"));
+        foreach (var key in busy)
+            for (var i = 0; i < 4; i++) await _server.PutAsync(key, $"{i}.md", text);
+        async Task<int> StoredAsync() => (await Task.WhenAll(busy.Select(key => _server.GetAsync(key, "/documents")))).Sum(list => States(list).Count(state => state == "stored"));
+        for (var i = 0; i < 600 && await StoredAsync() < 6; i++) await Task.Delay(50);
+
+        var before = _model.Requests;
+        var (_, body) = await _server.PutAsync(one, "b.txt", "하나뿐인 문서");
+        var done = await _server.GetAsync(one, $"/uploads/{Text(body, "upload")}?wait=30");
+
+        // Each long file takes more than thirty calls. Counted, not timed: a busy machine is slow at everything.
+        Assert.Equal("searchable", Text(done, "state"));
+        Assert.InRange(_model.Requests - before, 1, 25);
+        foreach (var key in busy) await _server.SendAsync(key, HttpMethod.Delete, "/v1/collections/c?confirm=c");
+    }
 }
 
 /// <summary>What becomes of accepted files when the server or the model stops, and what stays of them.</summary>
@@ -210,15 +233,16 @@ public abstract class RecoveryTests : ServerProcessTests
     {
         var key = await CollectionAsync("t1");
         _model.Delay = TimeSpan.FromSeconds(1);
-        await _server.PutAsync(key, "long.md", string.Concat(Enumerable.Range(0, 5_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n")));
-        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") != "stored") await Task.Delay(20);
+        await _server.PutAsync(key, "long.md", string.Concat(Enumerable.Range(0, 20_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n")));
+        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") != "stored" || _model.Requests == 0) await Task.Delay(20);
 
-        var watch = Stopwatch.StartNew();
         var (status, body) = await _server.SendAsync(key, HttpMethod.Delete, "/v1/collections/c/documents/long.md");
         Assert.True(status == HttpStatusCode.NoContent, body);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"it took {watch.Elapsed}");
         Assert.Equal(HttpStatusCode.NotFound, (await _server.SendAsync(key, HttpMethod.Get, "/v1/collections/c/documents/long.md")).Status);
         await _server.SettledAsync(key);
+
+        // The whole file takes more than thirty calls. Counted, not timed: a busy machine is slow at everything.
+        Assert.InRange(_model.Requests, 1, 15);
     }
 
     [Fact]
@@ -261,6 +285,46 @@ public abstract class RecoveryTests : ServerProcessTests
 public sealed class SqliteQuietTests : QuietTests
 {
     private protected override Store Store { get; } = new SqliteStore();
+
+    [Fact]
+    public async Task A_store_that_can_be_read_and_not_written_shows_in_the_health()
+    {
+        var place = await Store.PlaceAsync();
+        await using var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(place[(place.LastIndexOf('=') + 1)..], "records.db")};Pooling=False");
+        await other.OpenAsync();
+        async Task RunAsync(string sql)
+        {
+            await using var command = other.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        async Task<string> HealthAsync(HttpStatusCode awaited)
+        {
+            for (var i = 0; ; i++)
+            {
+                var (status, body) = await _server.SendAsync("", HttpMethod.Get, "/health");
+                if (status == awaited || i == 60) return $"{(int)status} {body}";
+                await Task.Delay(500);
+            }
+        }
+
+        Assert.StartsWith("200 ", await HealthAsync(HttpStatusCode.OK));
+
+        // Somebody who writes much only makes it take longer.
+        await RunAsync("BEGIN IMMEDIATE");
+        await Task.Delay(TimeSpan.FromSeconds(11));
+        var (whileBusy, _) = await _server.SendAsync("", HttpMethod.Get, "/health");
+        await RunAsync("ROLLBACK");
+        Assert.Equal(HttpStatusCode.OK, whileBusy);
+
+        await RunAsync("CREATE TRIGGER full BEFORE INSERT ON server_written BEGIN SELECT RAISE(ABORT, 'full'); END");
+        Assert.Equal("""503 {"status":"not_ready","store":"cannot_write","model":"answers"}""", await HealthAsync(HttpStatusCode.ServiceUnavailable));
+        await RunAsync("DROP TRIGGER full");
+        Assert.StartsWith("200 ", await HealthAsync(HttpStatusCode.OK));
+        for (var i = 0; i < 100 && !_server.Log.Contains("store cannot_write · model answers: The sqlite store", StringComparison.Ordinal); i++) await Task.Delay(100);
+        Assert.Contains("store cannot_write · model answers: The sqlite store", _server.Log);
+    }
 }
 
 public sealed class PostgresQuietTests(PostgresServer server) : QuietTests

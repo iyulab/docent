@@ -7,10 +7,14 @@ namespace Docent.Server;
 /// <summary>What came of an uploaded file.</summary>
 internal sealed record UploadResult(PutOutcome Outcome, string? Problem);
 
+/// <summary>A file whose text is stored and has to come into the index.</summary>
+internal sealed record StoredUpload(UploadRow Row, CollectionRow Collection, WrittenDocument Written, string? Reason, long Started);
+
 /// <summary>
-/// Brings uploaded files into their collections, in the background. Namespaces take turns, and one of them never gets every
-/// worker, so that a large folder of one does not keep the single file of another waiting. What was accepted survives a
-/// stop of the server at any moment: it goes on where it was.
+/// Brings uploaded files into their collections, in the background. Namespaces take turns, and one of them never has as many
+/// files underway as there are workers, so that a large folder of one does not keep the single file of another waiting. A
+/// worker only reads: while the model works on what is stored, it reads for somebody else. What was accepted survives a stop
+/// of the server at any moment: it goes on where it was.
 /// </summary>
 internal sealed class Intake : IAsyncDisposable
 {
@@ -19,6 +23,9 @@ internal sealed class Intake : IAsyncDisposable
 
     /// <summary>How often a file may be begun without an end before it has to wait.</summary>
     private const int FreeAttempts = 3;
+
+    /// <summary>For how many files underway, for each worker, a namespace may still have several of its own.</summary>
+    private const int Crowd = 4;
 
     private static readonly TimeSpan KeepResults = TimeSpan.FromMinutes(10), Idle = TimeSpan.FromSeconds(10), LongestPause = TimeSpan.FromMinutes(5);
 
@@ -33,7 +40,9 @@ internal sealed class Intake : IAsyncDisposable
     /// <summary>One at a time for a document's name, so that a deletion and a file on its way do not cross.</summary>
     private readonly OneAtATime<(string Uid, string Name)> _names = new();
 
-    private readonly Dictionary<string, (int Running, long LastServed)> _namespaces = new(StringComparer.Ordinal);
+    /// <summary>For each namespace, how many files are underway, from being taken until they are done.</summary>
+    private readonly Dictionary<string, (int Underway, long LastServed)> _namespaces = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Task, bool> _loading = new();
     private Task _running = Task.CompletedTask;
     private TaskCompletionSource _changed = NewSignal();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _failures = new(StringComparer.Ordinal);
@@ -50,8 +59,13 @@ internal sealed class Intake : IAsyncDisposable
     public async Task StartAsync(CancellationToken ct)
     {
         var stored = await _uploads.ResumeAsync(ct).ConfigureAwait(false);
+        foreach (var row in stored)
+        {
+            _namespaces[row.Namespace] = (_namespaces.GetValueOrDefault(row.Namespace).Underway + 1, 0);
+            Load(() => GoOnAsync(row, _stop.Token), row);
+        }
+
         _running = Task.WhenAll([
-            Task.Run(() => GoOnAsync(stored, _stop.Token), CancellationToken.None),
             Task.Run(() => CareAsync(_stop.Token), CancellationToken.None),
             .. Enumerable.Range(0, _workers).Select(_ => Task.Run(() => WorkAsync(_stop.Token), CancellationToken.None)),
         ]);
@@ -107,6 +121,7 @@ internal sealed class Intake : IAsyncDisposable
     {
         await _stop.CancelAsync().ConfigureAwait(false);
         await _running.ConfigureAwait(false);
+        await Task.WhenAll(_loading.Keys).ConfigureAwait(false);
         _stop.Dispose();
     }
 
@@ -142,20 +157,21 @@ internal sealed class Intake : IAsyncDisposable
         }
     }
 
-    /// <summary>Takes the next file: of the namespace that was served longest ago, unless it has all the workers it may have.</summary>
+    /// <summary>Takes the next file: of the namespace that was served longest ago, unless it has as many underway as it may have.</summary>
     private async Task<(UploadRow Row, byte[] Content)?> ClaimAsync(CancellationToken ct)
     {
         await _claiming.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var most = Math.Max(1, _workers - 1);
+            // What is being loaded is held in memory, so a second file of a namespace also depends on how many there are in all.
+            var most = _namespaces.Values.Sum(n => n.Underway) < Crowd * _workers ? Math.Max(1, _workers - 1) : 1;
             var next = (await _uploads.ListNextAsync(AllowedAttempts(), ct).ConfigureAwait(false))
-                .Where(row => _namespaces.GetValueOrDefault(row.Namespace).Running < most)
+                .Where(row => _namespaces.GetValueOrDefault(row.Namespace).Underway < most)
                 .OrderBy(row => _namespaces.GetValueOrDefault(row.Namespace).LastServed).ThenBy(row => row.Id, StringComparer.Ordinal);
             foreach (var row in next)
             {
                 if (await _uploads.BeginAsync(row.Id, ct).ConfigureAwait(false) is not { } content) continue;
-                _namespaces[row.Namespace] = (_namespaces.GetValueOrDefault(row.Namespace).Running + 1, ++_served);
+                _namespaces[row.Namespace] = (_namespaces.GetValueOrDefault(row.Namespace).Underway + 1, ++_served);
                 return (row with { Attempts = row.Attempts + 1 }, content);
             }
 
@@ -173,9 +189,25 @@ internal sealed class Intake : IAsyncDisposable
     /// </summary>
     private int AllowedAttempts() => FreeAttempts + (int)Math.Log2(1 + ((Environment.TickCount64 - _started) / 10_000.0));
 
+    /// <summary>Reads a file and stores its text. The worker is free then; what is left is up to the model.</summary>
     private async Task HandleAsync(UploadRow row, byte[] content, CancellationToken stop)
     {
-        Turns.WorkFor(row.Namespace);
+        StoredUpload? stored = null;
+        try
+        {
+            stored = await StoreAsync(row, content, stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (stored is null) await LeaveAsync(row).ConfigureAwait(false);
+        }
+
+        if (stored is not null) Load(() => LoadAsync(stored, stop), row);
+    }
+
+    /// <summary>Null when nothing of the file is left to do now: it is gone, or back in line.</summary>
+    private async Task<StoredUpload?> StoreAsync(UploadRow row, byte[] content, CancellationToken stop)
+    {
         var started = Environment.TickCount64;
         CollectionRow? collection = null;
         try
@@ -184,24 +216,20 @@ internal sealed class Intake : IAsyncDisposable
             if (collection is null)
             {
                 await _uploads.RemoveAsync(row.CollectionUid, null, stop).ConfigureAwait(false);
-                return;
+                return null;
             }
 
             // A file that was begun before and has no end was being read when the server stopped.
             Interlocked.Increment(ref _filesRead);
             var extraction = _failures.GetValueOrDefault(row.Id) >= MaxFailures ? Extraction.Unreadable(DocumentReason.Damaged, $"docent failed on it {MaxFailures} times")
                 : await _instance.ReadFileAsync(collection, row.Name, content, stop, row.Attempts > 1 ? new ReadingApart() : null).ConfigureAwait(false);
-            WrittenDocument written;
             using (await _names.EnterAsync((row.CollectionUid, row.Name), stop).ConfigureAwait(false))
             {
-                if (await _uploads.FindAsync(row.CollectionUid, row.Id, stop).ConfigureAwait(false) is null) return;
-                written = await _instance.StoreFileAsync(collection, row.Name, content, extraction, row.Attributes, stop).ConfigureAwait(false);
+                if (await _uploads.FindAsync(row.CollectionUid, row.Id, stop).ConfigureAwait(false) is null) return null;
+                var written = await _instance.StoreFileAsync(collection, row.Name, content, extraction, row.Attributes, stop).ConfigureAwait(false);
                 await _uploads.StoredAsync(row.Id, stop).ConfigureAwait(false);
+                return new StoredUpload(row, collection, written, extraction.Reason, started);
             }
-
-            var problem = await LoadAsync(row, collection, written, stop).ConfigureAwait(false);
-            var outcome = extraction.Reason is not (null or DocumentReason.Partial) ? $"not_readable ({extraction.Reason})" : problem is null ? "searchable" : $"stored, not searchable yet ({problem})";
-            _log.FileDone(row.Namespace, collection.Name, row.Name, outcome, Environment.TickCount64 - started);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -219,38 +247,95 @@ internal sealed class Intake : IAsyncDisposable
             await PauseAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
             await TryAsync(() => _uploads.RequeueAsync(row.Id, CancellationToken.None)).ConfigureAwait(false);
         }
-        finally
+
+        return null;
+    }
+
+    /// <summary>Loads a stored file beside the workers, for as long as it takes.</summary>
+    private void Load(Func<Task> work, UploadRow row)
+    {
+        var loading = Task.Run(async () =>
         {
-            await _claiming.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            _namespaces[row.Namespace] = _namespaces[row.Namespace] with { Running = _namespaces[row.Namespace].Running - 1 };
-            _claiming.Release();
-            Signal();
+            Turns.WorkFor(row.Namespace);
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            finally
+            {
+                await LeaveAsync(row).ConfigureAwait(false);
+            }
+        }, CancellationToken.None);
+        _loading[loading] = true;
+        loading.ContinueWith(done => _loading.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>Notes that a file is not underway any more, and wakes whoever waits for its place or for its result.</summary>
+    private async Task LeaveAsync(UploadRow row)
+    {
+        await _claiming.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        _namespaces[row.Namespace] = _namespaces[row.Namespace] with { Underway = _namespaces[row.Namespace].Underway - 1 };
+        _claiming.Release();
+        Signal();
+    }
+
+    /// <summary>
+    /// Brings a stored document into the index, and notes what came of it. When the model fails, the document stays stored
+    /// and is tried again by <see cref="CareAsync"/>; when the store does, this goes on once it is back.
+    /// </summary>
+    private async Task LoadAsync(StoredUpload stored, CancellationToken stop)
+    {
+        var (row, collection, written, reason, started) = stored;
+        string? problem = null;
+        for (var failures = 0; ;)
+        {
+            try
+            {
+                if (failures < MaxFailures && written.IndexedVersion != written.Version)
+                    problem = (await _instance.Core.Documents.LoadAsync(collection, [written.Id], stop).ConfigureAwait(false)).GetValueOrDefault(written.Id);
+                await _uploads.FinishAsync(row.Id, JsonSerializer.Serialize(new UploadResult(written.Outcome, problem), Wire.Json), stop).ConfigureAwait(false);
+                var outcome = reason is not (null or DocumentReason.Partial) ? $"not_readable ({reason})" : problem is null ? "searchable" : $"stored, not searchable yet ({problem})";
+                _log.FileDone(row.Namespace, collection.Name, row.Name, outcome, Environment.TickCount64 - started);
+                return;
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                // The next start goes on with it.
+                return;
+            }
+            catch (DocentException e) when (e.Kind == DocentErrorKind.NotFound)
+            {
+                await TryAsync(() => _uploads.RemoveAsync(row.CollectionUid, null, stop)).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception e)
+            {
+                _log.LoadFailed(row.Namespace, collection.Name, row.Name, e);
+                if (e is not DocentException && ++failures == MaxFailures) problem = $"docent failed on it {MaxFailures} times";
+                await PauseAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
+            }
         }
     }
 
-    /// <summary>Brings a stored document into the index. When that fails the document stays stored, and is tried again by <see cref="CareAsync"/>.</summary>
-    private async Task<string?> LoadAsync(UploadRow row, CollectionRow collection, WrittenDocument written, CancellationToken ct)
+    /// <summary>Finishes what was stored but not indexed when the server stopped. The file is gone by then, and need not be read again.</summary>
+    private async Task GoOnAsync(UploadRow row, CancellationToken stop)
     {
-        var problems = written.IndexedVersion == written.Version ? null : await _instance.Core.Documents.LoadAsync(collection, [written.Id], ct).ConfigureAwait(false);
-        var problem = problems?.GetValueOrDefault(written.Id);
-        await _uploads.FinishAsync(row.Id, JsonSerializer.Serialize(new UploadResult(written.Outcome, problem), Wire.Json), ct).ConfigureAwait(false);
-        return problem;
-    }
-
-    /// <summary>Finishes what was stored but not indexed when the server stopped. The files are gone by then, and need not be read again.</summary>
-    private async Task GoOnAsync(IReadOnlyList<UploadRow> stored, CancellationToken stop)
-    {
-        foreach (var row in stored)
+        var started = Environment.TickCount64;
+        while (!stop.IsCancellationRequested)
         {
-            await TryAsync(async () =>
+            try
             {
-                Turns.WorkFor(row.Namespace);
                 if (await CollectionAsync(row, stop).ConfigureAwait(false) is { } collection && await _instance.Core.Documents.Store.FindAsync(row.CollectionUid, row.Name, stop).ConfigureAwait(false) is { } document)
-                    await LoadAsync(row, collection, new WrittenDocument(document.Id, document.Version, document.Version == 1 ? PutOutcome.Created : PutOutcome.Replaced, document.IndexedVersion), stop).ConfigureAwait(false);
+                    await LoadAsync(new StoredUpload(row, collection, new WrittenDocument(document.Id, document.Version, document.Version == 1 ? PutOutcome.Created : PutOutcome.Replaced, document.IndexedVersion), document.Reason, started), stop).ConfigureAwait(false);
                 else
                     await _uploads.RemoveAsync(row.CollectionUid, row.Name, stop).ConfigureAwait(false);
-            }).ConfigureAwait(false);
-            Signal();
+                return;
+            }
+            catch (Exception e) when (e is DocentException or OperationCanceledException)
+            {
+                // The store is down.
+                await PauseAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
+            }
         }
     }
 

@@ -208,7 +208,10 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
                 $"The search index cannot run with the packages this program was built with ({cause.GetType().Name}: {cause.Message}).\nThe usual cause is Entity Framework Core in two versions. Reference every Entity Framework Core package of the program, also Microsoft.EntityFrameworkCore.Sqlite, in the same version.", inner: e);
         }
 
-        var code = (e as DbException ?? cause as DbException)?.SqlState;
+        var failure = e as DbException ?? cause as DbException;
+        if (failure is not null && SqlStore.IsFull(failure))
+            return DocentException.NotAvailable("index_unavailable", $"The search index of the instance at {location} has no room left on its disk (code {SqlStore.Code(failure)}). The records themselves are safe.", e);
+        var code = failure?.SqlState;
         return DocentException.NotAvailable("index_unavailable", $"The search index of the instance at {location} failed ({cause.GetType().Name}{(code is null ? "" : $", code {code}")}). The records themselves are safe.", e);
     }
 }

@@ -126,6 +126,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
                 AND ((hash = @hash AND reader <> COALESCE(@reader, reader)) OR ({Orphaned(_p)} AND (hash = @before OR saved_at < @old)))
             """, [("uid", uid), ("hash", draft.File.Hash ?? ""), ("reader", draft.Extraction.Pages?.Reader), ("before", before ?? ""), ("old", now - KeepUnused)], ct, transaction).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        if (written is { Outcome: PutOutcome.Replaced }) Dialect.Forget();
         return written ?? throw DocentException.NotAvailable("document_changed", $"The document '{draft.Name}' was deleted while it was being stored. Store it again.", subject: draft.Name);
 
         // Where every passage is searched by the same words as before, only what is said about it is new. The index needs none of that.

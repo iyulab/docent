@@ -4,14 +4,24 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 
 ## Unreleased
 
-- docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.
-- `Endpoint=…; Key=…` in the connection string connects `DocentClient` to a server. The code of the program stays the same.
-- New package `Docent.Client`, under the MIT license: the public types, and all that a program needs which only talks to a server. `Docent` depends on it, so programs that reference `Docent` need no change in their source. Build them again: the types moved to another assembly.
+- Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
+- Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
+- SQLite: a full disk is also named as the reason when it keeps an instance from being opened, and when it is the search index that has no room.
+- SQLite: what was deleted or replaced leaves `records.db` and its log within seconds while the program runs on. It used to stay in `records.db-wal` until the log was written over or the instance closed. For the files of the search index the gap below remains.
 - Scans and other pages of a PDF file that are pictures can be read. `Page Reading` in the connection string names a model: a small one inside the process (new package `Docent.PageReading.Local`), or a vision model behind an OpenAI-compatible address. Passages read from a picture say so and name the model (`Passage.ReadBy`). Pages that could not be read are named with the cause (`DocumentInfo.Pages`, reason `pictures_not_read`) and tried again on the next sync. Without the item nothing is read from pictures, as before.
 - Excel workbooks (`.xlsx`, `.xlsm`, `.xls`) are read. A passage is one or more rows of a sheet and says which cells they are (`Passage.Sheet`, `Passage.Cells`). What stands above the columns is told beside the text and searched with it (`ColumnHeaders`, `HeaderCells`). Cells are quoted as they are shown, rounded as their format rounds them, such as `3,500` or `40.0%`. Comments are passages of their own (`Passage.Part`). Hidden sheets, rows and columns are left out, and the document says so.
 - PowerPoint presentations (`.pptx`, `.pptm`, `.ppsx`, `.ppt`) are read. A passage says its slide (`Passage.Slide`), and whether it is a speaker's note (`Passage.Part`). Hidden slides are left out and named. Slides that are pictures are read by the model of `Page Reading`, or named as not read (`DocumentPages.AreSlides`).
 - `DocentRecord.SearchText`: further words by which a record is found, such as the header row of its table. They are searched and reranked with the text, before it, and are never part of the text that is returned.
-- Instances get storage format 3 when this version first opens them: a few more columns and one more table. What is stored stays as it is and is not indexed again. Versions up to 0.4.1 then refuse the instance (`instance_format_too_new`), so update every program that opens the same one. In PostgreSQL the role that opens it first must own the tables.
+- Instances get storage format 3 when this version first opens them: a few more columns and one more table. What is stored stays as it is and is not indexed again. Versions up to 0.5.0 then refuse the instance (`instance_format_too_new`), so update every program that opens the same one. In PostgreSQL the role that opens it first must own the tables.
+- Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
+- A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
+- Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
+
+## 0.5.0
+
+- docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.
+- `Endpoint=…; Key=…` in the connection string connects `DocentClient` to a server. The code of the program stays the same.
+- New package `Docent.Client`, under the MIT license: the public types, and all that a program needs which only talks to a server. `Docent` depends on it, so programs that reference `Docent` need no change in their source. Build them again: the types moved to another assembly.
 - `Rerank Endpoint` and `Rerank Model` in the connection string let a second model order the first results of a search. For passages it is given the document's name as well as the text. When it fails or is late the search answers in the order it had, and the explanation says so. Without these items nothing changes.
 - Results that fit a question equally well come in the order of their IDs. Their order used to depend on when they were stored.
 - `Embedding=local` names the file when a part of the model's folder is missing (`embedding_model_incomplete`). `LocalModel.PrepareRuntimeAsync` prepares the runtime without a model, and `LocalModel.PrepareAsync` writes down which commit the model is from, in `docent-source.txt`.
@@ -26,9 +36,6 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - What is filled into a PDF form is read, and so are text boxes and stamps laid over a page. They used to be left out without a word. A value that the file holds but paints nowhere makes the document `partial`, and the detail says so.
 - Word files: the detail of a document says how many comments of reviewers were left out. They were left out before as well, without a word.
 - All pages of a PDF file that could not be read are named, however many.
-- Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
-- A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
-- Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
 - Undoc 0.38.0 for Word files. PDF, Word, Hangul, Markdown and text files are read again the next time their folder is synced.
 - Hangul files: what stands above or below every page, such as the title or the number of the document, is quoted once. It was left out of HWPX files, without a word.
 - Hangul files: the detail of a document says how many memos and hidden comments were left out, and a footnote in a cell of a table is no longer lost.
