@@ -9,6 +9,7 @@ namespace Docent.Embedding.Local;
 public static class LocalModel
 {
     private const string ListName = "docent-files.json";
+    private const string SourceName = "docent-source.txt";
 
     /// <summary>
     /// Downloads an ONNX embedding model from Hugging Face into a folder, and the runtime it needs into this machine's
@@ -35,8 +36,9 @@ public static class LocalModel
             // The model goes last: its presence says that the folder was complete once. The list says what belongs to it, for
             // whoever carries the folder to another machine and loses a file on the way.
             File.Copy(model, Path.Combine(folder, "model.part"), overwrite: true);
-            var files = Directory.GetFiles(folder).Select(f => new FileInfo(f)).Where(f => f.Name != ListName).ToDictionary(f => f.Name == "model.part" ? "model.onnx" : f.Name, f => f.Length);
+            var files = Directory.GetFiles(folder).Select(f => new FileInfo(f)).Where(f => f.Name is not (ListName or SourceName)).ToDictionary(f => f.Name == "model.part" ? "model.onnx" : f.Name, f => f.Length);
             await File.WriteAllTextAsync(Path.Combine(folder, ListName), JsonSerializer.Serialize(files), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(folder, SourceName), Origin(repository, model), cancellationToken).ConfigureAwait(false);
             File.Move(Path.Combine(folder, "model.part"), Path.Combine(folder, "model.onnx"));
             Directory.Delete(cache, recursive: true);
         }
@@ -76,6 +78,14 @@ public static class LocalModel
         return null;
 
         static FileInfo Real(FileInfo file) => file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file;
+    }
+
+    /// <summary>Where the files are from, for whoever passes the folder on. The download keeps them under <c>snapshots/&lt;commit&gt;/</c>, as they stand in the repository.</summary>
+    internal static string Origin(string repository, string model)
+    {
+        var steps = model.Split(Path.DirectorySeparatorChar);
+        var at = Array.LastIndexOf(steps, "snapshots") + 1;
+        return $"https://huggingface.co/{repository}\ncommit {steps[at]}\nmodel.onnx is {string.Join('/', steps[(at + 1)..])} there\n";
     }
 
     private static bool Belongs(string file, string model)

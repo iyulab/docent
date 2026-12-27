@@ -208,7 +208,7 @@ One container holds the instance. It takes files over HTTP, and AI agents search
 
 ### Start it
 
-There is no published image yet, so build it, and a second image that holds nothing but the two models, one that embeds and one that reads scans:
+Build the image, and a second image that holds nothing but the two models, one that embeds and one that reads scans:
 
 ```sh
 git clone https://github.com/iyulab/docent && cd docent
@@ -328,7 +328,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 - **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
 - **The log has names of documents and numbers**, and never a text, a question or a key.
 - **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
-- `/licenses` in the image lists the license of everything in it, and of the models that `Dockerfile.model` brings.
+- **`/licenses`** in the image lists the license of everything in it and of the models that `Dockerfile.model` brings, and where the source of the base image's parts is.
 
 ### Where there is no internet
 
@@ -391,6 +391,7 @@ With these the application's role opens the instance, declares collections, puts
 - **Being behind is shown, not hidden.** A record is stored before it is indexed. When the index or the embedding model cannot follow, the result of `PutAsync` says so, the record keeps being found through its earlier version, and putting it again — or `ReconcileAsync` — catches up.
 - **Nothing switches quietly.** When the embedding model is down a search fails as unavailable; it does not fall back to keywords or to another model.
 - **Tenants are apart.** `docent.Namespace("tenant")` has its own collections and records.
+- **Deleted is not erased, for now.** What was deleted is never found or read again. In a SQLite instance its words can stay in the files `index.db` and `index.db-wal`, though, until their space is used again. Where they must be gone, delete the data folder and fill a new one.
 
 Refusals are `DocentException`s with a `Kind` (invalid input, not found, conflict, unavailable), a stable `Rule` such as `unknown_attribute`, and the `Subject` the rule points at.
 
@@ -426,4 +427,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). A pull request needs its author's signat
 
 ## License
 
-GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
+docent is under the GNU Affero General Public License v3.0 only (`AGPL-3.0-only`, see [LICENSE](LICENSE)), except the package `Docent.Client`, which is under the [MIT license](src/Docent.Client/LICENSE).
+
+- A program that only talks to a docent server needs `Docent.Client` alone, so only the MIT license applies to what it takes in.
+- A program that runs docent in its own process, with the package `Docent`, takes in code under the AGPL.

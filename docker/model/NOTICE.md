@@ -1,10 +1,18 @@
-The files beside this one are the ONNX model multilingual-e5-small, as published at
-https://huggingface.co/intfloat/multilingual-e5-small, which gives its license as MIT and names no copyright holder.
-The text of that license:
+# multilingual-e5-small
 
-MIT License
+- Source: https://huggingface.co/intfloat/multilingual-e5-small
+- Revision: `docent-source.txt`, beside this file, names the commit that was downloaded and where the model stands in it. The files are unmodified.
+- License: MIT, as stated in the model card. The repository has no license file and states no copyright line, so none is given here for the model itself.
+- Paper: Multilingual E5 Text Embeddings: A Technical Report (arXiv:2402.05672)
 
-Copyright (c) the authors of multilingual-e5-small
+The model card says that it was initialized from microsoft/Multilingual-MiniLM-L12-H384 (MIT), which was distilled from XLM-R Base and uses its tokenizer (MIT).
+
+Copyright lines of the related source repositories, as they stand there:
+
+- microsoft/unilm, which lists this model under `e5/`: Copyright (c) Microsoft Corporation
+- facebookresearch/fairseq, for XLM-R: Copyright (c) Facebook, Inc. and its affiliates.
+
+## MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 associated documentation files (the "Software"), to deal in the Software without restriction, including
