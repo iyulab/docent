@@ -141,7 +141,7 @@ One container holds the instance. It takes files over HTTP, and AI agents search
 
 ### Start it
 
-There is no published image yet, so build it, and a second image that holds nothing but the embedding model:
+Build the image, and a second image that holds nothing but the embedding model:
 
 ```sh
 git clone https://github.com/iyulab/docent && cd docent
@@ -261,7 +261,7 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 - **`/health`** answers 503 while the store or the model does not work, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
 - **The log has names of documents and numbers**, and never a text, a question or a key.
 - **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
-- `/licenses` in the image lists the license of everything in it. The model's own is beside its files.
+- **`/licenses`** in the image lists the license of everything in it, and where the source of the base image's parts is. The model's own is `NOTICE.md` beside its files.
 
 ### Where there is no internet
 
@@ -359,4 +359,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). A pull request needs its author's signat
 
 ## License
 
-GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
+docent is under the GNU Affero General Public License v3.0 only (`AGPL-3.0-only`, see [LICENSE](LICENSE)), except the package `Docent.Client`, which is under the [MIT license](src/Docent.Client/LICENSE).
+
+- A program that only talks to a docent server needs `Docent.Client` alone, so only the MIT license applies to what it takes in.
+- A program that runs docent in its own process, with the package `Docent`, takes in code under the AGPL.

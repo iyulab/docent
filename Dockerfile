@@ -1,5 +1,9 @@
 # docent as a server. Build it with: docker build --platform linux/amd64 -t docent .
 # The image is made and tested for x64 only.
+ARG BASE=mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+
+FROM ${BASE} AS base
+
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /source
@@ -7,25 +11,37 @@ RUN if [ "$TARGETARCH" != amd64 ]; then echo "This image is not made for linux/$
 COPY global.json Directory.Build.props Directory.Packages.props README.md ./
 COPY src src
 RUN dotnet publish src/Docent.Server -c Release -r linux-x64 --self-contained false -p:UseAppHost=false -p:DebugType=none -p:PublishDocumentationFiles=false -p:PublishReferencesDocumentationFiles=false -o /out/app
-COPY docker docker
-COPY LICENSE /out/licenses/LICENSE
-RUN dotnet run docker/licenses.cs /out/app/Docent.Server.deps.json /out/licenses && cp -r docker/licenses /out/licenses/named && mkdir -p /out/data /out/models /out/folders
+RUN mkdir -p /out/data
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS runtime
+FROM base AS runtime
 COPY --from=build /out/app /app
 ENV LMSUPPLY_CACHE_DIR=/runtime
 USER 0
 RUN ["dotnet", "/app/Docent.Server.dll", "prepare-runtime"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+# What the image has to say about the parts it is made of, read from those parts.
+FROM build AS notices
+ARG BASE
+COPY docker docker
+COPY LICENSE /out/licenses/LICENSE
+COPY --from=base /var/lib/dpkg/status /base/status
+COPY --from=base /usr/share/doc /base/doc
+COPY --from=runtime /runtime/runtimes /runtimes
+RUN dotnet run docker/licenses.cs /out/app/Docent.Server.deps.json /out/licenses "$BASE" /base /runtimes && cp -r docker/licenses /out/licenses/named
+
+FROM base
 # The commit it is built from: --build-arg REVISION=$(git rev-parse HEAD)
 ARG REVISION=unknown
+ARG VERSION=unknown
+ARG BASE
 LABEL org.opencontainers.image.title="docent" \
       org.opencontainers.image.description="A document knowledge layer: put files in, find passages with their place in the source" \
       org.opencontainers.image.source="https://github.com/iyulab/docent" \
       org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.base.name="${BASE}" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
-COPY --from=build /out/licenses /licenses
+COPY --from=notices /out/licenses /licenses
 COPY --from=runtime /runtime /runtime
 COPY --from=build --chown=1654:1654 /out/data /data
 COPY --from=build /out/app /app
