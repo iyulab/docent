@@ -70,5 +70,13 @@ jobs:
       - name: Build the sample
         run: dotnet build samples/Docent.Quickstart --configuration Release
 
+      # The samples of Hangul files come from another repository, whose host is at times too busy to answer.
+      - name: Keep the downloaded samples
+        uses: actions/cache@v6
+        with:
+          path: models/samples
+          key: hangul-samples-${{ hashFiles('samples/Docent.Quickstart/SampleFolder.cs', 'samples/Docent.Quickstart/FileScenarios.cs') }}
+          restore-keys: hangul-samples-
+
       - name: Use the server
         run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- server-all --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"
