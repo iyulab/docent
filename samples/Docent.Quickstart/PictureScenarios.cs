@@ -101,6 +101,11 @@ internal sealed class PictureScenarios(Options options)
         Title("pictures-fail — a page that could not be read is not a page without words");
         await using var models = await SeeingAsync();
         using var folder = Folder();
+
+        Say("Let the model see every page once, so that the time it takes to look does not count as being late:");
+        await using (var docent = await DocentClient.OpenAsync(await options.Place.ReadingAsync(Remote(models))))
+            await SyncAsync(await Fresh(docent, "seen"), folder);
+
         models.Blunders = seen => seen.Contains("서명", StringComparison.Ordinal) ? new Blunder(Status: 400)
             : seen.Contains("V-13", StringComparison.Ordinal) ? new Blunder(seen, Delay: TimeSpan.FromSeconds(6))
             : seen.Contains("창고", StringComparison.Ordinal) ? new Blunder(string.Concat(Enumerable.Repeat("부품 창고 문은 잠근다.\n", 80)))
@@ -233,13 +238,15 @@ internal sealed class PictureScenarios(Options options)
     {
         var ocr = await LocalOcr.LoadAsync(Path.Combine(options.PageModelFolder, "det.onnx"), Path.Combine(options.PageModelFolder, "rec.onnx"), new OcrOptions { DisableAutoDownload = true });
         var one = new SemaphoreSlim(1);
+        var seen = new Dictionary<string, string>();
         var models = MockModelServer.Start();
         models.Sight = async picture =>
         {
             await one.WaitAsync();
             try
             {
-                return (await ocr.RecognizeAsync(picture)).GetTextWithLayout();
+                var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(picture));
+                return seen.TryGetValue(key, out var words) ? words : seen[key] = (await ocr.RecognizeAsync(picture)).GetTextWithLayout();
             }
             finally
             {
