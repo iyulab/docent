@@ -18,9 +18,12 @@ USER 0
 RUN ["dotnet", "/app/Docent.Server.dll", "prepare-runtime"]
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+# The commit it is built from: --build-arg REVISION=$(git rev-parse HEAD)
+ARG REVISION=unknown
 LABEL org.opencontainers.image.title="docent" \
       org.opencontainers.image.description="A document knowledge layer: put files in, find passages with their place in the source" \
       org.opencontainers.image.source="https://github.com/iyulab/docent" \
+      org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=build /out/licenses /licenses
 COPY --from=runtime /runtime /runtime

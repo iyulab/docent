@@ -388,21 +388,11 @@ public sealed class ReaderTests
     {
         var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "인사/leave-rule.hwpx"));
         var plain = FileReaders.For("a.hwpx").Read(content).Text;
-        using var file = new MemoryStream();
-        file.Write(content);
-        using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Update, true))
-        {
-            var entry = zip.GetEntry("Contents/header.xml")!;
-            string header;
-            using (var reader = new StreamReader(entry.Open())) header = reader.ReadToEnd();
-            var changed = header.Replace("<hh:paraProperties", $"<hh:bullets itemCnt=\"1\"><hh:bullet id=\"1\" {sign}><hh:paraHead level=\"0\"/></hh:bullet></hh:bullets><hh:paraProperties")
-                .Replace("type=\"NONE\" idRef=\"0\"", "type=\"BULLET\" idRef=\"1\"");
-            entry.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry("Contents/header.xml").Open());
-            writer.Write(changed);
-        }
+        var changed = Changed(content, "Contents/header.xml", h => h
+            .Replace("<hh:paraProperties", $"<hh:bullets itemCnt=\"1\"><hh:bullet id=\"1\" {sign}><hh:paraHead level=\"0\"/></hh:bullet></hh:bullets><hh:paraProperties")
+            .Replace("type=\"NONE\" idRef=\"0\"", "type=\"BULLET\" idRef=\"1\""));
 
-        Assert.Equal(plain, FileReaders.For("a.hwpx").Read(file.ToArray()).Text);
+        Assert.Equal(plain, FileReaders.For("a.hwpx").Read(changed).Text);
     }
 
     [Fact]
@@ -495,6 +485,51 @@ public sealed class ReaderTests
 
         Assert.Equal(["교육은 8시간 이상 한다.", "칸", "끝."], Blocks(read));
         Assert.Equal((DocumentReason.Partial, "2 comments were left out"), (read.Reason, read.Detail));
+    }
+
+    [Fact]
+    public void Comments_are_not_quoted_as_the_text_of_a_hangul_file_and_notes_are()
+    {
+        const string memo = "<hp:ctrl><hp:fieldBegin id=\"7\" type=\"MEMO\"><hp:subList><hp:p><hp:run><hp:t>검토 의견</hp:t></hp:run></hp:p></hp:subList></hp:fieldBegin></hp:ctrl>";
+        const string note = "<hp:ctrl><hp:footNote><hp:subList><hp:p><hp:run><hp:t>칸의 각주</hp:t></hp:run></hp:p></hp:subList></hp:footNote></hp:ctrl>";
+        var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "인사/leave-rule.hwpx"));
+        var read = FileReaders.For("a.hwpx").Read(Changed(content, "Contents/section0.xml", s => s
+            .Replace("<hp:t>제1조(목적)</hp:t>", memo + "<hp:t>제1조(목적)</hp:t>").Replace("<hp:t>15일</hp:t>", "<hp:t>15일</hp:t>" + memo + note)));
+
+        var plain = Blocks(FileReaders.For("a.hwpx").Read(content));
+        plain.Insert(plain.IndexOf("1년 이상 | 15일") + 1, "칸의 각주");
+        Assert.Equal(plain, Blocks(read));
+        Assert.Equal((DocumentReason.Partial, "2 comments were left out"), (read.Reason, read.Detail));
+    }
+
+    [Fact]
+    public void What_stands_above_and_below_every_page_of_a_hangul_file_is_quoted_once()
+    {
+        static string Margin(string kind, string text) => $"<hp:ctrl><hp:{kind} applyPageType=\"BOTH\"><hp:subList><hp:p><hp:run><hp:t>{text}</hp:t></hp:run></hp:p></hp:subList></hp:{kind}></hp:ctrl>";
+        var content = File.ReadAllBytes(Path.Combine(SampleDocuments.Readable, "인사/leave-rule.hwpx"));
+        var read = FileReaders.For("a.hwpx").Read(Changed(content, "Contents/section0.xml", s => s
+            .Replace("<hp:t>휴가 규정</hp:t>", Margin("header", "문서번호 HR-07") + Margin("footer", "- 1 -") + "<hp:t>휴가 규정</hp:t>")));
+
+        Assert.Equal(["문서번호 HR-07", .. Blocks(FileReaders.For("a.hwpx").Read(content))], Blocks(read));
+        Assert.Null(read.Reason);
+    }
+
+    /// <summary>A zipped document with one of its parts changed.</summary>
+    private static byte[] Changed(byte[] content, string part, Func<string, string> change)
+    {
+        using var file = new MemoryStream();
+        file.Write(content);
+        using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry(part)!;
+            string text;
+            using (var reader = new StreamReader(entry.Open())) text = reader.ReadToEnd();
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry(part).Open());
+            writer.Write(change(text));
+        }
+
+        return file.ToArray();
     }
 
     private static string Own(string name) => Path.Combine(AppContext.BaseDirectory, "documents", name);

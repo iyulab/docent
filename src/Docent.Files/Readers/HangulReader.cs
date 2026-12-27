@@ -19,14 +19,25 @@ internal static class HangulReader
             if (document.IsDistribution) return Extraction.Unreadable(DocumentReason.Restricted, "its author saved it for distribution, which locks the text away from other programs");
             using var json = Json.Parse(document.ToJson(false));
             var builder = new ExtractionBuilder();
-            foreach (var block in json.RootElement.Each("sections").SelectMany(s => s.Each("content")))
+            var comments = 0;
+            var margins = new HashSet<string>();
+            foreach (var section in json.RootElement.Each("sections"))
             {
-                if (block.Part("Paragraph") is { } paragraph) Add(builder, paragraph);
-                else if (block.Part("Table") is { } table) AddTable(builder, table);
+                AddMargin(builder, section, "header", margins, ref comments);
+                foreach (var block in section.Each("content"))
+                {
+                    if (block.Part("Paragraph") is { } paragraph) Add(builder, paragraph, ref comments);
+                    else if (block.Part("Table") is { } table) AddTable(builder, table, ref comments);
+                }
+
+                AddMargin(builder, section, "footer", margins, ref comments);
             }
 
             var skipped = json.RootElement.Each("skipped_sections").Count();
-            return skipped == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, $"{skipped} {(skipped == 1 ? "section" : "sections")} could not be read");
+            var others = new List<string>();
+            if (skipped > 0) others.Add($"{skipped} {(skipped == 1 ? "section" : "sections")} could not be read");
+            if (comments > 0) others.Add($"{comments} {(comments == 1 ? "comment was" : "comments were")} left out");
+            return others.Count == 0 ? builder.Build() : builder.Build(DocumentReason.Partial, string.Join("; ", others));
         }
         catch (UnhwpException e)
         {
@@ -37,10 +48,21 @@ internal static class HangulReader
         }
     }
 
-    private static void Add(ExtractionBuilder builder, JsonElement paragraph)
+    private static void Add(ExtractionBuilder builder, JsonElement paragraph, ref int comments)
     {
-        builder.Add(Words(paragraph, out var notes), Level(paragraph));
+        var notes = new List<string>();
+        builder.Add(Words(paragraph, notes, ref comments), Level(paragraph));
         foreach (var note in notes) builder.Add(note);
+    }
+
+    /// <summary>What stands above or below every page, such as the title or the number of the document: once, however many sections repeat it. A page number is none of it.</summary>
+    private static void AddMargin(ExtractionBuilder builder, JsonElement section, string margin, HashSet<string> known, ref int comments)
+    {
+        foreach (var paragraph in section.Each(margin))
+        {
+            var text = Words(paragraph, [], ref comments);
+            if (text.Any(char.IsLetter) && known.Add(text.Trim())) builder.Add(text);
+        }
     }
 
     private static int Level(JsonElement paragraph)
@@ -50,23 +72,38 @@ internal static class HangulReader
         return (int)style.Number("heading_level");
     }
 
-    private static void AddTable(ExtractionBuilder builder, JsonElement table)
+    private static void AddTable(ExtractionBuilder builder, JsonElement table, ref int comments)
     {
         var rows = table.Each("rows").ToArray();
-        builder.AddTable(
-            rows.Select(r => r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(p => Words(p, out _))), (int)c.Number("colspan"), (int)c.Number("rowspan"))).ToArray()),
-            after: at =>
+        var laid = new List<IReadOnlyList<GridCell>>();
+        var notes = rows.Select(_ => new List<string>()).ToArray();
+        for (var at = 0; at < rows.Length; at++)
+        {
+            var cells = new List<GridCell>();
+            foreach (var cell in rows[at].Each("cells"))
             {
-                foreach (var nested in rows[at].Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested);
-            });
+                var words = new List<string>();
+                foreach (var paragraph in cell.Each("content")) words.Add(Words(paragraph, notes[at], ref comments));
+                cells.Add(new GridCell(string.Join(' ', words), (int)cell.Number("colspan"), (int)cell.Number("rowspan")));
+            }
+
+            laid.Add(cells);
+        }
+
+        var inside = 0;
+        builder.AddTable(laid, after: at =>
+        {
+            foreach (var note in notes[at]) builder.Add(note);
+            foreach (var nested in rows[at].Each("cells").SelectMany(c => c.Each("nested_tables"))) AddTable(builder, nested, ref inside);
+        });
+        comments += inside;
     }
 
     private static bool IsSign(string? text) =>
         text is [.. var sign, ' '] && new StringInfo(sign).LengthInTextElements == 1 && !char.IsLetterOrDigit(sign, 0);
 
-    private static string Words(JsonElement paragraph, out List<string> notes)
+    private static string Words(JsonElement paragraph, List<string> notes, ref int comments)
     {
-        notes = [];
         var text = new StringBuilder();
         var bullet = paragraph.Part("style")?.Part("head")?.Word("kind") == "Bullet";
         foreach (var item in paragraph.Each("content"))
@@ -93,6 +130,11 @@ internal static class HangulReader
             else if (item.Word("Footnote") is { } note)
             {
                 notes.Add(note);
+            }
+            else if (item.Part("Comment") is not null)
+            {
+                // What a reviewer wrote beside the text is not what the document says.
+                comments++;
             }
         }
 
