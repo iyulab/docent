@@ -53,6 +53,9 @@ internal sealed partial class ServerLog(ILogger logger)
     public void FileFailed(string ns, string collection, string document, Exception e) =>
         Failure($"file {Quote(document)} goes back in line · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
 
+    public void LoadFailed(string ns, string collection, string document, Exception e) =>
+        Failure($"file {Quote(document)} is stored and tried again · namespace {Quote(ns)} · collection {Quote(collection)}{Describe(e)}");
+
     public void FolderDone(string ns, string collection, string folder, FolderRunBody run) =>
         Request($"folder {Quote(folder)} {run.State} after {(run.EndedAt - run.StartedAt)?.TotalMilliseconds:0} ms: added {run.Added ?? 0}, changed {run.Changed ?? 0}, renamed {run.Renamed ?? 0}, removed {run.Removed ?? 0}, unchanged {run.Unchanged ?? 0}, files read {run.FilesRead ?? 0} · namespace {Quote(ns)} · collection {Quote(collection)}{(run.Problem is null ? "" : $" · {run.Problem}")}");
 

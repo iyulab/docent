@@ -2,6 +2,10 @@
 
 Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local` and `Docent.Files`, or the server. They share one version.
 
+## Unreleased
+
+- Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
+
 ## 0.5.0
 
 - docent as a server: a container image that takes files and records over HTTP and gives AI agents three tools over MCP to search, read and find. Keys open one namespace each, to write or only to read. A file that was accepted survives a restart, and one tenant's load does not hold up another's. It needs no internet when it runs. The README says how to build and start it.

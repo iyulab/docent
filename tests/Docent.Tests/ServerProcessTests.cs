@@ -155,6 +155,29 @@ public abstract class IntakeTests : ServerProcessTests
         await _server.SettledAsync(many);
         Assert.Equal(ServerProcess.MaxModelCalls, _model.MostAtOnce);
     }
+
+    [Fact]
+    public async Task Long_files_of_several_namespaces_do_not_hold_up_the_short_file_of_another()
+    {
+        // Two readers more than one namespace may have, so that these would take all of them while the model is slow.
+        var busy = new[] { await CollectionAsync("t1"), await CollectionAsync("t2") };
+        var one = await CollectionAsync("t3");
+        _model.Delay = TimeSpan.FromMilliseconds(500);
+        var text = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n"));
+        foreach (var key in busy)
+            for (var i = 0; i < 4; i++) await _server.PutAsync(key, $"{i}.md", text);
+        async Task<int> StoredAsync() => (await Task.WhenAll(busy.Select(key => _server.GetAsync(key, "/documents")))).Sum(list => States(list).Count(state => state == "stored"));
+        for (var i = 0; i < 600 && await StoredAsync() < 6; i++) await Task.Delay(50);
+
+        var before = _model.Requests;
+        var (_, body) = await _server.PutAsync(one, "b.txt", "하나뿐인 문서");
+        var done = await _server.GetAsync(one, $"/uploads/{Text(body, "upload")}?wait=30");
+
+        // Each long file takes more than thirty calls. Counted, not timed: a busy machine is slow at everything.
+        Assert.Equal("searchable", Text(done, "state"));
+        Assert.InRange(_model.Requests - before, 1, 25);
+        foreach (var key in busy) await _server.SendAsync(key, HttpMethod.Delete, "/v1/collections/c?confirm=c");
+    }
 }
 
 /// <summary>What becomes of accepted files when the server or the model stops, and what stays of them.</summary>
