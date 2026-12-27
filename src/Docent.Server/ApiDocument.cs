@@ -107,7 +107,8 @@ internal static class ApiDocument
         return new JsonObject
         {
             ["openapi"] = "3.1.0",
-            ["info"] = new JsonObject { ["title"] = "docent", ["version"] = DocentServer.Version, ["description"] = "Files and records in, passages with their place in the source out. Agents connect to /mcp instead." },
+            ["info"] = new JsonObject { ["title"] = "docent", ["version"] = DocentServer.Version, ["description"] = "Files and records in, passages with their place in the source out. Agents connect to /mcp instead.", ["license"] = new JsonObject { ["name"] = "AGPL-3.0-only", ["identifier"] = "AGPL-3.0-only" } },
+            ["externalDocs"] = new JsonObject { ["description"] = "The source code of docent", ["url"] = "https://github.com/iyulab/docent" },
             ["security"] = new JsonArray(new JsonObject { ["key"] = new JsonArray() }),
             ["paths"] = paths,
             ["components"] = new JsonObject { ["securitySchemes"] = new JsonObject { ["key"] = new JsonObject { ["type"] = "http", ["scheme"] = "bearer" } }, ["schemas"] = schemas },
