@@ -61,7 +61,7 @@ internal sealed class SampleFolder : IDisposable
             byte[] content;
             try
             {
-                content = await http.GetByteArrayAsync(HwpSamples + name);
+                content = await DownloadAsync(http, HwpSamples + name);
             }
             catch (HttpRequestException e)
             {
@@ -76,6 +76,22 @@ internal sealed class SampleFolder : IDisposable
             throw new InvalidOperationException($"The file {cache} is not the sample it should be. Delete it to have it downloaded again.");
         File.Copy(cache, At(name));
         File.SetLastWriteTimeUtc(At(name), DateTime.UtcNow.AddSeconds(-5)); // As in Write: it may have been downloaded just now.
+    }
+
+    /// <summary>A server that is busy for a moment is asked again, four times within half a minute.</summary>
+    private static async Task<byte[]> DownloadAsync(HttpClient http, string address)
+    {
+        for (var wait = 2; ; wait *= 2)
+        {
+            try
+            {
+                return await http.GetByteArrayAsync(address);
+            }
+            catch (HttpRequestException e) when (wait <= 16 && e.StatusCode is (null or >= System.Net.HttpStatusCode.InternalServerError))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait));
+            }
+        }
     }
 
     /// <summary>Moves the folder, as a person tidying up would.</summary>
