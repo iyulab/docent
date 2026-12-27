@@ -1,0 +1,103 @@
+name: Publish images
+
+# Publishes the images of the server and of its model to ghcr.io, at the version in Directory.Build.props. It runs only
+# when someone starts it, on a commit of main that CI has passed. A version that is out is never replaced: the labels of
+# an image name the commit it was built from, and that has to stay true.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+
+env:
+  SERVER: ghcr.io/iyulab/docent
+  MODEL: ghcr.io/iyulab/docent-model
+  BASE: mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Internal token scan
+        uses: iyulab/dotnet-ci-actions/internal-token-scan@a42931da129ca3945a65dd263bac85376db164a3 # main, 2026-11-27
+        with:
+          min-files: '40'
+
+      - name: Stop when CI has not passed this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          if [ "$passed" -eq 0 ]; then echo "::error::CI has not passed $GITHUB_SHA."; exit 1; fi
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's|.*<VersionPrefix>\(.*\)</VersionPrefix>.*|\1|p' Directory.Build.props)
+          if ! awk -v heading="## $version" '$0 == heading { at = 1; next } at && /^## / { exit } at && NF { found = 1 } END { exit !found }' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md says nothing under '## $version'."; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Sign in
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # A registry that cannot be asked is not taken to mean that the version is not out.
+      - name: Stop when this version is already out
+        run: |
+          for image in "$SERVER" "$MODEL"; do
+            if said=$(docker manifest inspect "$image:$VERSION" 2>&1); then echo "::error::$image:$VERSION is already out."; exit 1; fi
+            if ! grep -qiE 'manifest unknown|no such manifest|name unknown|not found' <<< "$said"; then echo "::error::Cannot tell whether $image:$VERSION is out: $said"; exit 1; fi
+          done
+
+      - name: Build
+        run: |
+          docker pull --quiet --platform linux/amd64 "$BASE"
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$BASE")
+          name="${BASE}@${base#*@}"
+          docker build --platform linux/amd64 --build-arg BASE="$name" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$SERVER:$VERSION" .
+
+          build_model() { docker build --platform linux/amd64 --file Dockerfile.model --build-arg DOCENT="$SERVER:$VERSION" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$MODEL:$VERSION" "$@" .; }
+          build_model
+          files=$(docker create --platform linux/amd64 "$MODEL:$VERSION" files)
+          commit=$(docker cp "$files:/models/multilingual-e5-small/docent-source.txt" - | tar -xO | sed -n 's/^commit //p')
+          docker rm "$files"
+          if [ -z "$commit" ]; then echo "::error::The model does not say which commit it is from."; exit 1; fi
+          build_model --label "org.opencontainers.image.description=The embedding model intfloat/multilingual-e5-small at $commit, as files, for a docent server without internet"
+
+      # What goes out is what was started here: the image with its model, without a way to the internet.
+      - name: Start them
+        run: |
+          docker rm "$(docker create --platform linux/amd64 --volume models:/models "$MODEL:$VERSION" files)"
+          docker network create --internal inside
+          docker run --detach --name docent --network inside --volume models:/models:ro --env DOCENT_OPERATOR_KEY="$(openssl rand -hex 24)" "$SERVER:$VERSION"
+          for attempt in $(seq 60); do
+            health=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' docent)
+            [ "$health" = "running healthy" ] && exit 0
+            [ "${health% *}" = running ] || break
+            sleep 2
+          done
+          docker logs docent
+          echo "::error::The server did not get ready: $health"
+          exit 1
+
+      - name: Push
+        run: |
+          docker push "$SERVER:$VERSION"
+          docker push "$MODEL:$VERSION"
+          docker image inspect --format '{{json .RepoDigests}} {{json .Config.Labels}}' "$SERVER:$VERSION" "$MODEL:$VERSION" >> "$GITHUB_STEP_SUMMARY"
