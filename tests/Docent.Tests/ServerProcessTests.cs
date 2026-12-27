@@ -210,15 +210,16 @@ public abstract class RecoveryTests : ServerProcessTests
     {
         var key = await CollectionAsync("t1");
         _model.Delay = TimeSpan.FromSeconds(1);
-        await _server.PutAsync(key, "long.md", string.Concat(Enumerable.Range(0, 5_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n")));
-        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") != "stored") await Task.Delay(20);
+        await _server.PutAsync(key, "long.md", string.Concat(Enumerable.Range(0, 20_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n")));
+        while (Text(await _server.GetAsync(key, "/documents/long.md"), "state") != "stored" || _model.Requests == 0) await Task.Delay(20);
 
-        var watch = Stopwatch.StartNew();
         var (status, body) = await _server.SendAsync(key, HttpMethod.Delete, "/v1/collections/c/documents/long.md");
         Assert.True(status == HttpStatusCode.NoContent, body);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"it took {watch.Elapsed}");
         Assert.Equal(HttpStatusCode.NotFound, (await _server.SendAsync(key, HttpMethod.Get, "/v1/collections/c/documents/long.md")).Status);
         await _server.SettledAsync(key);
+
+        // The whole file takes more than thirty calls. Counted, not timed: a busy machine is slow at everything.
+        Assert.InRange(_model.Requests, 1, 15);
     }
 
     [Fact]
