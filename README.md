@@ -324,7 +324,7 @@ With these the application's role opens the instance, declares collections, puts
 - **Being behind is shown, not hidden.** A record is stored before it is indexed. When the index or the embedding model cannot follow, the result of `PutAsync` says so, the record keeps being found through its earlier version, and putting it again — or `ReconcileAsync` — catches up.
 - **Nothing switches quietly.** When the embedding model is down a search fails as unavailable; it does not fall back to keywords or to another model.
 - **Tenants are apart.** `docent.Namespace("tenant")` has its own collections and records.
-- **Deleted is not erased, for now.** What was deleted is never found or read again. In a SQLite instance its words can stay in the files `index.db` and `index.db-wal`, though, until their space is used again. Where they must be gone, delete the data folder and fill a new one.
+- **Deleted is erased.** In a SQLite instance the words of what was deleted or replaced are overwritten in the files, and gone from their logs within seconds while the program runs on. Copies and backups of the folder are yours to delete.
 
 Refusals are `DocentException`s with a `Kind` (invalid input, not found, conflict, unavailable), a stable `Rule` such as `unknown_attribute`, and the `Subject` the rule points at.
 

@@ -44,6 +44,7 @@ internal static class InstanceOpener
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
                         index = new FluxIndexSearch(dialect, facts.Space);
                         await index.ProvisionAsync(ct).ConfigureAwait(false);
+                        if (dialect is SqliteDialect fresh) await fresh.MarkErasedAsync(ct).ConfigureAwait(false);
                         facts = facts with { State = InstanceFacts.Ready };
                         await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
                         return new RecordCore(store, index, embedder, facts, reranker);
@@ -62,6 +63,8 @@ internal static class InstanceOpener
                     await store.WriteFactsAsync(facts, ct).ConfigureAwait(false);
                 }
             }
+
+            if (dialect is SqliteDialect files) await files.EraseOnceAsync(ct).ConfigureAwait(false);
 
             // The index keeps its vectors under the space's recorded name. The embedder may name the same space otherwise:
             // a local model is called after its folder, and a folder can be renamed.

@@ -7,9 +7,10 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
 - Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
 - SQLite: a full disk is also named as the reason when it keeps an instance from being opened, and when it is the search index that has no room.
-- SQLite: what was deleted or replaced leaves `records.db` and its log within seconds while the program runs on. It used to stay in `records.db-wal` until the log was written over or the instance closed. In a server the same goes for an uploaded file once its text is stored, also after the server was killed. For the files of the search index the gap below remains.
+- SQLite: what was deleted or replaced leaves the files of the instance and their logs within seconds while the program runs on. Its words used to stay in `index.db`, and before 0.4.1 in `records.db`, until their space was used again, and in the logs until they were written over. In a server the same goes for an uploaded file once its text is stored, also after the server was killed.
+- SQLite: an instance from an earlier version is freed of the words that were left in it when it is first opened, once. That takes a few seconds for 10,000 texts and about two and a half minutes for 300,000, and as much free space as `index.db` is large. Where there is no room, or another program is writing, the instance opens all the same and the next opening tries again.
 - PDF files (Unpdf 0.66.0): a page number in the outer margin no longer comes out inside the sentence beside it. A numbered heading right under another one is a heading of its own, one level down. Paragraphs that repeat the same sentence are no longer read as two columns. PDF and Word files are read again the next time their folder is synced.
-- Word files (Undoc 0.38.1).
+- Word files (Undoc 0.38.1), FluxIndex 0.118.0.
 
 ## 0.5.0
 

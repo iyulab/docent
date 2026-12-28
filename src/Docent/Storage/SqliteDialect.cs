@@ -1,4 +1,5 @@
 using System.Data.Common;
+using FluxIndex.Storage.SQLite;
 using Microsoft.Data.Sqlite;
 
 namespace Docent.Storage;
@@ -20,8 +21,10 @@ internal sealed class SqliteDialect : SqlDialect
         _folder = Path.GetFullPath(folder);
         _file = Path.Combine(_folder, "records.db");
         IndexFile = Path.Combine(_folder, "index.db");
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = _file, DefaultTimeout = 30 }.ToString();
+        _connectionString = ConnectionTo(_file);
     }
+
+    private static string ConnectionTo(string file) => new SqliteConnectionStringBuilder { DataSource = file, DefaultTimeout = 30 }.ToString();
 
     public string IndexFile { get; }
 
@@ -100,20 +103,7 @@ internal sealed class SqliteDialect : SqlDialect
             // Whoever closes the file last takes the log away.
             if (_closing.IsCancellationRequested) return;
             lock (_lock) _isToCut = false;
-            var isCut = false;
-            try
-            {
-                // Deleting has overwritten the rows in the database (see OpenAsync); the log holds them until it is emptied.
-                // That does not happen while somebody reads or writes, and then the first column is not 0.
-                await using var connection = await OpenAsync(CancellationToken.None).ConfigureAwait(false);
-                await using var command = connection.CreateCommand();
-                command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
-                isCut = Convert.ToInt64(await command.ExecuteScalarAsync().ConfigureAwait(false)) == 0;
-            }
-            catch (SqliteException)
-            {
-                // The disk is full, or the like. Later, then.
-            }
+            var isCut = await CutAsync(_file).ConfigureAwait(false) & (!File.Exists(IndexFile) || await CutAsync(IndexFile).ConfigureAwait(false));
 
             lock (_lock)
             {
@@ -123,6 +113,58 @@ internal sealed class SqliteDialect : SqlDialect
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Deleting has overwritten the text in the database; the log holds it until it is emptied. That does not happen while
+    /// somebody reads or writes.
+    /// </summary>
+    private static async Task<bool> CutAsync(string file)
+    {
+        try
+        {
+            await using var connection = new SqliteConnection(ConnectionTo(file));
+            await connection.OpenAsync().ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            return Convert.ToInt64(await command.ExecuteScalarAsync().ConfigureAwait(false)) == 0;
+        }
+        catch (SqliteException)
+        {
+            // The disk is full, or the like. Later, then.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Earlier versions left the text of what was deleted in the files. They are written anew without it, once. That takes time
+    /// and as much room again on the disk; where it cannot be done now, the next opening tries again. Call it before the index is open.
+    /// </summary>
+    public async Task EraseOnceAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM instance WHERE name = 'erased'";
+            if (Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false)) > 0) return;
+            foreach (var file in new[] { _file, IndexFile }.Where(File.Exists))
+                if (!await SQLiteMaintenance.PurgeDeletedContentAsync(ConnectionTo(file), ct).ConfigureAwait(false)) Forget();
+            await MarkErasedAsync(ct).ConfigureAwait(false);
+        }
+        catch (SqliteException)
+        {
+            // The disk is full, or another program writes. The files are as they were.
+        }
+    }
+
+    /// <summary>Notes that no earlier version has written here.</summary>
+    public async Task MarkErasedAsync(CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO instance (name, value) VALUES ('erased', '1') ON CONFLICT (name) DO NOTHING";
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public override async Task<IAsyncDisposable> LockCreationAsync(CancellationToken ct)
@@ -149,7 +191,10 @@ internal sealed class SqliteDialect : SqlDialect
     {
         lock (_lock) _closing.Cancel();
         await _cutting.ConfigureAwait(false);
-        await using var connection = new SqliteConnection(_connectionString);
-        SqliteConnection.ClearPool(connection);
+        foreach (var file in new[] { _file, IndexFile })
+        {
+            await using var connection = new SqliteConnection(ConnectionTo(file));
+            SqliteConnection.ClearPool(connection);
+        }
     }
 }

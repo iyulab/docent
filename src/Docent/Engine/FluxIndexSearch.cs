@@ -58,6 +58,7 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         var ids = entries.Select(e => DocumentId(e.Key)).ToArray();
         await _vectors!.ReplaceDocumentsAsync(ids, [.. entries.SelectMany(Chunks)], ct).ConfigureAwait(false);
         await _keywords!.ReplaceDocumentsAsync(ids, [.. entries.SelectMany(Chunks)], ct).ConfigureAwait(false);
+        dialect.Forget();
         return true;
     });
 
@@ -66,6 +67,7 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
         string[] ids = [DocumentId(key)];
         await _vectors!.ReplaceDocumentsAsync(ids, [], ct).ConfigureAwait(false);
         await _keywords!.ReplaceDocumentsAsync(ids, [], ct).ConfigureAwait(false);
+        dialect.Forget();
         return true;
     });
 
@@ -78,6 +80,7 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
             await _keywords!.DeleteByFilterAsync(scope, ct).ConfigureAwait(false);
         }
 
+        dialect.Forget();
         return true;
     });
 
