@@ -207,6 +207,20 @@ public sealed class SheetReaderTests
         Assert.Contains("학교 대표", new Splitter(1000, null).Split(read)[^1].SearchText);
     }
 
+    /// <summary>Japanese input stores how a cell is read aloud beside its text. The program shows it only when asked to.</summary>
+    [Fact]
+    public void How_a_cell_is_read_aloud_is_not_its_text()
+    {
+        var read = FileReaders.For("a.xlsx").Read(Edit(Workbook.Write(("표", [["操作", "数"], ["削除", "7"]])), sheet =>
+        {
+            Assert.Contains("削除</t>", sheet);
+            return sheet.Replace("削除</t>", "削除</t><rPh sb=\"0\" eb=\"2\"><t>サクジョ</t></rPh>", StringComparison.Ordinal);
+        }));
+
+        Assert.Equal("削除 | 7", read.Text[read.Blocks[^1].Start..read.Blocks[^1].End]);
+        Assert.DoesNotContain("サクジョ", read.Text);
+    }
+
     [Theory]
     [InlineData(120)]
     [InlineData(1000)]
