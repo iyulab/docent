@@ -144,12 +144,12 @@ One container holds the instance. It takes files over HTTP, and AI agents search
 There are two images: the server, and one that holds nothing but the embedding model. Copy the model into a volume, make up the operator key, and start the server:
 
 ```sh
-docker rm $(docker create --platform linux/amd64 -v docent-model:/models ghcr.io/iyulab/docent-model:0.5.0 files)
+docker rm $(docker create --platform linux/amd64 -v docent-model:/models ghcr.io/iyulab/docent-model:0.5.1 files)
 
 export OPERATOR_KEY=$(openssl rand -hex 24)
 docker run -d --platform linux/amd64 --name docent -p 127.0.0.1:8080:8080 \
   -v docent-data:/data -v docent-model:/models:ro \
-  -e DOCENT_OPERATOR_KEY=$OPERATOR_KEY ghcr.io/iyulab/docent:0.5.0
+  -e DOCENT_OPERATOR_KEY=$OPERATOR_KEY ghcr.io/iyulab/docent:0.5.1
 
 curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/health
 ```
@@ -237,7 +237,7 @@ It gets three tools, and none of them changes anything: `search` finds passages,
 Give the server a folder that has one folder for each namespace, named like it, and collections can follow what is below:
 
 ```sh
-docker run … -v /srv/documents:/folders:ro -e DOCENT_FOLDERS=/folders ghcr.io/iyulab/docent:0.5.0
+docker run … -v /srv/documents:/folders:ro -e DOCENT_FOLDERS=/folders ghcr.io/iyulab/docent:0.5.1
 api -X POST "$at/folder/sync?wait=60" --json '{"folder":"manuals"}'      # /srv/documents/acme/manuals
 ```
 
@@ -267,8 +267,8 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 Carry the two images over as files:
 
 ```sh
-for image in docent docent-model; do docker pull --platform linux/amd64 ghcr.io/iyulab/$image:0.5.0; done     # where there is internet
-docker save ghcr.io/iyulab/docent:0.5.0 ghcr.io/iyulab/docent-model:0.5.0 | gzip > docent-images.tar.gz
+for image in docent docent-model; do docker pull --platform linux/amd64 ghcr.io/iyulab/$image:0.5.1; done     # where there is internet
+docker save ghcr.io/iyulab/docent:0.5.1 ghcr.io/iyulab/docent-model:0.5.1 | gzip > docent-images.tar.gz
 docker load -i docent-images.tar.gz                                                                           # where there is none
 ```
 

@@ -2,7 +2,7 @@
 
 Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local` and `Docent.Files`, or the server. They share one version.
 
-## Unreleased
+## 0.5.1
 
 - Server: long files of several tenants no longer hold up the short file of another. A reader is free again as soon as a file's text is stored, and does not wait for the embedding model.
 - Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
