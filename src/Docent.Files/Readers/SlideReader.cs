@@ -20,7 +20,7 @@ internal static class SlideReader
             if (format is not ("pptx" or "ppt")) return Extraction.Unreadable(DocumentReason.Damaged, "it is not a PowerPoint presentation, whatever its name says");
             var builder = new ExtractionBuilder();
             var (missing, pictured, sparse, hidden) = (new List<int>(), new List<int>(), new List<int>(), new List<int>());
-            var (count, comments) = (0, 0);
+            var (count, comments, unshown) = (0, 0, 0);
             foreach (var slide in json.RootElement.Each("sections"))
             {
                 count++;
@@ -41,11 +41,11 @@ internal static class SlideReader
                     {
                         case "Paragraph":
                             // Only the title stands above the rest; a subtitle is a line of the slide.
-                            builder.Add(WordReader.Words(block), block.Word("heading") == "H1" ? 1 : 0, count);
+                            builder.Add(WordReader.Words(block, ref unshown), block.Word("heading") == "H1" ? 1 : 0, count);
                             break;
                         case "Table":
                             builder.Add(block.Word("caption") ?? "", 0, count); // the title of a chart
-                            builder.AddTable(block.Each("rows").Select(r => (IReadOnlyList<GridCell>)[.. r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(WordReader.Words)), (int)c.Number("col_span"), (int)c.Number("row_span")))]), count);
+                            builder.AddTable(block.Each("rows").Select(r => (IReadOnlyList<GridCell>)[.. r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(p => WordReader.Words(p, ref unshown))), (int)c.Number("col_span"), (int)c.Number("row_span")))]), count);
                             break;
                         case "Image":
                             // Its alternative text is often a guess of the program that wrote the file, and nobody sees it.
@@ -64,7 +64,7 @@ internal static class SlideReader
                     if (letters < 50) coverage = 1;
                 }
 
-                foreach (var note in slide.Each("notes")) builder.Add(WordReader.Words(note), 0, count, isNotes: true);
+                foreach (var note in slide.Each("notes")) builder.Add(WordReader.Words(note, ref unshown), 0, count, isNotes: true);
                 if (pictures == 0) continue;
                 if (letters == 0) missing.Add(count);
                 else if (coverage >= (letters < 50 ? 0.1 : 0.5)) pictured.Add(count);
@@ -73,6 +73,7 @@ internal static class SlideReader
 
             var others = new List<string>();
             if (hidden.Count > 0) others.Add($"{DocumentPages.Name(hidden, true)} {(hidden.Count == 1 ? "is hidden and was" : "are hidden and were")} left out");
+            if (unshown > 0) others.Add($"it holds {unshown} characters of hidden text, which are left out");
             if (comments > 0) others.Add($"{comments} {(comments == 1 ? "comment was" : "comments were")} left out");
             return new PageNeeds(count, missing, pictured, sparse, [], others, AreSlides: true, CanBeDrawn: format == "pptx").Told(builder);
         }

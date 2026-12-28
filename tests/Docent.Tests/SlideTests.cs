@@ -129,24 +129,25 @@ public sealed class SlideReaderTests
     }
 
     [Fact]
+    public void A_shape_that_is_hidden_on_its_slide_is_not_quoted_and_said()
+    {
+        var read = FileReaders.For("a.pptx").Read(Changed("ppt/slides/slide1.xml", slide => Regex.Replace(slide, "(<p:cNvPr )(?=id=\"2\")", "$1hidden=\"1\" ")));
+
+        Assert.DoesNotContain("경화 공정 교육", read.Text);
+        Assert.Contains("it holds 6 characters of hidden text, which are left out", read.Detail);
+    }
+
+    [Fact]
     public void A_slide_whose_picture_is_its_background_is_no_empty_slide()
     {
-        using var file = new MemoryStream();
-        file.Write(File.ReadAllBytes(Sample));
-        using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        var file = Changed("ppt/slides/slide5.xml", slide =>
         {
-            var entry = zip.GetEntry("ppt/slides/slide5.xml")!;
-            string slide;
-            using (var reader = new StreamReader(entry.Open())) slide = reader.ReadToEnd();
             var picture = Regex.Match(slide, "r:embed=\"([^\"]+)\"").Groups[1].Value;
-            slide = Regex.Replace(slide, "<p:pic>.*</p:pic>", "", RegexOptions.Singleline)
+            return Regex.Replace(slide, "<p:pic>.*</p:pic>", "", RegexOptions.Singleline)
                 .Replace("<p:spTree>", $"<p:bg><p:bgPr><a:blipFill><a:blip r:embed=\"{picture}\"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg><p:spTree>", StringComparison.Ordinal);
-            entry.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry("ppt/slides/slide5.xml").Open());
-            writer.Write(slide);
-        }
+        });
 
-        var read = FileReaders.For("a.pptx").Read(file.ToArray());
+        var read = FileReaders.For("a.pptx").Read(file);
 
         Assert.Equal([5], read.Needs!.Missing);
         Assert.StartsWith("slide 5 could not be read, or not wholly", read.Detail);
@@ -162,5 +163,22 @@ public sealed class SlideReaderTests
         var picture = await pictures.DrawAsync(5, TestContext.Current.CancellationToken);
         Assert.True(picture.IsWhole && !Picture.IsPlain(picture.Png!));
         Assert.Null((await pictures.DrawAsync(99, TestContext.Current.CancellationToken)).Png);
+    }
+
+    private static byte[] Changed(string part, Func<string, string> change)
+    {
+        using var file = new MemoryStream();
+        file.Write(File.ReadAllBytes(Sample));
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry(part)!;
+            string old;
+            using (var reader = new StreamReader(entry.Open())) old = reader.ReadToEnd();
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry(part).Open());
+            writer.Write(change(old));
+        }
+
+        return file.ToArray();
     }
 }
