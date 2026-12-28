@@ -8,6 +8,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Server: `/health` says `"store":"cannot_write"` and answers 503 when nothing can be written, as with a full disk. It used to say `ready`.
 - SQLite: a full disk is also named as the reason when it keeps an instance from being opened, and when it is the search index that has no room.
 - SQLite: what was deleted or replaced leaves `records.db` and its log within seconds while the program runs on. It used to stay in `records.db-wal` until the log was written over or the instance closed. In a server the same goes for an uploaded file once its text is stored, also after the server was killed. For the files of the search index the gap below remains.
+- PDF files (Unpdf 0.66.0): a page number in the outer margin no longer comes out inside the sentence beside it. A numbered heading right under another one is a heading of its own, one level down. Paragraphs that repeat the same sentence are no longer read as two columns. PDF and Word files are read again the next time their folder is synced.
+- Word files (Undoc 0.38.1).
 
 ## 0.5.0
 
