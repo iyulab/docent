@@ -92,6 +92,13 @@ public sealed class RemoteStore(Store behind) : Store
 
 public sealed class SqliteStore : Store
 {
+    /// <summary>Whether a word, in any case, is anywhere in the files of the instance and their logs.</summary>
+    public bool Holds(string word) => Directory.GetFiles(Folder, "*.db*").Where(f => !f.EndsWith("-shm", StringComparison.Ordinal)).Any(f =>
+    {
+        using var reader = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd().Contains(word, StringComparison.OrdinalIgnoreCase);
+    });
+
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "docent-tests", Guid.NewGuid().ToString("N"));
 
     public string Folder => _folder;

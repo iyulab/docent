@@ -40,6 +40,14 @@ public abstract class EarlierVersionTests : IAsyncLifetime
     {
         await MakeAsync(version);
         await using var docent = await Store.OpenAsync();
+
+        // Earlier versions left what was replaced or deleted in the files.
+        for (var i = 0; Store is SqliteStore files && (files.Holds("draft") || files.Holds("was deleted")); i++)
+        {
+            Assert.True(i < 100, "Deleted text is still in the files.");
+            await Task.Delay(100);
+        }
+
         var notes = await docent.Collections.GetAsync("notes");
 
         Assert.Equal(["who (string)", "when (date)", "tags (string, multi)"], notes.Attributes.Select(a => a.ToString()));
