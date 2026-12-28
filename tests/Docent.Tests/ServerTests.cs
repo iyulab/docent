@@ -250,12 +250,13 @@ public abstract class ServerTests : IAsyncLifetime
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Authorization = new("Bearer", await RemoteStore.IssueAsync(server, "t1", "write"));
         await http.PutAsync(server.Address + "/v1/collections/c", new StringContent("{}"));
-        foreach (var (size, expected) in new[] { (1 << 20, HttpStatusCode.Accepted), ((1 << 20) + 1, HttpStatusCode.RequestEntityTooLarge) })
+        foreach (var (size, refused) in new[] { (1 << 20, false), ((1 << 20) + 1, true) })
         {
             using var request = new HttpRequestMessage(HttpMethod.Put, server.Address + "/v1/collections/c/documents/a.txt") { Content = new ByteArrayContent(new byte[size]) };
             request.Headers.TransferEncodingChunked = true;
             using var answer = await http.SendAsync(request);
-            Assert.Equal(expected, answer.StatusCode);
+            // A file that is taken may already have been read when the answer is sent: 200 rather than 202.
+            Assert.Contains(answer.StatusCode, refused ? [HttpStatusCode.RequestEntityTooLarge] : new[] { HttpStatusCode.Accepted, HttpStatusCode.OK });
         }
     }
 
