@@ -26,7 +26,15 @@ A server that computes the embeddings of several requests together gives vectors
 | `miracl-ko` | 43,293 passages of the Korean Wikipedia, 213 questions | `mteb/MIRACLRetrievalHardNegatives`, CC BY-SA 4.0 |
 | `autorag-ko` | 720 pages of documents on finance, public affairs, medicine, law and commerce, 114 questions with one answer each | `mteb/AutoRAGRetrieval`, stated as MIT |
 | `xpqa-ko` | 889 answers about products, 654 questions | `mteb/XPQARetrieval`, stated as CDLA-Sharing 1.0 |
-| `exact-id` | `autorag-ko` with an invented identifier in each of 100 passages, asked alone and among other words | made by `bench.cs` |
+| `exact-id` | `autorag-ko` with an invented identifier in each of 100 passages, asked in three ways (below) | made by `bench.cs` |
+
+`exact-id` has one right answer for each question, the passage that holds the identifier:
+
+- `id`: the identifier alone.
+- `idtopic`: the identifier, then the first eight words of **another** passage.
+- `idq`: the identifier, then a question that **another** passage answers.
+
+In the last two everything but the identifier leads away from the answer. They show whether an identifier holds against words that point elsewhere, which is harder than a question about the passage itself, so a low score there does not say how such a question does.
 
 The sets are downloaded from their publishers and are not part of this repository. `pins.json` holds the SHA-256 of every file, and `fetch.py` stops when one differs.
 
