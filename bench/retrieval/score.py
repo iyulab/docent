@@ -67,7 +67,7 @@ def anchored(leg, matches_only=False):
 
 def by_score(weight):
     def fuse(v, k, query):
-        a, nv, nk = weight(query, k), anchored(v), anchored(k, matches_only=True)
+        a, nv, nk = weight(query, k, v), anchored(v), anchored(k, matches_only=True)
         shipped = {d: i for i, d in enumerate(rrf(v, k, query))}
         score = {d: a * nv.get(d, 0) + (1 - a) * nk.get(d, 0) for d in {**nv, **nk}}
         return sorted(score, key=lambda d: (-score[d], shipped[d]))
@@ -81,14 +81,16 @@ def names_few(query, k):
     return any(0 < sum(bool(h.search(TEXT[d])) for d, _ in k) <= 10 for h in held)
 
 
-def table(query, k):
+def table(query, k, v):
     """The vector leg's share, as docent ships it."""
-    words = len(query.split())
+    words, korean = len(query.split()), bool(re.search("[가-힣]", query))
     if words <= 2:
         return 0.4
-    if re.search("[가-힣]", query):
-        return 0.4 if names_few(query, k) else 0.6
-    return 0.5 if words <= 5 else 0.6
+    share = 0.6 if korean or words > 5 else 0.5
+    if names_few(query, k):
+        return 0.4 if korean else share
+    by_chance = len(k) >= 10 and len({d for d, _ in k[:10]} & {d for d, _ in v[:HEAD]}) < 2
+    return 0.8 if by_chance else share
 
 
 def shown(values):

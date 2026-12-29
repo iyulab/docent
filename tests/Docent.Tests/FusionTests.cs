@@ -8,11 +8,11 @@ public sealed class FusionTests
     [Fact]
     public void Equal_fused_scores_put_the_record_with_the_query_words_first()
     {
-        // Each is the best of one leg and the fiftieth of the other, so their sums are equal.
-        List<Candidate> Leg(string first, string last, double top, double step) =>
-            [new(first, top), .. Enumerable.Range(1, 48).Select(i => new Candidate($"{first}{i:00}", top - i * step)), new(last, top - 49 * step)];
+        // Each is the best of one leg and the fiftieth of the other, so their sums are equal. The legs share one more.
+        List<Candidate> Leg(string first, string last, int shared, double top, double step) =>
+            [new(first, top), .. Enumerable.Range(1, 48).Select(i => new Candidate(i == shared ? "shared" : $"{first}{i:00}", top - i * step)), new(last, top - 49 * step)];
 
-        Assert.Equal(["b", "a"], Order(new Legs(Leg("a", "b", 0.9, 0.001), Leg("b", "a", 50, 1)), "three english words").Take(2));
+        Assert.Equal(["b", "a"], Order(new Legs(Leg("a", "b", 48, 0.9, 0.001), Leg("b", "a", 9, 50, 1)), "three english words").Take(2));
     }
 
     [Fact]
@@ -53,6 +53,23 @@ public sealed class FusionTests
             [.. Enumerable.Range(0, holders).Select(i => new Candidate(i == 0 ? "words" : $"w{i:00}", 9 - i * 0.1, text)), new("y", 1, "other")]);
 
         Assert.Equal(first, Order(legs, query)[0]);
+    }
+
+    [Theory]
+    [InlineData(0, 10, "What does the plan say about the budget", 0.8)] // the legs know nothing of each other
+    [InlineData(1, 10, "What does the plan say about the budget", 0.8)]
+    [InlineData(2, 10, "What does the plan say about the budget", 0.6)]
+    [InlineData(0, 10, "예산은 언제 확정되나요", 0.8)]
+    [InlineData(0, 9, "What does the plan say about the budget", 0.6)] // few passages hold any of the words: no chance
+    [InlineData(0, 10, "budget plan", 0.4)]
+    [InlineData(0, 10, "What does the plan say about E-4102 here", 0.6)] // a code that few passages hold
+    public void Words_that_match_by_chance_leave_the_question_to_the_meaning(int shared, int found, string query, double share)
+    {
+        var legs = new Legs(
+            [.. Enumerable.Range(0, 60).Select(i => new Candidate($"v{i:00}", 0.9 - i * 0.001))],
+            [.. Enumerable.Range(0, found).Select(i => new Candidate(i < shared ? $"v{i + 40:00}" : $"k{i:00}", 9 - i * 0.1, i == 0 ? "E-4102" : "other"))]);
+
+        Assert.Equal(share, Fusion.Fuse(legs, query).Single(c => c.Id == "v00").Score, 9);
     }
 
     [Fact]

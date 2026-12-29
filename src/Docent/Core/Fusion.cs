@@ -16,6 +16,12 @@ internal static partial class Fusion
     /// <summary>In how many passages a code may stand and still tell one from the others.</summary>
     private const int Few = 10;
 
+    /// <summary>The vector leg's share where the words match only by chance.</summary>
+    private const double MeaningDecides = 0.8;
+
+    /// <summary>How many of the keyword leg's first candidates are looked for among the vector leg's head, and how many must be there.</summary>
+    private const int Looked = 10, Shared = 2;
+
     /// <summary>
     /// Adds the two legs' scores, each brought to a scale of its own first: 1 for the leg's best candidate, 0 for its
     /// fiftieth and everything after. So the scale does not move with how far a leg was read. How much each leg counts
@@ -30,7 +36,7 @@ internal static partial class Fusion
     /// </summary>
     public static List<Candidate> Fuse(Legs legs, string query)
     {
-        var vector = VectorWeight(query, legs.Keyword);
+        var vector = VectorWeight(query, legs);
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         Add(legs.Vector, vector, matchesOnly: false);
         Add(legs.Keyword, 1 - vector, matchesOnly: true);
@@ -54,15 +60,29 @@ internal static partial class Fusion
     /// The vector leg's share. One or two words are most often a name or an identifier, which the words find; more are
     /// a question, which the meaning finds better. A Korean question about a code that only a few passages hold is
     /// about those passages, so there the words decide as well.
+    /// <para>
+    /// When what the words found first is nearly all strange to the vector leg, the words matched by chance, as they do
+    /// when the question is in another language than the passages. Then the meaning decides. A code that few passages
+    /// hold is no chance, so such a question keeps its share.
+    /// </para>
     /// </summary>
-    private static double VectorWeight(string query, IReadOnlyList<Candidate> matches)
+    private static double VectorWeight(string query, Legs legs)
     {
         var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
         if (words <= 2) return WordsDecide;
-        if (query.Any(c => c is >= '\uAC00' and <= '\uD7A3')) return Codes(query).Any(NamesFew) ? WordsDecide : 0.6;
-        return words <= 5 ? 0.5 : 0.6;
+        var korean = query.Any(c => c is >= '\uAC00' and <= '\uD7A3');
+        var share = korean || words > 5 ? 0.6 : 0.5;
+        if (Codes(query).Any(NamesFew)) return korean ? WordsDecide : share;
+        return ByChance(legs) ? MeaningDecides : share;
 
-        bool NamesFew(string code) => matches.Count(m => m.Text is not null && Holds(m.Text, code)) is > 0 and <= Few;
+        bool NamesFew(string code) => legs.Keyword.Count(m => m.Text is not null && Holds(m.Text, code)) is > 0 and <= Few;
+    }
+
+    private static bool ByChance(Legs legs)
+    {
+        if (legs.Keyword.Count < Looked) return false;
+        var near = legs.Vector.Take(Head).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        return legs.Keyword.Take(Looked).Count(c => near.Contains(c.Id)) < Shared;
     }
 
     /// <summary>
