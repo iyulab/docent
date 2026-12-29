@@ -321,7 +321,7 @@ With these the application's role opens the instance, declares collections, puts
 - **A closed dictionary of attributes per collection.** An undeclared attribute is refused, in records and in searches. So is a date without an offset. A batch is stored whole or not at all.
 - **Anchors come back exactly as sent**, character by character. docent checks that they are well formed and otherwise leaves them alone.
 - **The store is the source of truth.** The search index only proposes candidates; texts, attributes, anchors and versions always come from the store, and conditions are checked there.
-- **A number or a code is best asked alone.** `E-4102` finds the passages that hold it. In a Korean sentence, as in «E-4102가 뜨면 어떻게 하나요», the other words outweigh it and its passage often does not come first.
+- **A number or a code is best asked alone.** `E-4102` finds the passages that hold it. A code with a letter and a digit may also stand in a Korean question, as in «E-4102가 뜨면 어떻게 하나요»: when no more than ten passages hold it, they mostly come first. They still may not when the other words fit other passages well, and a plain number such as `4102` gets no such help.
 - **Being behind is shown, not hidden.** A record is stored before it is indexed. When the index or the embedding model cannot follow, the result of `PutAsync` says so, the record keeps being found through its earlier version, and putting it again — or `ReconcileAsync` — catches up.
 - **Nothing switches quietly.** When the embedding model is down a search fails as unavailable; it does not fall back to keywords or to another model.
 - **Tenants are apart.** `docent.Namespace("tenant")` has its own collections and records.

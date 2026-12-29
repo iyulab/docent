@@ -138,8 +138,8 @@ internal enum LoadEnd
 /// <summary>An item for the index: its parts, each with its vector. An item without parts leaves nothing there.</summary>
 internal sealed record IndexEntry(ItemKey Key, IReadOnlyList<(ItemPart Part, float[] Vector)> Parts, IReadOnlyDictionary<string, string[]> Attributes);
 
-/// <summary>A candidate part from one leg, with that leg's own score.</summary>
-internal readonly record struct Candidate(string Id, double Score);
+/// <summary>A candidate part from one leg, with that leg's own score. The keyword leg also gives the text it matched.</summary>
+internal readonly record struct Candidate(string Id, double Score, string? Text = null);
 
 /// <summary>What the two legs returned, best first. Their scores are not comparable with each other.</summary>
 internal sealed record Legs(IReadOnlyList<Candidate> Vector, IReadOnlyList<Candidate> Keyword);

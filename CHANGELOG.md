@@ -6,8 +6,8 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 
 - PDF files (Unpdf 0.67.0): a page number written with dashes that stand apart from it, `- 1 -`, is left out of the text. It could stand at the start of the next page's sentence. A line that names a source under a note, and the items of a list, are paragraphs of their own more often. PDF, Word and Hangul files are read again the next time their folder is synced.
 - Known gap in PDF files: where the first line of a paragraph is indented right under its title, that line can be joined to the title and parted from the rest of its sentence.
-- Agents are told to search for a number or a code alone. Among the words of a Korean question its passage often does not come first; the README says so too.
-- Undoc 0.39.0 for Word files, Unhwp 0.29.0 for Hangul files, LMSupply 0.146.0 for local models.
+- A code with a letter and a digit inside a Korean question, as in «E-4102가 뜨면 어떻게 하나요», mostly brings the passages that hold it first when there are no more than ten of them. The other words used to outweigh it. Agents are still told to search for a number or a code alone, which is surest.
+- Undoc 0.39.0 for Word files, Unhwp 0.29.0 for Hangul files, LMSupply 0.146.0 for local models, FluxIndex 0.119.0 for the search index. Nothing is indexed again, but words that are searched for count differently, so results can come in another order.
 
 ## 0.5.1
 

@@ -1,12 +1,20 @@
+using System.Text.RegularExpressions;
+
 namespace Docent.Core;
 
 /// <summary>Makes one order out of two.</summary>
-internal static class Fusion
+internal static partial class Fusion
 {
     private const int FusionConstant = 60;
 
     /// <summary>How many of a leg's first candidates set its scale. Past them a leg adds nothing to a candidate.</summary>
     private const int Head = 50;
+
+    /// <summary>The vector leg's share where the words decide.</summary>
+    private const double WordsDecide = 0.4;
+
+    /// <summary>In how many passages a code may stand and still tell one from the others.</summary>
+    private const int Few = 10;
 
     /// <summary>
     /// Adds the two legs' scores, each brought to a scale of its own first: 1 for the leg's best candidate, 0 for its
@@ -22,7 +30,7 @@ internal static class Fusion
     /// </summary>
     public static List<Candidate> Fuse(Legs legs, string query)
     {
-        var vector = VectorWeight(query);
+        var vector = VectorWeight(query, legs.Keyword);
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         Add(legs.Vector, vector, matchesOnly: false);
         Add(legs.Keyword, 1 - vector, matchesOnly: true);
@@ -44,15 +52,40 @@ internal static class Fusion
 
     /// <summary>
     /// The vector leg's share. One or two words are most often a name or an identifier, which the words find; more are
-    /// a question, which the meaning finds better.
+    /// a question, which the meaning finds better. A Korean question about a code that only a few passages hold is
+    /// about those passages, so there the words decide as well.
     /// </summary>
-    private static double VectorWeight(string query)
+    private static double VectorWeight(string query, IReadOnlyList<Candidate> matches)
     {
         var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-        if (words <= 2) return 0.4;
-        if (query.Any(c => c is >= '\uAC00' and <= '\uD7A3')) return 0.6;
+        if (words <= 2) return WordsDecide;
+        if (query.Any(c => c is >= '\uAC00' and <= '\uD7A3')) return Codes(query).Any(NamesFew) ? WordsDecide : 0.6;
         return words <= 5 ? 0.5 : 0.6;
+
+        bool NamesFew(string code) => matches.Count(m => m.Text is not null && Holds(m.Text, code)) is > 0 and <= Few;
     }
+
+    /// <summary>
+    /// The query's words with both a letter and a digit, such as E-4102. A plain number is left out: in a question it is
+    /// mostly a year or an amount, and belongs to what the question means.
+    /// </summary>
+    private static IEnumerable<string> Codes(string query) =>
+        Code().Matches(query).Select(m => m.Value).Where(w => w.Any(char.IsAsciiDigit) && w.Any(char.IsAsciiLetter));
+
+    /// <summary>Whether the code stands in the text by itself, not as a part of a longer one.</summary>
+    private static bool Holds(string text, string code)
+    {
+        for (var at = text.IndexOf(code, StringComparison.OrdinalIgnoreCase); at >= 0; at = text.IndexOf(code, at + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            var end = at + code.Length;
+            if ((at == 0 || !char.IsAsciiLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsAsciiLetterOrDigit(text[end]))) return true;
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex("[A-Za-z0-9]+(?:[-_./]+[A-Za-z0-9]+)*")]
+    private static partial Regex Code();
 
     /// <summary>
     /// Reciprocal rank fusion, which settles ties. When two legs disagree symmetrically its scores tie as well, and the

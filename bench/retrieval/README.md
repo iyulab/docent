@@ -26,15 +26,17 @@ A server that computes the embeddings of several requests together gives vectors
 | `miracl-ko` | 43,293 passages of the Korean Wikipedia, 213 questions | `mteb/MIRACLRetrievalHardNegatives`, CC BY-SA 4.0 |
 | `autorag-ko` | 720 pages of documents on finance, public affairs, medicine, law and commerce, 114 questions with one answer each | `mteb/AutoRAGRetrieval`, stated as MIT |
 | `xpqa-ko` | 889 answers about products, 654 questions | `mteb/XPQARetrieval`, stated as CDLA-Sharing 1.0 |
-| `exact-id` | `autorag-ko` with an invented identifier in each of 100 passages, asked in three ways (below) | made by `bench.cs` |
+| `exact-id` | `autorag-ko` with an invented identifier in each of 100 passages, asked in four ways (below) | made by `bench.cs` |
+| `exact-id-2` | the same with a second draw: other passages, and identifiers of four shapes such as `E-4102` and `KT20419` | made by `bench.cs` |
 
 `exact-id` has one right answer for each question, the passage that holds the identifier:
 
 - `id`: the identifier alone.
 - `idtopic`: the identifier, then the first eight words of **another** passage.
 - `idq`: the identifier, then a question that **another** passage answers.
+- `idask`: the identifier inside a short question that is about no passage, like «A-1234가 뜨면 어떻게 하나요» («what do I do when A-1234 appears»).
 
-In the last two everything but the identifier leads away from the answer. They show whether an identifier holds against words that point elsewhere, which is harder than a question about the passage itself, so a low score there does not say how such a question does.
+In `idtopic` and `idq` everything but the identifier leads away from the answer. They show whether an identifier holds against words that point elsewhere, which is harder than a question about the passage itself, so a low score there does not say how such a question does.
 
 The sets are downloaded from their publishers and are not part of this repository. `pins.json` holds the SHA-256 of every file, and `fetch.py` stops when one differs.
 

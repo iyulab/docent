@@ -271,6 +271,17 @@ public abstract class RecordContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_code_inside_a_question_finds_the_record_that_holds_it()
+    {
+        await using var docent = await Store.OpenAsync();
+        var notes = await Notes(docent);
+        await notes.PutAsync(Enumerable.Range(0, 60).Select(i => new DocentRecord($"other-{i:00}", $"경고등이 뜨면 어떻게 하나요 {i}번 안내")));
+        await notes.PutAsync(new DocentRecord("code", "냉각수 온도 이상은 E-4102 로 나타나며 전원을 끄고 담당자를 부른다"));
+
+        Assert.Equal("code", (await notes.SearchAsync("E-4102가 뜨면 어떻게 하나요")).Hits[0].Id);
+    }
+
+    [Fact]
     public async Task A_search_among_named_records_is_not_crowded_out_by_the_others()
     {
         await using var docent = await Store.OpenAsync();

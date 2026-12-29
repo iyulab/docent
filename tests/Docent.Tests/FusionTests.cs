@@ -39,6 +39,22 @@ public sealed class FusionTests
         Assert.Equal("meaning", Order(legs, "올해 예산은 언제 확정되나요")[0]);
     }
 
+    [Theory]
+    [InlineData("E-4102가 뜨면 어떻게 하나요", "Turn it off when E-4102 appears.", 1, "words")]
+    [InlineData("e-4102가 뜨면 어떻게 하나요", "E-4102에서는 전원을 끈다.", 10, "words")]
+    [InlineData("2024년 E-4102가 뜨면 어떻게 하나요", "E-4102 (2024)", 1, "words")]
+    [InlineData("E-4102가 뜨면 어떻게 하나요", "E-4102", 11, "meaning")] // many passages hold it: it tells none of them apart
+    [InlineData("E-4102가 뜨면 어떻게 하나요", "E-41020 and SE-4102", 1, "meaning")] // other codes
+    [InlineData("E-4102가 뜨면 어떻게 하나요", "뜨면 끈다", 1, "meaning")] // no passage holds it
+    [InlineData("2024년 예산은 언제 확정되나요", "2024", 1, "meaning")] // a plain number is a year or an amount
+    public void A_code_in_a_question_decides_when_few_passages_hold_it(string query, string text, int holders, string first)
+    {
+        var legs = new Legs([new("meaning", 0.9), new("x", 0.1)],
+            [.. Enumerable.Range(0, holders).Select(i => new Candidate(i == 0 ? "words" : $"w{i:00}", 9 - i * 0.1, text)), new("y", 1, "other")]);
+
+        Assert.Equal(first, Order(legs, query)[0]);
+    }
+
     [Fact]
     public void A_leg_without_candidates_leaves_the_order_to_the_other()
     {
