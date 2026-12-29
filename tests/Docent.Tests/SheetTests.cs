@@ -199,6 +199,18 @@ public sealed class SheetReaderTests
     }
 
     [Fact]
+    public void A_zero_that_its_sheet_does_not_show_is_no_text()
+    {
+        var file = Workbook.Write(("표", [["품목", "수량", "잔량"], ["볼트", "0", "120"]]));
+
+        Assert.Contains("볼트 | 0 | 120", FileReaders.For("a.xlsx").Read(file).Text);
+        var read = FileReaders.For("a.xlsx").Read(Edit(file, sheet => sheet.Replace("<sheetData>", "<sheetViews><sheetView showZeros=\"0\" workbookViewId=\"0\"/></sheetViews><sheetData>", StringComparison.Ordinal)));
+        Assert.DoesNotContain("0 | 120", read.Text);
+        Assert.Contains("120", read.Text);
+        Assert.Null(read.Reason);
+    }
+
+    [Fact]
     public void A_line_break_in_a_cell_is_no_letters()
     {
         var read = FileReaders.For("a.xlsx").Read(Edit(Workbook.Write(("표", [["학교@대표", "수"], ["소음@3회", "7"]])), sheet => sheet.Replace("@", "_x000D_\n", StringComparison.Ordinal)));
