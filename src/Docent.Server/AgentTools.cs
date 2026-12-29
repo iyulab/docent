@@ -36,7 +36,7 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
             """,
             $$"""
             {"type":"object","properties":{
-              "query":{"type":"string","description":"What to look for. For a number or a code such as E-4102, give it alone, without the question around it."},
+              "query":{"type":"string","description":"What to look for. For a number or a code such as E-4102, give it alone: words around it can lead to other passages."},
               "collection":{"type":"string","description":"Only this collection. Leave it out to search all."},
               "limit":{"type":"integer","minimum":1,"maximum":{{MaxLimit}},"default":{{StandardLimit}},"description":"How many passages to return."}
             },"required":["query"]}

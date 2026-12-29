@@ -110,7 +110,7 @@ internal sealed class FluxIndexSearch(SqlDialect dialect, EmbeddingSpace space) 
             await Task.WhenAll(nearest, matching).ConfigureAwait(false);
             return new Legs(
                 Best((await nearest.ConfigureAwait(false)).Select(c => new Candidate(IdOf(c), c.Score ?? 0))),
-                Best((await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score))));
+                Best((await matching.ConfigureAwait(false)).Select(k => new Candidate(IdOf(k.Chunk), k.Score, k.Chunk.Content))));
         }
     });
 

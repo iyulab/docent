@@ -9,6 +9,7 @@ import collections, json, math, pathlib, random, re, sys
 ROOT = pathlib.Path.cwd() / "data"
 FAR = 10**9
 RUNS = next((a[5:] for a in sys.argv if a.startswith("runs=")), "runs")
+TEXT = {}  # what the passages of the set say
 DEPTH, HEAD = 400, 50  # how far docent reads each leg whatever is asked for · where its scale is pinned
 
 
@@ -66,20 +67,27 @@ def anchored(leg, matches_only=False):
 
 def by_score(weight):
     def fuse(v, k, query):
-        a, nv, nk = weight(query), anchored(v), anchored(k, matches_only=True)
+        a, nv, nk = weight(query, k), anchored(v), anchored(k, matches_only=True)
         shipped = {d: i for i, d in enumerate(rrf(v, k, query))}
         score = {d: a * nv.get(d, 0) + (1 - a) * nk.get(d, 0) for d in {**nv, **nk}}
         return sorted(score, key=lambda d: (-score[d], shipped[d]))
     return fuse
 
 
-def table(query):
+def names_few(query, k):
+    """Whether a word with both a letter and a digit stands by itself in one to ten of the passages the words found."""
+    codes = [w for w in re.findall(r"[A-Za-z0-9]+(?:[-_./]+[A-Za-z0-9]+)*", query) if re.search("[0-9]", w) and re.search("[A-Za-z]", w)]
+    held = (re.compile(rf"(?<![A-Za-z0-9]){re.escape(c)}(?![A-Za-z0-9])", re.I | re.A) for c in codes)
+    return any(0 < sum(bool(h.search(TEXT[d])) for d, _ in k) <= 10 for h in held)
+
+
+def table(query, k):
     """The vector leg's share, as docent ships it."""
     words = len(query.split())
     if words <= 2:
         return 0.4
     if re.search("[가-힣]", query):
-        return 0.6
+        return 0.4 if names_few(query, k) else 0.6
     return 0.5 if words <= 5 else 0.6
 
 
@@ -96,6 +104,8 @@ def permutation(a, b, rounds=10000):
 
 
 def main(name, labels):
+    with open(ROOT / name / "corpus.jsonl", encoding="utf-8") as f:
+        TEXT.update((row["id"], row["text"]) for row in map(json.loads, f))
     qrels = collections.defaultdict(dict)
     with open(ROOT / name / "qrels.jsonl", encoding="utf-8") as f:
         for line in f:
@@ -103,7 +113,7 @@ def main(name, labels):
             qrels[row["query"]][row["doc"]] = row["grade"]
     asked = dict(lines(ROOT / RUNS / f"{name}.queries.tsv"))
     ids = [q for q in asked if any(g > 0 for g in qrels[q].values())]
-    kinds = {"": ids} if name != "exact-id" else {k: [q for q in ids if q.startswith(k + "-")] for k in ("id", "idtopic", "idq")}
+    kinds = {"": ids} if not name.startswith("exact-id") else {k: [q for q in ids if q.startswith(k + "-")] for k in ("id", "idtopic", "idq", "idask")}
 
     for label in labels:
         api = {}
@@ -132,7 +142,7 @@ def main(name, labels):
             "vector leg alone": {q: [d for d, _ in legs["V"][q]] for q in ids},
             "keyword leg alone": {q: [d for d, _ in legs["K"][q]] for q in ids},
             "by ranks": replay(rrf),
-            "by score, a=0.5": replay(by_score(lambda _: .5)),
+            "by score, a=0.5": replay(by_score(lambda *_: .5)),
         }
         for kind, members in kinds.items():
             base = [ndcg(systems["public API, top 10"][q], qrels[q]) for q in members]

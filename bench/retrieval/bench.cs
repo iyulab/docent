@@ -18,10 +18,10 @@ using Docent;
 var (set, label, connection) = (args[0], args[1], args[2]);
 var wanted = args.Length > 3 ? args[3].Split(',') : ["top10", "top10b", "top50", "top100", "legs"];
 var data = Path.Combine(Environment.CurrentDirectory, "data");
-var source = Path.Combine(data, set == "exact-id" ? "autorag-ko" : set);
+var source = Path.Combine(data, ExactId.Is(set) ? "autorag-ko" : set);
 var corpus = Read(Path.Combine(source, "corpus.jsonl")).Select(e => (Id: e.GetProperty("id").GetString()!, Text: e.GetProperty("text").GetString()!)).ToList();
 var queries = Read(Path.Combine(source, "queries.jsonl")).Select(e => (Id: e.GetProperty("id").GetString()!, Text: e.GetProperty("text").GetString()!)).ToList();
-if (set == "exact-id") (corpus, queries) = ExactId.Build(corpus, queries, Path.Combine(data, "exact-id"), [.. Read(Path.Combine(source, "qrels.jsonl")).Select(e => (e.GetProperty("query").GetString()!, e.GetProperty("doc").GetString()!, e.GetProperty("grade").GetInt32()))]);
+if (ExactId.Is(set)) (corpus, queries) = ExactId.Build(corpus, queries, Path.Combine(data, set), [.. Read(Path.Combine(source, "qrels.jsonl")).Select(e => (e.GetProperty("query").GetString()!, e.GetProperty("doc").GetString()!, e.GetProperty("grade").GetInt32()))], mixed: set == "exact-id-2");
 
 var place = Path.Combine(data, "instances", $"{set}.{label}");
 var runs = Directory.CreateDirectory(Path.Combine(data, args.Length > 4 ? args[4] : "runs")).FullName;
@@ -112,15 +112,20 @@ static class Types
 /// <summary>
 /// An invented identifier written once into each of 100 passages, always the same ones. It shows whether what only one leg
 /// finds survives being put together with the other leg; it is no set of questions people ask. «id»: the identifier alone; «idtopic»: with another
-/// passage's opening words; «idq»: with a question about another passage.
+/// passage's opening words; «idq»: with a question about another passage; «idask»: with asking words about no passage at all.
+/// «exact-id-2» is a second draw with other passages and identifiers of four shapes, each with a letter and a digit.
 /// </summary>
 static class ExactId
 {
     private const int Count = 100, Seed = 20261022;
+    private static readonly string[] Asking = ["{0}가 뜨면 어떻게 하나요", "{0}는 어디에 쓰는 건가요", "{0} 언제까지 처리해야 하나요", "{0}를 바꾸려면 누구에게 물어보나요", "혹시 {0} 이게 무슨 뜻인가요"];
 
-    public static (List<(string, string)>, List<(string, string)>) Build(List<(string Id, string Text)> corpus, List<(string Id, string Text)> asked, string folder, List<(string Query, string Doc, int Grade)> judged)
+    public static bool Is(string set) => set is "exact-id" or "exact-id-2";
+
+    public static (List<(string, string)>, List<(string, string)>) Build(List<(string Id, string Text)> corpus, List<(string Id, string Text)> asked, string folder, List<(string Query, string Doc, int Grade)> judged, bool mixed)
     {
-        var rng = new Random(Seed);
+        var seed = mixed ? Seed + 100 : Seed;
+        var rng = new Random(seed);
         var shuffled = corpus.Where(c => c.Text.Length >= 300).OrderBy(c => c.Id, StringComparer.Ordinal).ToList().OrderBy(_ => rng.Next()).ToList();
         var (anchors, topics) = (shuffled.Take(Count).ToList(), shuffled.Skip(Count).Take(Count).ToList());
         var anchorIds = anchors.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
@@ -130,7 +135,7 @@ static class ExactId
         for (var i = 0; i < Count; i++)
         {
             string identifier;
-            do identifier = Make(rng); while (!used.Add(identifier));
+            do identifier = mixed ? Shaped(rng, i % 4) : Make(rng); while (!used.Add(identifier));
             identifiers.Add(identifier);
             rewritten[anchors[i].Id] = Insert(anchors[i].Text, identifier);
             queries.Add(($"id-{i:D3}", identifier));
@@ -139,7 +144,7 @@ static class ExactId
             qrels.Add(($"idtopic-{i:D3}", anchors[i].Id));
         }
 
-        var order = new Random(Seed + 1);
+        var order = new Random(seed + 1);
         var texts = asked.ToDictionary(q => q.Id, q => q.Text, StringComparer.Ordinal);
         var questions = judged.Where(j => j.Grade > 0 && !anchorIds.Contains(j.Doc) && texts.ContainsKey(j.Query))
             .GroupBy(j => j.Doc, StringComparer.Ordinal).Select(g => g.OrderBy(j => j.Query, StringComparer.Ordinal).First())
@@ -150,9 +155,17 @@ static class ExactId
             qrels.Add(($"idq-{i:D3}", anchors[i].Id));
         }
 
+        for (var i = 0; i < Count; i++)
+        {
+            queries.Add(($"idask-{i:D3}", string.Format(CultureInfo.InvariantCulture, Asking[i % Asking.Length], identifiers[i])));
+            qrels.Add(($"idask-{i:D3}", anchors[i].Id));
+        }
+
         Directory.CreateDirectory(folder);
         File.WriteAllLines(Path.Combine(folder, "qrels.jsonl"), qrels.Select(q => JsonSerializer.Serialize(new { query = q.Item1, doc = q.Item2, grade = 1 })));
-        return ([.. corpus.Select(c => (c.Id, rewritten.GetValueOrDefault(c.Id, c.Text)))], queries);
+        List<(string Id, string Text)> written = [.. corpus.Select(c => (c.Id, rewritten.GetValueOrDefault(c.Id, c.Text)))];
+        File.WriteAllLines(Path.Combine(folder, "corpus.jsonl"), written.Select(c => JsonSerializer.Serialize(new { id = c.Id, text = c.Text })));
+        return (written, queries);
     }
 
     private static string Make(Random rng)
@@ -168,6 +181,18 @@ static class ExactId
         word += '-';
         for (var k = 0; k < 6; k++) word += code[rng.Next(code.Length)];
         return word;
+    }
+
+    private static string Shaped(Random rng, int shape)
+    {
+        char Letter() => (char)('A' + rng.Next(26));
+        return shape switch
+        {
+            0 => $"{Make(rng)[..6]}{Letter()}{rng.Next(10)}{Letter()}{rng.Next(10)}{Letter()}{rng.Next(10)}",
+            1 => $"{Letter()}-{rng.Next(1000, 10000)}",
+            2 => $"{Letter()}{Letter()}{rng.Next(10000, 100000)}",
+            _ => $"{Letter()}{rng.Next(10, 100)}.{rng.Next(10)}-{rng.Next(100):D2}",
+        };
     }
 
     private static string Insert(string text, string identifier)
