@@ -10,18 +10,9 @@ namespace Docent.Reranking;
 /// </summary>
 internal sealed class HttpReranker : IReranker
 {
-    public const int StandardDepth = 20;
-    public static readonly TimeSpan StandardTimeout = TimeSpan.FromSeconds(10);
-
-    /// <summary>How much of a text is judged, in characters. More than a passage has; a long record is judged by its beginning.</summary>
-    private const int MaxText = 4_000;
-
-    /// <summary>How long a server that did not answer in time is left alone, so that not every search waits for it.</summary>
-    private static readonly TimeSpan Rest = TimeSpan.FromSeconds(30);
-
     private readonly HttpClient _http;
     private readonly string _address;
-    private long _restUntil;
+    private readonly Rest _rest = new();
 
     public HttpReranker(string endpoint, string? key, string model, int depth, TimeSpan timeout)
     {
@@ -35,11 +26,10 @@ internal sealed class HttpReranker : IReranker
 
     public async Task<RerankScores> ScoreAsync(string query, IReadOnlyList<string> texts, CancellationToken ct)
     {
-        var left = Interlocked.Read(ref _restUntil) - Environment.TickCount64;
-        if (left > 0) return new RerankScores(null, $"it did not answer in time a moment ago and is asked again in {left / 1000 + 1} s");
+        if (_rest.Left is { } left) return new RerankScores(null, left);
         try
         {
-            using var answer = await _http.PostAsJsonAsync(_address, new { model = Model, query, documents = texts.Select(Beginning), top_n = texts.Count, return_documents = false }, ct).ConfigureAwait(false);
+            using var answer = await _http.PostAsJsonAsync(_address, new { model = Model, query, documents = texts, top_n = texts.Count, return_documents = false }, ct).ConfigureAwait(false);
             if (!answer.IsSuccessStatusCode) return new RerankScores(null, ModelServer.IsSentOn((int)answer.StatusCode) ? $"the server {ModelServer.SentOn}" : $"the server answered HTTP {(int)answer.StatusCode}");
             await using var body = await answer.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             return Read(await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false), texts.Count) is { } scores
@@ -48,7 +38,7 @@ internal sealed class HttpReranker : IReranker
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            Interlocked.Exchange(ref _restUntil, Environment.TickCount64 + (long)Rest.TotalMilliseconds);
+            _rest.Begin();
             return new RerankScores(null, $"the server did not answer within {_http.Timeout.TotalSeconds:0.#} s");
         }
         catch (HttpRequestException)
@@ -66,8 +56,6 @@ internal sealed class HttpReranker : IReranker
         _http.Dispose();
         return ValueTask.CompletedTask;
     }
-
-    private static string Beginning(string text) => text.Length <= MaxText ? text : text[..(char.IsHighSurrogate(text[MaxText - 1]) ? MaxText - 1 : MaxText)];
 
     private static double[]? Read(JsonDocument body, int count)
     {

@@ -92,7 +92,7 @@ internal static class InstanceOpener
     /// <summary>The reranker, checked. One that does not answer is no reason not to open: each search says so until it does.</summary>
     private static async Task<IReranker?> RerankerAsync(ConnectionInfo connection, Func<IReranker, IReranker>? share, CancellationToken ct)
     {
-        if (connection.Reranker() is not { } named) return null;
+        if (await RerankerFactory.CreateAsync(connection, ct).ConfigureAwait(false) is not { } named) return null;
         var reranker = new CheckedReranker(named);
         if (await reranker.CheckAsync(ct).ConfigureAwait(false) != false) return share is null ? reranker : share(reranker);
         await reranker.DisposeAsync().ConfigureAwait(false);

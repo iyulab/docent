@@ -38,6 +38,8 @@ internal sealed class Options
           sheets-large      5,000 rows and 200 columns, compared cell by cell with the workbook
           slides            a presentation: which slide, what the speaker noted, and a slide that is only a picture
 
+          rerank            a model inside the program orders the first results; needs 'prepare-rerank-model', and is not part of 'all'
+
           server-all        every server scenario below; they need Docker, and build the image from this repository
           server-same       the scenarios above, once inside the program and once with a server: the same output
           server-upload     files over HTTP with curl: accepted at once, followed until they are found
@@ -51,10 +53,12 @@ internal sealed class Options
           server-swap       another model, filled beside the one in use
           server-folder     a collection that follows a folder of the server
           server-reading    scanned pages, workbooks and slides without a way out of the network; a long scan does not hold up others
+          server-rerank-local  the scenario «rerank» with a server; not part of 'server-all'
 
           describe          what the instance knows about itself
           writer, reader    the two sides of two-processes, to run in two terminals
           prepare-model     download the local models (once); without them the sample uses vectors that know no meaning, and reads no pictures
+          prepare-rerank-model  download the model for «rerank» (once, about 600 MB)
           embedding-server  the mock embedding server by itself: [--port 8089] [--refuse "<part of a text>"]
 
         Without --connection the sample keeps a SQLite instance beside its binaries. For PostgreSQL (with pgvector):
@@ -153,6 +157,9 @@ internal sealed class Options
 
     /// <summary>Where the model is that reads pages.</summary>
     public string PageModelFolder => Path.Combine(Path.GetDirectoryName(ModelFolder)!, "ocr-ko");
+
+    /// <summary>Where the model is that orders results.</summary>
+    public string RerankModelFolder => Path.Combine(Path.GetDirectoryName(ModelFolder)!, "bge-reranker-v2-m3");
 
     /// <summary>The folder of a SQLite instance; null for PostgreSQL.</summary>
     public static string? FolderOf(string connection)

@@ -231,7 +231,7 @@ internal sealed class ServerContainer : IAsyncDisposable
         var builder = new DbConnectionStringBuilder { ConnectionString = connection };
         models = [];
         if (builder.ContainsKey("Data Source")) builder["Data Source"] = "/data";
-        foreach (var (kind, item) in new[] { ("Embedding", "Model"), ("Page Reading", "Page Reading Model") })
+        foreach (var (kind, item) in new[] { ("Embedding", "Model"), ("Page Reading", "Page Reading Model"), ("Rerank", "Rerank Model") })
         {
             if (!builder.TryGetValue(kind, out var where) || (string)where != "local" || !builder.TryGetValue(item, out var folder)) continue;
             models.Add((string)folder);

@@ -83,3 +83,29 @@ jobs:
 
       - name: Use the server
         run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- server-all --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"
+
+  # The model that orders results is 600 MB, so it is tried when asked for: on the system the image is for, in the program and in the server.
+  reranker:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build the sample
+        run: dotnet build samples/Docent.Quickstart --configuration Release
+
+      - name: Download the model
+        run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- prepare-rerank-model
+
+      - name: Use it in the program
+        run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- rerank --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"
+
+      - name: Use it in the server
+        run: dotnet run --project samples/Docent.Quickstart --configuration Release --no-build -- server-rerank-local --connection "Data Source=${{ runner.temp }}/quickstart; Embedding=deterministic"

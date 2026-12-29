@@ -1,6 +1,7 @@
 using Docent;
 using Docent.Embedding.Local;
 using Docent.PageReading.Local;
+using Docent.Reranking.Local;
 using Docent.Server;
 
 try
@@ -22,6 +23,9 @@ try
             return 0;
         case ["prepare-page-model", var language, var folder]:
             await LocalPageModel.PrepareAsync(language, folder);
+            return 0;
+        case ["prepare-rerank-model", var folder]:
+            await LocalRerankModel.PrepareAsync(folder);
             return 0;
         case ["health"]:
             return await HealthCheck.RunAsync();

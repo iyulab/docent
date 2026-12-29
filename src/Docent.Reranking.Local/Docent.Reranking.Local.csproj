@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Docent.Reranking.Local</PackageId>
+    <Description>Lets docent put the first results of a search in a better order with a model inside your process, without a server or a network: add it and write Rerank=local in the connection string.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LMSupply.Reranker" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Docent\Docent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

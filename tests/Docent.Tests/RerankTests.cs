@@ -147,10 +147,32 @@ public abstract class RerankTests : IAsyncDisposable
     [InlineData("Rerank Endpoint=here;Rerank Model=x", "invalid_connection_item", "Rerank Endpoint")]
     [InlineData("Rerank Endpoint=http://127.0.0.1:1/v1;Rerank Model=x;Rerank Depth=0", "invalid_connection_item", "Rerank Depth")]
     [InlineData("Rerank Endpoint=http://127.0.0.1:1/v1;Rerank Model=x;Rerank Timeout=soon", "invalid_connection_item", "Rerank Timeout")]
+    [InlineData("Rerank=server", "invalid_connection_item", "Rerank")]
+    [InlineData("Rerank=local", "missing_connection_item", "Rerank Model")]
+    [InlineData("Rerank=local;Rerank Model=x;Rerank Endpoint=http://127.0.0.1:1/v1", "invalid_connection_item", "Rerank Endpoint")]
+    [InlineData("Rerank=local;Rerank Model=x;Rerank Key=k", "invalid_connection_item", "Rerank Key")]
+    [InlineData("Rerank=local;Rerank Model=/nowhere", "rerank_model_not_found", "Rerank Model")]
     public async Task What_is_wrong_in_the_connection_string_is_named(string items, string rule, string subject)
     {
         var refusal = await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync($"{Store.Deterministic};{items}"));
         Assert.Equal((rule, subject), (refusal.Rule, refusal.Subject));
+    }
+
+    [Fact]
+    public async Task A_model_without_its_tokenizer_is_refused_by_the_name_of_the_file()
+    {
+        var folder = Directory.CreateTempSubdirectory("docent-rerank-").FullName;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "model.onnx"), "x");
+            var refusal = await Assert.ThrowsAsync<DocentException>(() => Store.OpenAsync($"{Store.Deterministic};Rerank=local;Rerank Model={folder}"));
+            Assert.Equal(("rerank_model_incomplete", "Rerank Model"), (refusal.Rule, refusal.Subject));
+            Assert.StartsWith("tokenizer.json is not beside the model", refusal.Message);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <summary>Forty documents and as many records, and the order in which they are found without a reranker.</summary>

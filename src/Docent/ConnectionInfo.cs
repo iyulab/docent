@@ -14,11 +14,11 @@ internal sealed class ConnectionInfo
     private const string Store = "Store", DataSource = "Data Source", Schema = "Schema",
         Embedding = "Embedding", Model = "Model", EmbeddingEndpoint = "Embedding Endpoint", EmbeddingKey = "Embedding Key", Dimensions = "Dimensions",
         QueryPrefix = "Query Prefix", PassagePrefix = "Passage Prefix",
-        RerankEndpoint = "Rerank Endpoint", RerankModel = "Rerank Model", RerankKey = "Rerank Key", RerankDepth = "Rerank Depth", RerankTimeout = "Rerank Timeout",
+        Reranker = "Rerank", RerankEndpoint = "Rerank Endpoint", RerankModel = "Rerank Model", RerankKey = "Rerank Key", RerankDepth = "Rerank Depth", RerankTimeout = "Rerank Timeout",
         Reading = "Page Reading", ReadingEndpoint = "Page Reading Endpoint", ReadingModel = "Page Reading Model", ReadingKey = "Page Reading Key", ReadingLimit = "Page Reading Limit", ReadingTimeout = "Page Reading Timeout",
         MaxText = "Max Text Length", MaxBatch = "Max Batch Size", MaxResults = "Max Results", MaxQuery = "Max Query Length", MaxPassage = "Max Passage Length";
 
-    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, RerankEndpoint, RerankModel, RerankKey, RerankDepth, RerankTimeout,
+    private static readonly string[] Own = [Store, DataSource, Schema, Embedding, Model, EmbeddingEndpoint, EmbeddingKey, Dimensions, QueryPrefix, PassagePrefix, Reranker, RerankEndpoint, RerankModel, RerankKey, RerankDepth, RerankTimeout,
         Reading, ReadingEndpoint, ReadingModel, ReadingKey, ReadingLimit, ReadingTimeout, MaxText, MaxBatch, MaxResults, MaxQuery, MaxPassage];
 
     private readonly Dictionary<string, string> _own = new(StringComparer.OrdinalIgnoreCase);
@@ -53,18 +53,26 @@ internal sealed class ConnectionInfo
     public int? DimensionsValue { get; private init; }
 
     /// <summary>The reranker the connection string names; null when it names none.</summary>
-    public IReranker? Reranker()
+    public RerankItems? Rerank()
     {
+        var kind = Get(Reranker)?.ToLowerInvariant();
+        if (kind is not (null or "local")) throw InvalidItem(Reranker, "must be 'local', for a model in this process. For a server leave it out and give 'Rerank Endpoint'");
+        var (depth, wait) = (RerankDepthValue ?? RerankItems.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : RerankItems.StandardTimeout);
+        if (kind == "local")
+        {
+            if (new[] { RerankEndpoint, RerankKey }.FirstOrDefault(item => Get(item) is not null) is { } misplaced) throw InvalidItem(misplaced, "applies to a server only, and 'Rerank=local' asks for a model in this process");
+            return new RerankItems(null, null, Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank=local' needs the folder of the model"), depth, wait);
+        }
+
         if (Get(RerankEndpoint) is not { } endpoint)
         {
             return new[] { RerankModel, RerankKey, RerankDepth, RerankTimeout }.FirstOrDefault(item => Get(item) is not null) is { } alone
-                ? throw ConnectionItems.Bad("missing_connection_item", RerankEndpoint, $"is missing, but '{alone}' is there. Give the server's base address, for example http://localhost:8080/v1")
+                ? throw ConnectionItems.Bad("missing_connection_item", RerankEndpoint, $"is missing, but '{alone}' is there. Give the server's base address, for example http://localhost:8080/v1, or say 'Rerank=local' for a model in this process")
                 : null;
         }
 
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw InvalidItem(RerankEndpoint, "must be an http or https address");
-        var model = Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank Endpoint' needs the model's name as the server knows it");
-        return new HttpReranker(endpoint, Secret(RerankKey), model, RerankDepthValue ?? HttpReranker.StandardDepth, RerankTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpReranker.StandardTimeout);
+        return new RerankItems(endpoint, Secret(RerankKey), Get(RerankModel) ?? throw MissingItem(RerankModel, "'Rerank Endpoint' needs the model's name as the server knows it"), depth, wait);
     }
 
     /// <summary>What reads the pages that are pictures; null when the connection string says nothing about it.</summary>

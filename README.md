@@ -203,6 +203,33 @@ Data Source=./docent-data; …; Page Reading=openai; Page Reading Endpoint=http:
 
 Hangul files are read by [unhwp](https://www.nuget.org/packages/Unhwp), a component developed with reference to Hancom's published file format: 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
+## A better order without a server
+
+A reranker reads the question together with each of the first results and orders them anew. It finds what answers in other words than the question's, and costs time in every search. This one runs inside your own process, knows many languages and needs no graphics card:
+
+```sh
+dotnet add hello-docent package Docent.Reranking.Local
+```
+
+```csharp
+await Docent.Reranking.Local.LocalRerankModel.PrepareAsync("./models/bge-reranker-v2-m3");   // once, about 600 MB
+```
+
+```
+Data Source=./docent-data; …; Rerank=local; Rerank Model=./models/bge-reranker-v2-m3
+```
+
+- **It takes seconds, not milliseconds**, and a busy or small machine takes longer. When it is not done after `Rerank Timeout` (10 seconds), the search answers in the order it had, its explanation says so, and the model is left alone for half a minute. `Rerank Depth=10` halves the time.
+- **It takes memory**: plan for 3 GB on top of the rest. It uses up to eight processors, for one search at a time; others wait for their turn.
+- Without the item nothing is reranked, as before. With a graphics card, or many searches at once, use a server: `Rerank Endpoint` in the [connection string](#connection-strings).
+- Another reranker works too: a folder with `model.onnx`, `config.json` and the files of its tokenizer. docent tries it when it opens, and refuses one that cannot tell an answer from a text that has nothing to do with the question.
+
+In a container, download the model into the volume of the models once, and name it in `DOCENT_CONNECTION`:
+
+```sh
+docker run --rm --platform linux/amd64 --user 0 -v docent-model:/models ghcr.io/iyulab/docent:0.5.1 prepare-rerank-model /models/bge-reranker-v2-m3
+```
+
 ## As a server
 
 One container holds the instance. It takes files over HTTP, and AI agents search it over [MCP](https://modelcontextprotocol.io). It needs no internet when it runs. You need Docker on, or with emulation of, Linux x64.
@@ -322,13 +349,13 @@ It follows the folder as `SyncFolderAsync` does, whenever you ask it to, and `"p
 | `DOCENT_MAX_MODEL_CALLS` | The most calls to the embedding model at once, 4 by default. |
 | `DOCENT_FOLDERS` | Where the folders to follow are. None by default. |
 
-- **Give the container 2 GB of memory** with the local model, and more for large files. Below 1.5 GB it can be ended while it works, and the log says so when it starts.
+- **Give the container 2 GB of memory** with the local model, more for large files, and 3 GB more with `Rerank=local`. Below 1.5 GB it can be ended while it works, and the log says so when it starts.
 - **One server for one instance.** It is not made to run several times on the same data.
 - **There is no TLS.** Put a reverse proxy in front of it before anybody reaches it over a network, and let the proxy pass bodies as large as your files.
 - **`/health`** answers 503 while the store or the model does not work, a full disk included, and `/health/live` only says that the server runs. `GET /v1/status` with the operator key says what waits and what lags.
 - **The log has names of documents and numbers**, and never a text, a question or a key.
 - **To change the embedding model**, start a second server with another volume and the new model, fill it, and then give your programs its address. An instance refuses a model other than its own.
-- **`/licenses`** in the image lists the license of everything in it and of the models that `Dockerfile.model` brings, and where the source of the base image's parts is.
+- **`/licenses`** in the image lists the license of everything in it and of the models it can use, and where the source of the base image's parts is.
 
 ### Where there is no internet
 
@@ -353,7 +380,8 @@ and go on from «Start it». Nothing in the container downloads anything.
 | `Model` | `local`: a `.onnx` or `.gguf` file, or a folder that holds one. `openai`: the model's name. |
 | `Embedding Endpoint`, `Embedding Key`, `Dimensions` | `openai`: the server's base address, its key if it needs one, and the length of the model's vectors. |
 | `Query Prefix`, `Passage Prefix` | `openai`: what the model expects in front of a query and in front of a text that is to be found, as its model card says. Many models find less without it, and docent cannot know it. Quote a value that ends in a space: `Query Prefix="query: "`. The passage prefix is part of the instance: opened with another one, it refuses. A local model brings its own. |
-| `Rerank Endpoint`, `Rerank Model`, `Rerank Key` | Optional: a server with a `/rerank` address, as vLLM, llama.cpp and Jina have, and the model's name. It puts the first results of a search in a better order, and is given the name of a passage's document along with its text, so a name that says the year or the quarter helps. When it fails or is late, the search answers in the order it had, and its explanation says so. |
+| `Rerank=local` | Optional: a [model inside your process](#a-better-order-without-a-server) puts the first results of a search in a better order. `Rerank Model` is its folder. |
+| `Rerank Endpoint`, `Rerank Model`, `Rerank Key` | The same with a server instead: one with a `/rerank` address, as vLLM, llama.cpp and Jina have, and the model's name. Either way the model is given the name of a passage's document along with its text, so a name that says the year or the quarter helps. When it fails or is late, the search answers in the order it had, and its explanation says so. |
 | `Rerank Depth`, `Rerank Timeout` | How many results it orders (20 by default), and how many seconds it gets (10 by default). |
 | `Max Text Length`, `Max Batch Size`, `Max Results`, `Max Query Length`, `Max Passage Length` | Limits, fixed when the instance is created. Documents are cut into passages of at most `Max Passage Length` characters (1000 by default), and never longer than the model reads. |
 
@@ -407,6 +435,8 @@ Keep a record to about a passage of text. An embedding model reads only so much 
 dotnet run --project samples/Docent.Quickstart -- prepare-model   # once, about 520 MB; optional
 dotnet run --project samples/Docent.Quickstart -- all
 dotnet run --project samples/Docent.Quickstart -- all --connection "Store=postgres; Host=localhost; …; Embedding=deterministic"
+dotnet run --project samples/Docent.Quickstart -- prepare-rerank-model   # once, about 600 MB, for the next one
+dotnet run --project samples/Docent.Quickstart -- rerank
 dotnet run --project samples/Docent.Quickstart -- server-all      # builds the image and needs Docker
 ```
 

@@ -17,6 +17,9 @@ internal interface IReranker : IAsyncDisposable
 /// <summary>Puts the first results of a search in the order a reranker gives.</summary>
 internal static class Reranking
 {
+    /// <summary>How much of a text is judged, in characters. More than a passage has; a long record is judged by its beginning.</summary>
+    private const int MaxText = 4_000;
+
     /// <summary>
     /// Orders the first <see cref="IReranker.Depth"/> hits anew; the others follow as they were. That many whatever the
     /// search asks for, so that asking for more does not reorder what a smaller request gets.
@@ -25,11 +28,13 @@ internal static class Reranking
     {
         if (reranker is null || hits.Count == 0) return (hits, null);
         var first = hits.Take(reranker.Depth).ToArray();
-        var (scores, problem) = await reranker.ScoreAsync(query, [.. first.Select(text)], ct).ConfigureAwait(false);
+        var (scores, problem) = await reranker.ScoreAsync(query, [.. first.Select(hit => Beginning(text(hit)))], ct).ConfigureAwait(false);
         if (scores is null) return (hits, new RerankReport(reranker.Model, 0, problem));
 
         // The sort is stable: equal scores keep the order they had.
         var judged = first.Select((hit, i) => (Hit: hit, Score: scores[i])).OrderByDescending(h => h.Score).Select(h => scored(h.Hit, h.Score));
         return ([.. judged, .. hits.Skip(first.Length)], new RerankReport(reranker.Model, first.Length, null));
     }
+
+    private static string Beginning(string text) => text.Length <= MaxText ? text : text[..(char.IsHighSurrogate(text[MaxText - 1]) ? MaxText - 1 : MaxText)];
 }

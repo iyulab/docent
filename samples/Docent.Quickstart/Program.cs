@@ -2,6 +2,7 @@ using Docent;
 using Docent.Embedding.Local;
 using Docent.PageReading.Local;
 using Docent.Quickstart;
+using Docent.Reranking.Local;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
@@ -11,6 +12,7 @@ var files = new FileScenarios(options);
 var pictures = new PictureScenarios(options);
 var sheets = new SheetScenarios(options);
 var slides = new SlideScenarios(options);
+var rerank = new RerankScenarios(options);
 var server = new ServerScenarios(options);
 try
 {
@@ -44,6 +46,8 @@ try
         case "sheets": await sheets.Find(); break;
         case "sheets-large": await sheets.Large(); break;
         case "slides": await slides.Find(); break;
+        case "rerank": await rerank.Inside(); break;
+        case "server-rerank-local": await rerank.InServer(); break;
         case "server-same": await server.Same(); break;
         case "server-upload": await server.Upload(); break;
         case "server-keys": await server.Keys(); break;
@@ -102,6 +106,11 @@ try
             Console.WriteLine($"Downloading a model that reads pages of Korean to {options.PageModelFolder} (about 20 MB)…");
             await LocalPageModel.PrepareAsync("ko", options.PageModelFolder);
             Console.WriteLine("Ready. The other commands now use it.");
+            break;
+        case "prepare-rerank-model":
+            Console.WriteLine($"Downloading a model that orders results to {options.RerankModelFolder} (about 600 MB)…");
+            await LocalRerankModel.PrepareAsync(options.RerankModelFolder);
+            Console.WriteLine("Ready. 'rerank' and 'server-rerank-local' use it.");
             break;
         case "embedding-server":
             await using (var model = MockModelServer.Start(options.Port, options.Refuse))
