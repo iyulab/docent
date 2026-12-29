@@ -230,7 +230,7 @@ Connect an agent to `http://localhost:8080/mcp` (streamable HTTP) with a `read` 
 { "mcpServers": { "docent": { "type": "http", "url": "http://localhost:8080/mcp", "headers": { "Authorization": "Bearer dk_…" } } } }
 ```
 
-It gets three tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, and `find` looks for exact words in a document. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
+It gets three tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, and `find` looks for exact words. An agent can start wide and then narrow: `search` with a `document` stays inside that one, and `find` without an id says which documents hold a number, a code or a name, or that none does. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
 
 ### A folder on the server
 

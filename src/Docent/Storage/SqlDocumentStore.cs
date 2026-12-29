@@ -141,6 +141,10 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
 
     public Task<IReadOnlyList<DocumentRow>> ListAsync(string uid, CancellationToken ct) => RowsAsync("ORDER BY d.name", [("uid", uid)], ct);
 
+    public Task<IReadOnlyList<DocumentRow>> ListHoldingAsync(string uid, IReadOnlyCollection<string> strings, CancellationToken ct) => RowsAsync(
+        $"AND d.state = '{DocumentRow.Readable}' {string.Concat(strings.Select((_, i) => $"AND {Dialect.Holds("d.text", $"@s{i}")} "))}ORDER BY d.name",
+        [("uid", uid), .. strings.Select((s, i) => ($"s{i}", (object?)s))], ct);
+
     public async Task<DocumentRow?> FindAsync(string uid, string name, CancellationToken ct) =>
         (await RowsAsync("AND d.name_key = @key", [("uid", uid), ("key", Key(name))], ct).ConfigureAwait(false)).SingleOrDefault();
 

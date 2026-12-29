@@ -27,6 +27,9 @@ internal abstract class SqlDialect : IAsyncDisposable
     /// <summary>A subquery over the strings of a JSON array parameter.</summary>
     public abstract string Strings(string parameter);
 
+    /// <summary>Whether a column holds the string of a parameter. ASCII capitals in the column count as small letters; the parameter has none.</summary>
+    public abstract string Holds(string column, string parameter);
+
     /// <summary>Whether an instance's tables are here. Must not create anything.</summary>
     public abstract Task<bool> ExistsAsync(CancellationToken ct);
 

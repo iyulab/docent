@@ -57,6 +57,14 @@ internal sealed partial class ServerScenarios
         Show(Words(exact).Split('\n')[0]);
         Check("the characters are found", Status(exact) == "ok" && Passages(exact).All(p => Text(p, "text").Contains("150 ℃")));
 
+        Say("Start wide, then stay in one document:");
+        var inside = await CallAsync(agent, "search", new { query = "정기 점검", document = id });
+        Check("a search in one document brings only its passages", Passages(inside).Length > 0 && Passages(inside).All(p => Text(p, "document") == Text(Passages(found)[0], "document")));
+        var everywhere = await CallAsync(agent, "find", new { text = "150 ℃" });
+        Show(Words(everywhere).Split('\n')[0]);
+        Check("the documents that have the characters are named, each once", Passages(everywhere).Any(p => Text(p, "document") == Text(Passages(found)[0], "document")) && Passages(everywhere).Select(p => Text(p, "document")).Distinct().Count() == Passages(everywhere).Length);
+        Check("characters that no document has are not found", Status(await CallAsync(agent, "find", new { text = "ZQX-000000" })) == "no_match");
+
         Say("What can go wrong says what it is, and which call helps:");
         folder.Write("안전/protective-gear.md", "# 보호구 착용 안내\n\n이제 부틸 고무 장갑을 낀다.\n");
         var old = Text(Passages(await CallAsync(agent, "search", new { query = "니트릴 장갑", limit = 1 }))[0], "id");

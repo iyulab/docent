@@ -59,6 +59,9 @@ internal interface IDocumentStore
 
     Task<(DocumentRow Row, string Text)?> ReadTextAsync(string uid, string id, CancellationToken ct);
 
+    /// <summary>The readable documents whose text holds all of the given strings, by name. ASCII capitals in the text count as small letters; the strings have none.</summary>
+    Task<IReadOnlyList<DocumentRow>> ListHoldingAsync(string uid, IReadOnlyCollection<string> strings, CancellationToken ct);
+
     /// <summary>A document's passages from one ordinal to another, in order.</summary>
     Task<IReadOnlyList<PassageRow>> ReadPassagesAsync(string id, long version, int from, int to, CancellationToken ct);
 
