@@ -69,11 +69,14 @@ internal sealed class SheetSplitter(Extraction extraction, Func<string, string, 
             if (last > at || Fits(at, at))
             {
                 var cells = Cells(at, last);
-                yield return (blocks[at].Start, blocks[last].End, Origin(sheet, cells, row.Row, blocks[last].Row!.Row), Search(sheet, cells, at));
+                yield return (blocks[at].Start, blocks[last].End, Origin(sheet, cells, row.Row, blocks[last].Row!.Row) with { CoveredCells = Covered(at, last) }, Search(sheet, cells, at));
             }
             else
             {
-                foreach (var part in Parts(sheet, at)) yield return part;
+                // A place between two pieces belongs to the first of them.
+                var parts = Parts(sheet, at).ToList();
+                foreach (var (i, part) in parts.Index())
+                    yield return part with { Origin = part.Origin with { CoveredCells = Covered(at, at, i == 0 ? 0 : part.Start, i + 1 < parts.Count ? parts[i + 1].Start : int.MaxValue) } };
             }
 
             at = last + 1;
@@ -117,6 +120,17 @@ internal sealed class SheetSplitter(Extraction extraction, Func<string, string, 
 
         // Away from the start of the row nothing else says which row it is.
         string Search(int first, int end) => Joined(this.Search(sheet, [.. row.Cells.Skip(first).Take(end - first)], at), first == 0 ? "" : Short(TextOf(0, 1), LongestAbove));
+    }
+
+    /// <summary>The places in these rows that merged cells cover; null when there are none.</summary>
+    private List<CoveredCell>? Covered(int first, int last, int from = 0, int until = int.MaxValue)
+    {
+        List<CoveredCell>? covered = null;
+        for (var i = first; i <= last; i++)
+            foreach (var place in extraction.Blocks[i].Covered ?? [])
+                if (extraction.Blocks[i].Start + place.At is var at && at >= from && at < until)
+                    (covered ??= []).Add(new CoveredCell(i - first + 1, place.Column, Splitter.Short(place.Text), place.IsFromAbove, place.Cell));
+        return covered;
     }
 
     private List<SheetCell> Cells(int first, int last) => [.. Enumerable.Range(first, last - first + 1).SelectMany(i => extraction.Blocks[i].Row!.Cells)];

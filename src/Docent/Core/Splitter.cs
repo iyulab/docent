@@ -92,7 +92,7 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
     }
 
     /// <summary>A merged cell can hold a page of text, and is told once for each place it covers.</summary>
-    private static string Short(string text) => text.Length <= LongestHeading ? text : text[..Whole(text, 0, LongestHeading)] + "…";
+    internal static string Short(string text) => text.Length <= LongestHeading ? text : text[..Whole(text, 0, LongestHeading)] + "…";
 
     private IEnumerable<(int Start, int End)> Cut(string text, int start, int end, string search = "")
     {

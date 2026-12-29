@@ -101,6 +101,7 @@ public sealed class SheetReaderTests
         Assert.All(seen, r => Assert.Equal(Places(seen[0], 1000), Places(r, 1000)));
         Assert.Contains("| V-13 | 9 | 66.0% | 2026-04-08 | 정비 2팀", seen[0].Text);
         Assert.Contains("| 합계 | 192", seen[0].Text);
+        Assert.Contains("Cell = A5", string.Join(' ', Places(seen[0], 1000).Select(p => p.Item4)));
     }
 
     [Fact]
@@ -143,6 +144,33 @@ public sealed class SheetReaderTests
         var last = new Splitter(1000, null).Split(FileReaders.For("a.xlsx").Read(workbook))[^1].Origin!;
 
         Assert.Equal(("A3:E5", "A1:E2", "구분 | 상반기 계획 | 상반기 실적 | 하반기 계획 | 하반기 실적"), (last.Cells, last.HeaderCells, last.ColumnHeaders));
+    }
+
+    [Fact]
+    public void What_a_merged_cell_covers_is_told_apart_from_what_is_empty()
+    {
+        var workbook = Edit(Workbook.Write(("표", [["팀", "설비", "점검", "비고"], ["정비 1팀", "펌프 1", "3", "양호"], ["", "펌프 2", "", ""], ["정비 2팀", "펌프 3", "5", ""]])),
+            sheet => sheet.Replace("</sheetData>", "</sheetData><mergeCells count=\"2\"><mergeCell ref=\"A2:A3\"/><mergeCell ref=\"D2:D4\"/></mergeCells>", StringComparison.Ordinal));
+        var read = FileReaders.For("a.xlsx").Read(workbook);
+
+        var rows = new Splitter(1000, null).Split(read)[^1];
+
+        Assert.Equal("정비 1팀 | 펌프 1 | 3 | 양호\n| 펌프 2\n정비 2팀 | 펌프 3 | 5", read.Text[rows.Start..rows.End]);
+        Assert.Equal([new(2, 1, "정비 1팀", true, "A3"), new(2, 4, "양호", true, "D3"), new(3, 4, "양호", true, "D4")], rows.Origin!.CoveredCells!);
+    }
+
+    [Fact]
+    public void Covered_places_are_told_in_the_passage_they_are_in()
+    {
+        var workbook = Edit(Workbook.Write(("표", [["조항", "내용", "", "비고", "담당"], ["가", "나", "", "다", "정비 1팀"], ["", "이어지는 글이 있다", "", "라", ""]])),
+            sheet => sheet.Replace("</sheetData>", "</sheetData><mergeCells count=\"3\"><mergeCell ref=\"B1:C1\"/><mergeCell ref=\"A2:A3\"/><mergeCell ref=\"E2:E3\"/></mergeCells>", StringComparison.Ordinal));
+        var read = FileReaders.For("a.xlsx").Read(workbook);
+
+        var pieces = new Splitter(12, null).Split(read);
+
+        // Column C holds nothing anywhere, so it has no place. The last row is cut in two, and the end of the line goes with the second piece.
+        Assert.Equal([("이어지는 글이 있다", "A3 가"), ("라", "E3 정비 1팀")],
+            pieces.Where(p => p.Origin!.Cells!.Contains('3')).Select(p => (read.Text[p.Start..p.End], string.Join(',', (p.Origin!.CoveredCells ?? []).Select(c => $"{c.Cell} {c.Text}")))));
     }
 
     [Theory]
@@ -287,5 +315,5 @@ public sealed class SheetReaderTests
 
     private static Extraction Read(string[][] rows) => FileReaders.For("a.xlsx").Read(Workbook.Write(("표", rows)));
 
-    private static IEnumerable<(int, int, PassageOrigin?, string?)> Places(Extraction read, int max) => new Splitter(max, null).Split(read).Select(p => (p.Start, p.End, p.Origin, p.SearchText));
+    private static IEnumerable<(int, int, PassageOrigin?, string, string?)> Places(Extraction read, int max) => new Splitter(max, null).Split(read).Select(p => (p.Start, p.End, p.Origin is { } o ? o with { CoveredCells = null } : null, string.Join(", ", p.Origin?.CoveredCells ?? []), p.SearchText));
 }

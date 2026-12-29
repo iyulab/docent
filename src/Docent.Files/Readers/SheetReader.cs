@@ -48,6 +48,7 @@ internal static partial class SheetReader
 
                 // An empty cell keeps its place, or the values after it would stand under the wrong header. Columns nobody uses have none.
                 var columns = rows.SelectMany(r => r.Cells).Where(c => c.Text.Length > 0).Select(c => c.Column).Distinct().Order().ToArray();
+                var covered = Covered(rows, columns);
                 foreach (var (table, (above, to)) in Tables(rows, [.. all.Where(r => r.IsHidden).Select(r => r.Number)]))
                 {
                     var from = above?.Number ?? 0;
@@ -57,7 +58,7 @@ internal static partial class SheetReader
                         var filled = row.Cells.Where(c => c.Text.Length > 0).ToDictionary(c => c.Column);
                         if (filled.Count == 0) continue;
                         var last = filled.Keys.Max();
-                        builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow) : (c, "", c, row.Number))]);
+                        builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow) : (c, "", c, row.Number))], covered: covered.GetValueOrDefault(row.Number));
                     }
 
                     foreach (var row in table)
@@ -107,6 +108,32 @@ internal static partial class SheetReader
         }
 
         return laid;
+    }
+
+    /// <summary>For each row by its number, which of the columns a merged cell covers there, and what it says.</summary>
+    private static Dictionary<int, List<(int Place, int Column, string Text, bool IsFromAbove)>> Covered(List<Row> rows, int[] columns)
+    {
+        var covered = new Dictionary<int, List<(int Place, int Column, string Text, bool IsFromAbove)>>();
+        var reaching = new (int Row, int LastRow, string Text)[columns.Length];
+        foreach (var row in rows)
+        {
+            foreach (var cell in row.Cells.Where(c => c.Text.Length > 0 && (c.LastColumn > c.Column || c.LastRow > row.Number)))
+            {
+                var place = Array.BinarySearch(columns, cell.Column);
+                for (var i = place + 1; i < columns.Length && columns[i] <= cell.LastColumn; i++) reaching[i] = (row.Number, cell.LastRow, cell.Text);
+                reaching[place] = (row.Number, cell.LastRow, cell.Text);
+            }
+
+            var own = row.Cells.Where(c => c.Text.Length > 0).Select(c => c.Column).ToHashSet();
+            for (var i = 0; i < columns.Length; i++)
+            {
+                if (reaching[i].LastRow < row.Number || own.Contains(columns[i])) continue;
+                if (!covered.TryGetValue(row.Number, out var places)) covered[row.Number] = places = [];
+                places.Add((i, columns[i], reaching[i].Text, reaching[i].Row < row.Number));
+            }
+        }
+
+        return covered;
     }
 
     private static string Counted(int rows, int columns) => string.Join(" and ", new[] { (rows, "row"), (columns, "column") }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}{(c.Item1 == 1 ? "" : "s")}"));

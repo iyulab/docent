@@ -146,10 +146,11 @@ public enum PassagePart
 
 /// <summary>A place in a table that is empty in <see cref="Passage.Text"/> because a merged cell covers it.</summary>
 /// <param name="Line">The line of the passage's text, from 1. A row of a table is one line.</param>
-/// <param name="Column">Its place among the cells of the row, from 1. The cells of a line are parted by <c> | </c>.</param>
+/// <param name="Column">Its place among the cells of the row, from 1. The cells of a line are parted by <c> | </c>. A row of a workbook ends with its last cell that says something, so that a place can be past the end of the line.</param>
 /// <param name="Text">What the merged cell says; cut off with <c>…</c> after 200 characters.</param>
 /// <param name="IsFromAbove">Whether the merged cell begins in a row above, which can be in an earlier passage. Otherwise it begins to the left, in the same row.</param>
-public sealed record CoveredCell(int Line, int Column, string Text, bool IsFromAbove);
+/// <param name="Cell">Its address in a workbook, such as <c>A5</c>; null in other documents.</param>
+public sealed record CoveredCell(int Line, int Column, string Text, bool IsFromAbove, string? Cell = null);
 
 /// <summary>A passage of a document, in the document's own words, unless <see cref="ReadBy"/> says that a model read them from a picture.</summary>
 /// <param name="Document">The document it is in.</param>
@@ -182,7 +183,7 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
 
     /// <summary>
     /// The places in its tables that are empty because a merged cell covers them, in order. What holds for the merged cell holds there too.
-    /// An empty place in a row that is not among them is empty in the document. For a workbook this is always empty.
+    /// An empty place in a row that is not among them is empty in the document.
     /// </summary>
     public IReadOnlyList<CoveredCell> CoveredCells { get; init; } = [];
 

@@ -40,7 +40,8 @@ internal readonly record struct Block(int Start, int End, int Heading, int? Page
 /// <param name="Column">Its place among the row's cells, from 1.</param>
 /// <param name="Text">What the merged cell says.</param>
 /// <param name="IsFromAbove">Whether the merged cell begins in a row above.</param>
-internal readonly record struct CoveredPlace(int At, int Column, string Text, bool IsFromAbove);
+/// <param name="Cell">Its address in a workbook; null in other documents.</param>
+internal readonly record struct CoveredPlace(int At, int Column, string Text, bool IsFromAbove, string? Cell = null);
 
 /// <summary>What a reader could not see on the pages of a file.</summary>
 /// <param name="Count">How many pages there are.</param>
@@ -116,21 +117,30 @@ internal sealed class ExtractionBuilder
     /// <param name="row">The row's number as the sheet shows it.</param>
     /// <param name="cells">Its cells in order. An empty one keeps the place of its column.</param>
     /// <param name="comment">The words of the comment, when it is one.</param>
-    public void AddRow(int sheet, int row, IReadOnlyList<(int Column, string Text, int LastColumn, int LastRow)> cells, string? comment = null)
+    /// <param name="covered">Which of the columns a merged cell covers in this row, by their place among <paramref name="cells"/> from 0. A place after the last cell stands at the end of the line.</param>
+    public void AddRow(int sheet, int row, IReadOnlyList<(int Column, string Text, int LastColumn, int LastRow)> cells, string? comment = null, IReadOnlyList<(int Place, int Column, string Text, bool IsFromAbove)>? covered = null)
     {
         var line = new StringBuilder();
         var places = new List<SheetCell>(cells.Count);
+        var starts = new List<int>(cells.Count);
         foreach (var (column, text, lastColumn, lastRow) in cells)
         {
             if (line.Length > 0 || column > cells[0].Column) line.Append(line.Length > 0 ? " | " : "| ");
             var start = line.Length;
+            starts.Add(start);
             line.Append(comment is null ? Storable(text) : Storable(comment));
             if (line.Length > start) places.Add(new SheetCell(column, start, line.Length, lastColumn, lastRow));
         }
 
         var before = _blocks.Count;
         Add(line.ToString());
-        if (_blocks.Count > before) _blocks[^1] = _blocks[^1] with { Row = new SheetRow(sheet, row, places, comment is not null) };
+        if (_blocks.Count == before) return;
+        _blocks[^1] = _blocks[^1] with
+        {
+            Row = new SheetRow(sheet, row, places, comment is not null),
+            Covered = covered is not { Count: > 0 } ? null
+                : [.. covered.Select(c => new CoveredPlace(c.Place < starts.Count ? starts[c.Place] : line.Length, c.Place + 1, Storable(c.Text), c.IsFromAbove, SheetSplitter.Range(c.Column, row, c.Column, row)))],
+        };
     }
 
     /// <summary>Adds the rows of a table, each cell in its column.</summary>
