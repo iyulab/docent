@@ -162,7 +162,7 @@ public abstract class IntakeTests : ServerProcessTests
         // Two readers more than one namespace may have, so that these would take all of them while the model is slow.
         var busy = new[] { await CollectionAsync("t1"), await CollectionAsync("t2") };
         var one = await CollectionAsync("t3");
-        _model.Delay = TimeSpan.FromMilliseconds(500);
+        _model.Delay = TimeSpan.FromMilliseconds(1_500); // Long beside what a busy machine needs to read and store the short file, during which the others go on calling.
         var text = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"Line {i} of a long file that takes a while to index.\n\n"));
         foreach (var key in busy)
             for (var i = 0; i < 4; i++) await _server.PutAsync(key, $"{i}.md", text);
