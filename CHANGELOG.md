@@ -12,6 +12,9 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 - Tables with merged cells keep their columns, in PDF, Word and Hangul files. The cells beside or below a merged one used to move to the left, under the wrong heading. The words of a merged cell stand once, where it begins.
 - A file whose text stays the same while a newer reader tells its headings or pages better gets those without being embedded again.
 - Requests to an embedding server, a reranker or a model that reads pages go to the address in the connection string only. When the server there answers with another address, that is an error with its cause, and no longer followed. A key with a space or a letter beyond ASCII is refused by the name of its item.
+- PDF files (Unpdf 0.67.0): a page number written with dashes that stand apart from it, `- 1 -`, is left out of the text. It could stand at the start of the next page's sentence. A line that names a source under a note, and the items of a list, are paragraphs of their own more often. PDF, Word and Hangul files are read again the next time their folder is synced.
+- Known gap in PDF files: where the first line of a paragraph is indented right under its title, that line can be joined to the title and parted from the rest of its sentence.
+- Undoc 0.39.0 for Word files, Unhwp 0.29.0 for Hangul files, LMSupply 0.146.0 for local models.
 
 ## 0.5.1
 
