@@ -29,7 +29,18 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
 /// <param name="ReadBy">The model that read it from a picture; null when the words are the file's own.</param>
 /// <param name="Row">What of a workbook it is; null in other documents.</param>
 /// <param name="IsNotes">Whether it is what the speaker noted for the slide.</param>
-internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null, bool IsNotes = false);
+internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null, bool IsNotes = false)
+{
+    /// <summary>The places in this row of a table that a merged cell covers; null when there are none.</summary>
+    public IReadOnlyList<CoveredPlace>? Covered { get; init; }
+}
+
+/// <summary>A place in a row of a table that is empty because a merged cell covers it.</summary>
+/// <param name="At">Where it is in the row's line, from the start of the block.</param>
+/// <param name="Column">Its place among the row's cells, from 1.</param>
+/// <param name="Text">What the merged cell says.</param>
+/// <param name="IsFromAbove">Whether the merged cell begins in a row above.</param>
+internal readonly record struct CoveredPlace(int At, int Column, string Text, bool IsFromAbove);
 
 /// <summary>What a reader could not see on the pages of a file.</summary>
 /// <param name="Count">How many pages there are.</param>
@@ -136,10 +147,26 @@ internal sealed class ExtractionBuilder
     }
 
     /// <summary>Adds a table row, its cells side by side.</summary>
-    private void AddRow(IEnumerable<string> cells, int? page = null)
+    private void AddRow(IReadOnlyList<GridPlace> cells, int? page = null)
     {
-        var row = cells.Select(c => c.Trim().ReplaceLineEndings(" ")).ToArray();
-        if (row.Any(c => c.Length > 0)) Add(string.Join(" | ", row), 0, page);
+        var (line, covered) = (new StringBuilder(), new List<CoveredPlace>());
+        for (var i = 0; i < cells.Count; i++)
+        {
+            if (i > 0) line.Append(" | ");
+            if (cells[i].CoveredBy is { } by) covered.Add(new CoveredPlace(line.Length, i + 1, Line(by), cells[i].IsFromAbove));
+            line.Append(Line(cells[i].Text));
+        }
+
+        if (cells.All(c => string.IsNullOrWhiteSpace(c.Text))) return;
+        Add(line.ToString(), 0, page);
+        if (covered.Count == 0) return;
+
+        // The line is kept without the spaces at its ends.
+        var spaces = line.Length - line.ToString().TrimStart().Length;
+        var length = _blocks[^1].End - _blocks[^1].Start;
+        _blocks[^1] = _blocks[^1] with { Covered = [.. covered.Select(c => c with { At = Math.Clamp(c.At - spaces, 0, length) })] };
+
+        static string Line(string text) => Storable(text).Trim().ReplaceLineEndings(" ");
     }
 
     /// <summary>The extraction; without any text it counts as one that holds none.</summary>

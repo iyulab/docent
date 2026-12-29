@@ -39,7 +39,69 @@ public sealed class TableGridTests
         var rows = TableGrid.Lay([[new("A", int.MaxValue, int.MaxValue), new("B")], [new("C")]]);
 
         Assert.All(rows, r => Assert.InRange(r.Length, 1, 3));
-        Assert.Equal(["A", "B", "C"], rows.SelectMany(r => r).Where(c => c.Length > 0));
+        Assert.Equal(["A", "B", "C"], rows.SelectMany(r => r).Select(c => c.Text).Where(c => c.Length > 0));
+    }
+
+    [Fact]
+    public void A_place_under_a_merged_cell_is_told_from_an_empty_one()
+    {
+        var (text, passages) = Cut(1_000,
+            [new("Tank"), new("Checked by"), new("Limit")],
+            [new("1"), new("Team A", 1, 3), new("40")],
+            [new("2"), new("", 1, 2)],
+            [new("3")]);
+
+        Assert.Equal("Tank | Checked by | Limit\n1 | Team A | 40\n2 |  |\n3 |  |", text);
+        Assert.Equal([new(3, 2, "Team A", true), new(4, 2, "Team A", true)], Assert.Single(passages).Covered);
+    }
+
+    [Fact]
+    public void A_title_across_a_table_covers_what_is_beside_it() => Assert.Equal(
+        [new(1, 2, "Line 1", false), new(1, 3, "Line 1", false), new(2, 2, "V-1", false), new(3, 1, "V-1", true), new(3, 2, "V-1", true)],
+        Assert.Single(Cut(1_000, [new("Line 1", 3)], [new("V-1", 2, 2), new("open")], [new("shut")], [new("a"), new("b"), new("c")]).Passages).Covered);
+
+    [Fact]
+    public void A_merged_cell_that_begins_in_an_earlier_passage_is_told_in_the_later_ones()
+    {
+        var (text, passages) = Cut(24, [new("Team A", 1, 4), new("first valve")], [new("second valve")], [new("third valve")], [new("fourth valve")]);
+
+        Assert.Equal(["Team A | first valve", "| second valve", "| third valve", "| fourth valve"], text.Split('\n'));
+        Assert.True(passages.Count > 1);
+        Assert.Equal(3, passages.Sum(p => p.Covered.Count));
+        foreach (var (words, covered) in passages)
+            foreach (var cell in covered)
+            {
+                Assert.Equal((1, "Team A", true), (cell.Column, cell.Text, cell.IsFromAbove));
+                Assert.StartsWith("| ", words.Split('\n')[cell.Line - 1], StringComparison.Ordinal);
+            }
+    }
+
+    [Fact]
+    public void Each_piece_of_a_row_that_is_cut_tells_its_own_places()
+    {
+        var (_, passages) = Cut(30,
+            [new("a"), new("over it", 1, 2), new("b"), new("beyond", 1, 2)],
+            [new("one two three four five six"), new("seven eight nine ten eleven")]);
+
+        Assert.Equal(
+            [("a | over it | b | beyond", ""), ("one two three four five six |", "1/2/over it"), ("| seven eight nine ten eleven", ""), ("|", "1/4/beyond")],
+            passages.Select(p => (p.Words, string.Join(',', p.Covered.Select(c => $"{c.Line}/{c.Column}/{c.Text}")))));
+    }
+
+    [Fact]
+    public void A_long_merged_cell_is_told_in_part()
+    {
+        var cell = Assert.Single(Assert.Single(Cut(5_000, [new(new string('x', 3_000), 1, 2), new("1")], [new("2")]).Passages).Covered);
+
+        Assert.Equal(new string('x', 200) + "…", cell.Text);
+    }
+
+    private static (string Text, IReadOnlyList<(string Words, IReadOnlyList<CoveredCell> Covered)> Passages) Cut(int longest, params GridCell[][] rows)
+    {
+        var builder = new ExtractionBuilder();
+        builder.AddTable(rows);
+        var read = builder.Build();
+        return (read.Text, [.. new Splitter(longest, null).Split(read).Select(p => (read.Text[p.Start..p.End], p.Origin?.CoveredCells ?? []))]);
     }
 
     private static void Same(string[] expected, params GridCell[][] rows)

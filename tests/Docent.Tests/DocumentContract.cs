@@ -60,6 +60,18 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_a_merged_cell_covers_is_told_with_the_passage()
+    {
+        await Documents.PutAsync("quarter.docx", await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "documents", "merged-cells.docx")));
+
+        var passage = (await Documents.SearchAsync("Logistics January", top: 1)).Passages[0];
+
+        Assert.Equal("Team | Quarter 1 |  |\n| January | February | March\nLogistics | 12 | 15 | 9\n| 3 | 4 | 5", passage.Text);
+        Assert.Equal([new(1, 3, "Quarter 1", false), new(1, 4, "Quarter 1", false), new(2, 1, "Team", true), new(4, 1, "Logistics", true)], passage.CoveredCells);
+        Assert.Equal(passage.CoveredCells, (await Documents.ReadAsync(passage.Location))!.Passage.CoveredCells);
+    }
+
+    [Fact]
     public async Task Every_format_is_found_with_its_place()
     {
         var synced = await Documents.SyncFolderAsync(SampleDocuments.Readable);

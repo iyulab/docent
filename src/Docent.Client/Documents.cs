@@ -144,6 +144,13 @@ public enum PassagePart
     SpeakerNotes,
 }
 
+/// <summary>A place in a table that is empty in <see cref="Passage.Text"/> because a merged cell covers it.</summary>
+/// <param name="Line">The line of the passage's text, from 1. A row of a table is one line.</param>
+/// <param name="Column">Its place among the cells of the row, from 1. The cells of a line are parted by <c> | </c>.</param>
+/// <param name="Text">What the merged cell says; cut off with <c>…</c> after 200 characters.</param>
+/// <param name="IsFromAbove">Whether the merged cell begins in a row above, which can be in an earlier passage. Otherwise it begins to the left, in the same row.</param>
+public sealed record CoveredCell(int Line, int Column, string Text, bool IsFromAbove);
+
 /// <summary>A passage of a document, in the document's own words, unless <see cref="ReadBy"/> says that a model read them from a picture.</summary>
 /// <param name="Document">The document it is in.</param>
 /// <param name="Text">The words, exactly as they were taken out of the file or as the model read them.</param>
@@ -172,6 +179,12 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
 
     /// <summary>Where the headers stand: <c>A3:D3</c>.</summary>
     public string? HeaderCells { get; init; }
+
+    /// <summary>
+    /// The places in its tables that are empty because a merged cell covers them, in order. What holds for the merged cell holds there too.
+    /// An empty place in a row that is not among them is empty in the document. For a workbook this is always empty.
+    /// </summary>
+    public IReadOnlyList<CoveredCell> CoveredCells { get; init; } = [];
 
     /// <summary>The slide of a presentation it is on, from 1, counting hidden ones. A passage never runs over to another slide.</summary>
     public int? Slide { get; init; }
