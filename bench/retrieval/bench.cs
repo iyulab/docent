@@ -21,7 +21,7 @@ var data = Path.Combine(Environment.CurrentDirectory, "data");
 var source = Path.Combine(data, ExactId.Is(set) ? "autorag-ko" : set);
 var corpus = Read(Path.Combine(source, "corpus.jsonl")).Select(e => (Id: e.GetProperty("id").GetString()!, Text: e.GetProperty("text").GetString()!)).ToList();
 var queries = Read(Path.Combine(source, "queries.jsonl")).Select(e => (Id: e.GetProperty("id").GetString()!, Text: e.GetProperty("text").GetString()!)).ToList();
-if (ExactId.Is(set)) (corpus, queries) = ExactId.Build(corpus, queries, Path.Combine(data, set), [.. Read(Path.Combine(source, "qrels.jsonl")).Select(e => (e.GetProperty("query").GetString()!, e.GetProperty("doc").GetString()!, e.GetProperty("grade").GetInt32()))], mixed: set == "exact-id-2");
+if (ExactId.Is(set)) (corpus, queries) = ExactId.Build(corpus, queries, Path.Combine(data, set), [.. Read(Path.Combine(source, "qrels.jsonl")).Select(e => (e.GetProperty("query").GetString()!, e.GetProperty("doc").GetString()!, e.GetProperty("grade").GetInt32()))], set);
 
 var place = Path.Combine(data, "instances", $"{set}.{label}");
 var runs = Directory.CreateDirectory(Path.Combine(data, args.Length > 4 ? args[4] : "runs")).FullName;
@@ -113,18 +113,19 @@ static class Types
 /// An invented identifier written once into each of 100 passages, always the same ones. It shows whether what only one leg
 /// finds survives being put together with the other leg; it is no set of questions people ask. «id»: the identifier alone; «idtopic»: with another
 /// passage's opening words; «idq»: with a question about another passage; «idask»: with asking words about no passage at all.
-/// «exact-id-2» is a second draw with other passages and identifiers of four shapes, each with a letter and a digit.
+/// «exact-id-2» is a second draw with other passages and identifiers of four shapes, each with a letter and a digit;
+/// «exact-id-3» a third one, with names of letters only.
 /// </summary>
 static class ExactId
 {
     private const int Count = 100, Seed = 20261022;
     private static readonly string[] Asking = ["{0}가 뜨면 어떻게 하나요", "{0}는 어디에 쓰는 건가요", "{0} 언제까지 처리해야 하나요", "{0}를 바꾸려면 누구에게 물어보나요", "혹시 {0} 이게 무슨 뜻인가요"];
 
-    public static bool Is(string set) => set is "exact-id" or "exact-id-2";
+    public static bool Is(string set) => set is "exact-id" or "exact-id-2" or "exact-id-3";
 
-    public static (List<(string, string)>, List<(string, string)>) Build(List<(string Id, string Text)> corpus, List<(string Id, string Text)> asked, string folder, List<(string Query, string Doc, int Grade)> judged, bool mixed)
+    public static (List<(string, string)>, List<(string, string)>) Build(List<(string Id, string Text)> corpus, List<(string Id, string Text)> asked, string folder, List<(string Query, string Doc, int Grade)> judged, string set)
     {
-        var seed = mixed ? Seed + 100 : Seed;
+        var seed = set switch { "exact-id-2" => Seed + 100, "exact-id-3" => Seed + 200, _ => Seed };
         var rng = new Random(seed);
         var shuffled = corpus.Where(c => c.Text.Length >= 300).OrderBy(c => c.Id, StringComparer.Ordinal).ToList().OrderBy(_ => rng.Next()).ToList();
         var (anchors, topics) = (shuffled.Take(Count).ToList(), shuffled.Skip(Count).Take(Count).ToList());
@@ -135,7 +136,7 @@ static class ExactId
         for (var i = 0; i < Count; i++)
         {
             string identifier;
-            do identifier = mixed ? Shaped(rng, i % 4) : Make(rng); while (!used.Add(identifier));
+            do identifier = set switch { "exact-id-2" => Shaped(rng, i % 4), "exact-id-3" => Make(rng).Split('-')[0], _ => Make(rng) }; while (!used.Add(identifier));
             identifiers.Add(identifier);
             rewritten[anchors[i].Id] = Insert(anchors[i].Text, identifier);
             queries.Add(($"id-{i:D3}", identifier));

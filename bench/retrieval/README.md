@@ -28,6 +28,7 @@ A server that computes the embeddings of several requests together gives vectors
 | `xpqa-ko` | 889 answers about products, 654 questions | `mteb/XPQARetrieval`, stated as CDLA-Sharing 1.0 |
 | `exact-id` | `autorag-ko` with an invented identifier in each of 100 passages, asked in four ways (below) | made by `bench.cs` |
 | `exact-id-2` | the same with a second draw: other passages, and identifiers of four shapes such as `E-4102` and `KT20419` | made by `bench.cs` |
+| `exact-id-3` | the same with a third draw: names of letters only, such as `Kovamovos` | made by `bench.cs` |
 
 `exact-id` has one right answer for each question, the passage that holds the identifier:
 
