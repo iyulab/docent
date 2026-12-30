@@ -46,6 +46,8 @@ internal sealed class SqliteDialect : SqlDialect
 
     public override string Strings(string parameter) => $"(SELECT value FROM json_each({parameter}))";
 
+    public override string Holds(string column, string parameter) => $"instr(lower({column}), {parameter}) > 0";
+
     public override async Task<bool> ExistsAsync(CancellationToken ct)
     {
         if (!File.Exists(_file)) return false;

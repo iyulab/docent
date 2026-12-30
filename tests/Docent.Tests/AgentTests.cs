@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Docent.Quickstart;
 using Docent.Server;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -94,6 +95,16 @@ public abstract class AgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Where_pictures_are_read_an_agent_is_told_that_characters_not_found_may_be_there()
+    {
+        await using var models = MockModelServer.Start();
+        var agent = await AgentAsync(DocentClient.DefaultNamespace, "read", $"{Store.Deterministic};Page Reading=openai;Page Reading Endpoint={models.Endpoint};Page Reading Model={MockModelServer.VisionModel}");
+
+        Assert.Contains("read from pictures single letters can be wrong", Text((await CallAsync("find", new { text = "E-4102" }, agent)).StructuredContent!.Value, "summary"));
+        Assert.DoesNotContain("pictures", Text((await CallAsync("find", new { text = "E-4102" })).StructuredContent!.Value, "summary"));
+    }
+
+    [Fact]
     public async Task A_document_is_read_to_its_end_by_the_calls_the_answers_give()
     {
         var c = await _docent.Collections.EnsureAsync("c");
@@ -147,6 +158,91 @@ public abstract class AgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_document_can_be_searched_alone()
+    {
+        foreach (var name in new[] { "a", "b" })
+        {
+            var c = await _docent.Collections.EnsureAsync(name);
+            for (var i = 0; i < 4; i++) await c.Documents.PutAsync($"oven {i}.txt", Encoding.UTF8.GetBytes($"오븐 온도는 {170 + i}도\n\n" + new string('가', 900) + "\n\n청소는 매주 한다"));
+        }
+
+        var all = Passages(await CallAsync("search", new { query = "오븐 온도", limit = 20 }));
+        foreach (var hit in all)
+        {
+            var id = Text(hit, "id");
+            foreach (var given in new[] { id, string.Join('/', id.Split('/')[..2]) })
+            {
+                var alone = Passages(await CallAsync("search", new { query = "청소는 언제 하나", document = given, collection = "nosuch" }));
+                Assert.NotEmpty(alone);
+                Assert.All(alone, p => Assert.Equal((Text(hit, "collection"), Text(hit, "document")), (Text(p, "collection"), Text(p, "document"))));
+                Assert.Contains(alone, p => Text(p, "text").Contains("청소", StringComparison.Ordinal));
+            }
+        }
+
+        Assert.Contains("note: The id is of a document in another collection", Words(await CallAsync("search", new { query = "청소", document = Text(all[0], "id"), collection = "nosuch" })));
+        Assert.Contains("note: The id is of a document in another collection", Words(await CallAsync("find", new { text = "청소", id = Text(all[0], "id"), collection = "nosuch" })));
+
+        // Another version of the document is still that document.
+        var old = Text(all[0], "id");
+        await (await _docent.Collections.EnsureAsync(Text(all[0], "collection"))).Documents.PutAsync(Text(all[0], "document"), "청소는 매일 한다"u8.ToArray());
+        Assert.Equal("청소는 매일 한다", Text(Passages(await CallAsync("search", new { query = "청소", document = old })).Single(), "text"));
+        Assert.Equal("invalid_id", Status(await CallAsync("search", new { query = "청소", document = "oven 1.txt" })));
+    }
+
+    [Fact]
+    public async Task Exact_characters_are_found_in_every_document_that_has_them()
+    {
+        var kept = new List<string>();
+        foreach (var name in new[] { "a", "b" })
+        {
+            var c = await _docent.Collections.EnsureAsync(name);
+            for (var i = 0; i < 30; i++)
+            {
+                var has = i % 2 == 0;
+                await c.Documents.PutAsync($"{i:00}.txt", Encoding.UTF8.GetBytes(has ? $"{new string('가', 900)}\n\n부품 XR-7731\n교체 {i}\n\nxr-7731 다시" : $"교체한 부품 XR-77310, xr-773 {i}"));
+                if (has) kept.Add($"{name}/{i:00}.txt");
+            }
+        }
+
+        var (tool, arguments) = ("find", JsonSerializer.SerializeToElement(new { text = "xr-7731 교체".Normalize(NormalizationForm.FormD) }));
+        var found = new List<string>();
+        CallToolResult answer;
+        do
+        {
+            answer = await CallAsync(tool, arguments);
+            found.AddRange(Passages(answer).Select(p => $"{Text(p, "collection")}/{Text(p, "document")}"));
+            Assert.All(Passages(answer), p => Assert.Contains("XR-7731", Text(p, "text")));
+            (tool, arguments) = Next(answer)!.Value;
+        }
+        while (!arguments.TryGetProperty("id", out _));
+        Assert.Equal(kept, found);
+
+        // The last answer leads to every place in one of them.
+        Assert.StartsWith("2 places in ", (await CallAsync(tool, new { id = Text(arguments, "id"), text = "xr-7731" })).StructuredContent!.Value.GetProperty("summary").GetString());
+        Assert.StartsWith("30 documents have these characters", (await CallAsync("find", new { text = "XR-77310" })).StructuredContent!.Value.GetProperty("summary").GetString());
+        Assert.Equal(["b"], Passages(await CallAsync("find", new { text = "XR-7731", collection = "b" })).Select(p => Text(p, "collection")).Distinct());
+        Assert.Equal("no_match", Status(await CallAsync("find", new { text = "교체 XR-7731" })));
+        Assert.Equal("unknown_collection", Status(await CallAsync("find", new { text = "XR-7731", collection = "nosuch" })));
+        Assert.Equal("no_match", Status(await CallAsync("find", new { text = "XR-7731" }, await AgentAsync("t2", "read"))));
+    }
+
+    [Theory]
+    [InlineData("ÉCOLE", "l'école 12", true)] // a small letter that the databases do not make of a capital
+    [InlineData("École", "ECOLE", false)]
+    [InlineData("100%_\\'", "a 100%_\\' b", true)] // nothing in it means anything to a database
+    [InlineData("100%_", "1000 __", false)]
+    [InlineData("Ü", "für ünter", true)] // nothing certain is left to ask the store for
+    [InlineData("ß 7", "Straß\t\n7", true)]
+    public async Task What_the_store_leaves_out_never_holds_the_characters(string text, string content, bool isThere)
+    {
+        var c = await _docent.Collections.EnsureAsync("c");
+        await c.Documents.PutAsync("a.txt", Encoding.UTF8.GetBytes(content));
+        await c.Documents.PutAsync("b.txt", "etwas anderes"u8.ToArray());
+
+        Assert.Equal(isThere ? ["a.txt"] : [], Passages(await CallAsync("find", new { text })).Select(p => Text(p, "document")));
+    }
+
+    [Fact]
     public async Task Each_thing_that_can_go_wrong_says_what_it_is_and_the_next_call_works()
     {
         var c = await _docent.Collections.EnsureAsync("c");
@@ -166,6 +262,7 @@ public abstract class AgentTests : IAsyncLifetime
                      ("invalid_id", "fetch", new { id = "a.txt" }),
                      ("missing_input", "search", new { collection = "c" }),
                      ("missing_input", "find", new { id }),
+                     ("not_found", "search", new { query = "오븐", document = $"c/{gone}/1/1" }),
                      ("invalid_input", "search", new { query = "오븐", limit = "many" }),
                      ("too_large", "search", new { query = "오븐", limit = 500 }),
                      ("too_large", "fetch", new { id = string.Join('/', id.Split('/')[..2]), after = 500 }),
@@ -180,7 +277,8 @@ public abstract class AgentTests : IAsyncLifetime
             Assert.DoesNotContain(Status(await FollowAsync(answer, fill: tool == "find" ? "온도" : "오븐 온도")), new[] { "missing_input", "invalid_input", "invalid_id", "too_large", "not_found", "unknown_collection" });
         }
 
-        Assert.Equal(seen.Count - 1, seen.Distinct().Count());
+        // The three ids of nothing are answered alike.
+        Assert.Equal(seen.Count - 2, seen.Distinct().Count());
 
         // Nothing fits is something else when a document could not be read, and the answer says so.
         var covered = await CallAsync("search", new { query = "오븐" });
@@ -199,11 +297,11 @@ public abstract class AgentTests : IAsyncLifetime
         var id = Text(Passages(await CallAsync("search", new { query = "비밀" }))[0], "id");
         var other = await AgentAsync("t2", "write");
 
-        foreach (var tool in new[] { "fetch", "find" })
+        foreach (var tool in new[] { "fetch", "find", "search" })
         {
-            var theirs = await CallAsync(tool, new { id, text = "비밀" }, other);
+            var theirs = await CallAsync(tool, new { id, text = "비밀", query = "비밀", document = id }, other);
             Assert.Equal("not_found", Status(theirs));
-            Assert.Equal(Words(await CallAsync(tool, new { id = "nosuch/0123456789abcdef0123456789abcdef/1/1", text = "비밀" }, other)), Words(theirs));
+            Assert.Equal(Words(await CallAsync(tool, new { id = "nosuch/0123456789abcdef0123456789abcdef/1/1", text = "비밀", query = "비밀", document = "nosuch/0123456789abcdef0123456789abcdef/1/1" }, other)), Words(theirs));
         }
 
         Assert.Equal("no_match", Status(await CallAsync("search", new { query = "비밀" }, other)));
@@ -223,6 +321,7 @@ public abstract class AgentTests : IAsyncLifetime
         var answers = new List<CallToolResult>
         {
             await CallAsync("search", new { query = "오븐 온도" }), await CallAsync("fetch", new { id }), await CallAsync("find", new { id, text = "오븐" }), await CallAsync("find", new { id, text = "nowhere" }),
+            await CallAsync("find", new { text = "오븐" }), await CallAsync("find", new { text = "nowhere" }), await CallAsync("search", new { query = "오븐", document = id }),
         };
         await c.Documents.PutAsync($"a\" {Mark} next: b.md", Encoding.UTF8.GetBytes(body + " 2"));
         answers.Add(await CallAsync("fetch", new { id = changed }));
@@ -284,13 +383,13 @@ public abstract class AgentTests : IAsyncLifetime
     private async Task<CallToolResult> CallAsync(string tool, object arguments, McpClient? agent = null) => await (agent ?? _agent).CallToolAsync(
         tool, JsonSerializer.SerializeToElement(arguments).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value), cancellationToken: TestContext.Current.CancellationToken);
 
-    private async Task<McpClient> AgentAsync(string ns, string access) => await ConnectAsync(await RemoteStore.IssueAsync(await _store.ServerAsync(), ns, access));
+    private async Task<McpClient> AgentAsync(string ns, string access, string embedding = Store.Deterministic) => await ConnectAsync(await RemoteStore.IssueAsync(await _store.ServerAsync(embedding), ns, access), embedding);
 
-    private async Task<McpClient> ConnectAsync(string key)
+    private async Task<McpClient> ConnectAsync(string key, string embedding = Store.Deterministic)
     {
         var client = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
         {
-            Endpoint = new Uri((await _store.ServerAsync()).Address + "/mcp"),
+            Endpoint = new Uri((await _store.ServerAsync(embedding)).Address + "/mcp"),
             AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + key },
         }), cancellationToken: TestContext.Current.CancellationToken);
         _clients.Add(client);

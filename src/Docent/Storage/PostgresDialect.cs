@@ -83,6 +83,8 @@ internal sealed class PostgresDialect : SqlDialect
 
     public override string Strings(string parameter) => $"(SELECT jsonb_array_elements_text({parameter}::jsonb))";
 
+    public override string Holds(string column, string parameter) => $"position({parameter} IN lower({column} COLLATE \"C\")) > 0";
+
     public override async Task<bool> ExistsAsync(CancellationToken ct)
     {
         await using var command = _source.CreateCommand($"SELECT to_regclass('{_schema}.instance') IS NOT NULL");
