@@ -10,11 +10,14 @@ namespace Docent.Readers;
 /// <summary>PDF: paragraphs, tables and lines in a fixed-width font, page by page.</summary>
 internal static partial class PdfReader
 {
+    // A page number too many is noise; a total that is missing is a wrong quote. In a file of one page nothing tells them apart.
+    private static readonly ParseOptions Options = new() { KeepUnconfirmedPageNumbers = true };
+
     public static Extraction Read(byte[] content)
     {
         try
         {
-            using var document = UnpdfDocument.ParseBytes(content);
+            using var document = UnpdfDocument.ParseBytes(content, Options);
 
             // The end of a PDF file says where its parts are. When it is gone and parts are lost with it, letters come out
             // as other letters, often without a trace of it; nothing of that may be quoted.

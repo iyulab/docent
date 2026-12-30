@@ -244,6 +244,20 @@ public sealed class ReaderTests
     [InlineData("pages 1, 3-5, 9-10", 1, 3, 4, 5, 9, 10)]
     public void Pages_are_all_named(string named, params int[] numbers) => Assert.Equal(named, DocumentPages.Name([.. numbers]));
 
+    /// <summary>In a file of one page nothing confirms a page number, and a missing total is worse than one number too many.</summary>
+    [Theory]
+    [InlineData(60, 11)]
+    [InlineData(60, 8)]
+    [InlineData(790, 8)]
+    public void A_number_at_the_edge_of_an_only_page_stays_with_its_words(int y, int size)
+    {
+        var lines = string.Concat(Enumerable.Range(0, 12).Select(i => $"BT /F1 11 Tf 60 {700 - (18 * i)} Td (The night shift locks the north gate and hands over the keys.) Tj ET "));
+        var read = FileReaders.For("a.pdf").Read(Pdf($"{lines}BT /F1 {size} Tf 60 {y} Td (Total) Tj ET BT /F1 {size} Tf 500 {y} Td (1250) Tj ET"));
+
+        Assert.Null(read.Reason);
+        Assert.Matches(@"Total\W+1250", read.Text);
+    }
+
     /// <summary>A PDF of one page. The layer «L1» is off. The part given last is number 7, and the picture «I1» if it is one.</summary>
     private static byte[] Pdf(string drawn, string page = "", string catalog = "", params string[] more)
     {

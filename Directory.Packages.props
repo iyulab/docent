@@ -15,7 +15,7 @@
     <PackageVersion Include="Markdig" Version="1.8.0" />
     <PackageVersion Include="Undoc" Version="0.40.0" />
     <PackageVersion Include="Unhwp" Version="0.29.1" />
-    <PackageVersion Include="Unpdf" Version="0.68.0" />
+    <PackageVersion Include="Unpdf" Version="0.69.0" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
