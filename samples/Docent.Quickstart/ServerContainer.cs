@@ -110,19 +110,21 @@ internal sealed class ServerContainer : IAsyncDisposable
         try
         {
             await Docker.RunAsync([.. arguments, Image]);
+            if (more?.Network is { } shut)
+            {
+                await Docker.RunAsync("run", "--detach", "--name", $"{name}-door", "--publish", $"127.0.0.1:{port}:8080", Tools, "nc", "-lk", "-p", "8080", "-e", "nc", name, "8080");
+                await Docker.RunAsync("network", "connect", shut, $"{name}-door");
+            }
+
+            return new ServerContainer(name, port);
         }
         catch (InvalidOperationException)
         {
-            await Docker.TryAsync("rm", "--force", name);
+            // Also when only the door failed: a server left behind keeps its volumes in use.
+            await Docker.TryAsync("rm", "--force", name, $"{name}-door");
             await Docker.TryAsync("volume", "rm", name);
             throw;
         }
-
-        if (more?.Network is not { } shut) return new ServerContainer(name, port);
-
-        await Docker.RunAsync("run", "--detach", "--name", $"{name}-door", "--publish", $"127.0.0.1:{port}:8080", Tools, "nc", "-lk", "-p", "8080", "-e", "nc", name, "8080");
-        await Docker.RunAsync("network", "connect", shut, $"{name}-door");
-        return new ServerContainer(name, port);
     }
 
     /// <summary>Waits until the server is ready.</summary>
