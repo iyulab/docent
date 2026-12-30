@@ -96,6 +96,22 @@ public sealed class TableGridTests
         Assert.Equal(new string('x', 200) + "…", cell.Text);
     }
 
+    [Fact]
+    public void An_empty_place_at_the_top_of_the_next_page_may_go_on_from_the_cell_above_it()
+    {
+        GridCell[][] first = [[new("Room"), new("Machine"), new("Cleaned")], [new("Boiling", 1, 2), new("Kettle"), new("daily")], [new("Tunnel"), new("weekly")]];
+        GridCell[][] second = [[new("Room"), new("Machine"), new("Cleaned")], [new("", 1, 2), new("Pipes"), new("")], [new("Hood"), new("")], [new(""), new("Lamp"), new("")]];
+        var builder = new ExtractionBuilder();
+        builder.AddTable(second, 2, before: new GoingOn(1, TableGrid.Last(first)));
+        var read = builder.Build();
+        var passage = Assert.Single(new Splitter(1_000, null).Split(read));
+
+        Assert.Equal("Room | Machine | Cleaned\n| Pipes |\n| Hood |\n| Lamp |", read.Text);
+        Assert.Equal([new(2, 1, "Boiling"), new(2, 3, "weekly"), new(3, 1, "Boiling")], passage.Origin!.MaybeContinuedCells!);
+        Assert.Null(passage.Origin.CoveredCells);
+        Assert.Equal("Boiling", TableGrid.Last(second[..3], new GoingOn(1, TableGrid.Last(first)))[0]); // and to the page after
+    }
+
     private static (string Text, IReadOnlyList<(string Words, IReadOnlyList<CoveredCell> Covered)> Passages) Cut(int longest, params GridCell[][] rows)
     {
         var builder = new ExtractionBuilder();

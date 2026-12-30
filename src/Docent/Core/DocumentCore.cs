@@ -154,7 +154,7 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         return new Passage(document, row.Text, origin.IsSlide ? null : row.Page, row.Headings, row.Start, row.End, row.Tokens, new PassageLocation(row.DocumentId, row.Version, row.Ordinal))
         {
             ReadBy = origin.ReadBy, Slide = origin.IsSlide ? row.Page : null, Sheet = origin.Sheet, Cells = origin.Cells, ColumnHeaders = origin.ColumnHeaders, HeaderCells = origin.HeaderCells,
-            CoveredCells = origin.CoveredCells ?? [],
+            CoveredCells = origin.CoveredCells ?? [], MaybeContinuedCells = origin.MaybeContinuedCells ?? [],
             Part = origin.IsComment ? PassagePart.Comment : origin.IsNotes ? PassagePart.SpeakerNotes : PassagePart.Body,
         };
     }

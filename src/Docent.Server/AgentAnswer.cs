@@ -16,12 +16,13 @@ internal sealed record NextCall(string Tool, Dictionary<string, object> Argument
 /// <summary>A passage as agents get it.</summary>
 internal sealed record AgentPassage(
     string Id, string Collection, string Document, int? Page, IReadOnlyList<string> Headings, int Start, int End, long Version, DateTimeOffset UpdatedAt, string Text, string? ReadFrom = null, string? ReadBy = null,
-    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, string? Part = null, IReadOnlyList<CoveredCell>? CoveredCells = null)
+    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, string? Part = null, IReadOnlyList<CoveredCell>? CoveredCells = null, IReadOnlyList<ContinuedCell>? MaybeContinuedCells = null)
 {
     public static AgentPassage From(CollectionRow collection, Passage passage) => new(
         IdOf(collection, passage.Location), collection.Name, passage.Document.Name, passage.Page, passage.Headings, passage.Start, passage.End, passage.Location.Version, passage.Document.UpdatedAt, passage.Text,
         passage.ReadBy is null ? null : "picture", passage.ReadBy, passage.Sheet, passage.Cells, passage.ColumnHeaders, passage.HeaderCells, passage.Slide,
-        passage.Part switch { PassagePart.Comment => "comment", PassagePart.SpeakerNotes => "speaker_notes", _ => null }, passage.CoveredCells.Count == 0 ? null : passage.CoveredCells);
+        passage.Part switch { PassagePart.Comment => "comment", PassagePart.SpeakerNotes => "speaker_notes", _ => null }, passage.CoveredCells.Count == 0 ? null : passage.CoveredCells,
+        passage.MaybeContinuedCells.Count == 0 ? null : passage.MaybeContinuedCells);
 
     public static string IdOf(CollectionRow collection, PassageLocation location) => $"{collection.Name}/{location}";
 }
@@ -57,8 +58,10 @@ internal sealed record AgentAnswer(string Status, string Summary)
             "sheet":{"type":"string"},"cells":{"type":"string","description":"The cells of the sheet, such as A4:D8."},
             "column_headers":{"type":"string","description":"What stands above the columns; no part of the text."},"header_cells":{"type":"string"},
             "slide":{"type":"integer"},"part":{"type":"string","description":"'comment' for a comment on a cell, 'speaker_notes' for what the audience of a slide does not see."},
-            "covered_cells":{"type":"array","description":"Places in a table that are empty in the text because a merged cell covers them; its words hold there too. Other empty places are empty in the document.","items":{"type":"object","properties":{
-              "line":{"type":"integer","description":"The line of the text, from 1."},"column":{"type":"integer","description":"The cell in that row, from 1."},"text":{"type":"string","description":"What the merged cell says."},"is_from_above":{"type":"boolean","description":"Whether it begins in a row above, else to the left."},"cell":{"type":"string","description":"The address in a workbook, such as A5."}},"required":["line","column","text","is_from_above"]}}},
+            "covered_cells":{"type":"array","description":"Places in a table that are empty in the text because a merged cell covers them; its words hold there too. Other empty places are empty in the document, unless maybe_continued_cells names them.","items":{"type":"object","properties":{
+              "line":{"type":"integer","description":"The line of the text, from 1."},"column":{"type":"integer","description":"The cell in that row, from 1."},"text":{"type":"string","description":"What the merged cell says."},"is_from_above":{"type":"boolean","description":"Whether it begins in a row above, else to the left."},"cell":{"type":"string","description":"The address in a workbook, such as A5."}},"required":["line","column","text","is_from_above"]}},
+            "maybe_continued_cells":{"type":"array","description":"Empty places at the top of a page where a table seems to go on from the page before. The cell above may hold there too, or the place may be empty: the file does not say. Do not call them empty.","items":{"type":"object","properties":{
+              "line":{"type":"integer","description":"The line of the text, from 1."},"column":{"type":"integer","description":"The cell in that row, from 1."},"above":{"type":"string","description":"What stands above it at the end of the page before."}},"required":["line","column","above"]}}},
             "required":["id","collection","document","headings","start","end","version","updated_at","text"]}},
           "not_covered":{"type":"array","items":{"type":"object","properties":{"collection":{"type":"string"},"document":{"type":"string"},"reason":{"type":"string"},"pages":{"type":"array","items":{"type":"integer"},"description":"The pages that were not read, when it is not all of it."},"slides":{"type":"array","items":{"type":"integer"},"description":"The same for a presentation."}},"required":["collection","document","reason"]}},
           "not_covered_count":{"type":"integer","description":"How many documents could not be read, or only in part."},
@@ -119,6 +122,7 @@ internal sealed record AgentAnswer(string Status, string Summary)
                 if (p.ColumnHeaders is { } headers) text.Append($" · under {Quote(headers)}");
                 if (p.ReadBy is { } model) text.Append(CultureInfo.InvariantCulture, $" · read from a picture by {Quote(model)}, may be misread");
                 if (p.CoveredCells is { } covered) text.Append(" · covered by merged cells: ").AppendJoin(", ", covered.Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Cell ?? $"line {c.Line} cell {c.Column}"} {Quote(c.Text)}")));
+                if (p.MaybeContinuedCells is { } maybe) text.Append(" · empty here, maybe a cell that goes on from the page before: ").AppendJoin(", ", maybe.Select(c => string.Create(CultureInfo.InvariantCulture, $"line {c.Line} cell {c.Column} {Quote(c.Above)}")));
                 if (p.Headings.Count > 0) text.Append(" · ").AppendJoin(" > ", p.Headings.Select(Quote));
                 text.Append(CultureInfo.InvariantCulture, $" · chars {p.Start}–{p.End} · updated {p.UpdatedAt:yyyy-MM-dd}\n{fence}\n{p.Text}\n{fence}\n");
             }

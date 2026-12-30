@@ -19,9 +19,10 @@ internal sealed record DocumentDraft(string Name, bool FromFolder, FileFacts Fil
 /// <param name="IsSlide">Whether its page is a slide.</param>
 /// <param name="IsNotes">Whether it is what the speaker noted for the slide.</param>
 /// <param name="CoveredCells">The places in the rows of a table that merged cells cover.</param>
+/// <param name="MaybeContinuedCells">The empty places at the top of a table that may go on from the page before.</param>
 internal sealed record PassageOrigin(
     string? ReadBy = null, string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, bool IsComment = false, bool IsSlide = false, bool IsNotes = false,
-    IReadOnlyList<CoveredCell>? CoveredCells = null);
+    IReadOnlyList<CoveredCell>? CoveredCells = null, IReadOnlyList<ContinuedCell>? MaybeContinuedCells = null);
 
 /// <summary>A passage as it sits in the store.</summary>
 internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, int Start, int End, int? Page, IReadOnlyList<string> Headings, int? Tokens, string Text, PassageOrigin? Origin = null, string? SearchText = null);

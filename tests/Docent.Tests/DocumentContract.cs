@@ -72,6 +72,21 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_may_go_on_from_the_page_before_is_told_with_the_passage_and_is_not_said_to_be_covered()
+    {
+        await Documents.PutAsync("checks.pdf", await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "documents", "table-over-pages.pdf")));
+
+        var passages = (await Documents.SearchAsync("가마 17", top: 20)).Passages;
+        var over = passages.Single(p => p.Text.Contains("가마 17 "));
+
+        Assert.Equal((2, "| 가마 17 | 매일"), (over.Page, over.Text.Split('\n')[1]));
+        Assert.Equal([new(2, 1, "가열실"), new(3, 1, "가열실"), new(4, 1, "가열실"), new(5, 1, "가열실")], over.MaybeContinuedCells);
+        Assert.Empty(over.CoveredCells);
+        Assert.Equal(over.MaybeContinuedCells, (await Documents.ReadAsync(over.Location))!.Passage.MaybeContinuedCells);
+        Assert.All(passages.Where(p => p.Page != 2), p => Assert.Empty(p.MaybeContinuedCells)); // the third page has a line of its own above its table
+    }
+
+    [Fact]
     public async Task Every_format_is_found_with_its_place()
     {
         var synced = await Documents.SyncFolderAsync(SampleDocuments.Readable);

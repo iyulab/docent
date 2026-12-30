@@ -152,6 +152,12 @@ public enum PassagePart
 /// <param name="Cell">Its address in a workbook, such as <c>A5</c>; null in other documents.</param>
 public sealed record CoveredCell(int Line, int Column, string Text, bool IsFromAbove, string? Cell = null);
 
+/// <summary>A place in a table that is empty in <see cref="Passage.Text"/>, at the top of a page where the table seems to go on from the page before. The cell above it may reach down to it, or the place may be empty in the document: the file does not say.</summary>
+/// <param name="Line">The line of the passage's text, from 1. A row of a table is one line.</param>
+/// <param name="Column">Its place among the cells of the row, from 1.</param>
+/// <param name="Above">What stands above it at the end of the page before; cut off with <c>…</c> after 200 characters.</param>
+public sealed record ContinuedCell(int Line, int Column, string Above);
+
 /// <summary>A passage of a document, in the document's own words, unless <see cref="ReadBy"/> says that a model read them from a picture.</summary>
 /// <param name="Document">The document it is in.</param>
 /// <param name="Text">The words, exactly as they were taken out of the file or as the model read them.</param>
@@ -183,9 +189,12 @@ public sealed record Passage(DocumentInfo Document, string Text, int? Page, IRea
 
     /// <summary>
     /// The places in its tables that are empty because a merged cell covers them, in order. What holds for the merged cell holds there too.
-    /// An empty place in a row that is not among them is empty in the document.
+    /// An empty place in a row that is neither among them nor in <see cref="MaybeContinuedCells"/> is empty in the document.
     /// </summary>
     public IReadOnlyList<CoveredCell> CoveredCells { get; init; } = [];
+
+    /// <summary>The empty places at the top of a page to which a cell of the page before may reach. Only a PDF file leaves this open: it draws a table anew on each page. Do not say of them that the document leaves them empty.</summary>
+    public IReadOnlyList<ContinuedCell> MaybeContinuedCells { get; init; } = [];
 
     /// <summary>The slide of a presentation it is on, from 1, counting hidden ones. A passage never runs over to another slide.</summary>
     public int? Slide { get; init; }

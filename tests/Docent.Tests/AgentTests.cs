@@ -80,6 +80,20 @@ public abstract class AgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_agent_is_told_which_empty_places_may_go_on_from_the_page_before()
+    {
+        var c = await _docent.Collections.EnsureAsync("c");
+        await c.Documents.PutAsync("checks.pdf", await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "documents", "table-over-pages.pdf")));
+
+        var answer = await CallAsync("search", new { query = "가마 17", limit = 20 });
+        var over = Passages(answer).Single(p => Text(p, "text").Contains("가마 17 "));
+
+        Assert.Equal("""{"line":2,"column":1,"above":"가열실"}""", JsonSerializer.Serialize(over.GetProperty("maybe_continued_cells")[0], new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.False(over.TryGetProperty("covered_cells", out _));
+        Assert.Contains("maybe a cell that goes on from the page before: line 2 cell 1 ", string.Concat(answer.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+    }
+
+    [Fact]
     public async Task A_document_is_read_to_its_end_by_the_calls_the_answers_give()
     {
         var c = await _docent.Collections.EnsureAsync("c");

@@ -31,7 +31,7 @@ internal sealed record Extraction(string Text, IReadOnlyList<Block> Blocks, stri
 /// <param name="IsNotes">Whether it is what the speaker noted for the slide.</param>
 internal readonly record struct Block(int Start, int End, int Heading, int? Page, string? ReadBy = null, SheetRow? Row = null, bool IsNotes = false)
 {
-    /// <summary>The places in this row of a table that a merged cell covers; null when there are none.</summary>
+    /// <summary>The places in this row of a table that a merged cell covers, or may; null when there are none.</summary>
     public IReadOnlyList<CoveredPlace>? Covered { get; init; }
 }
 
@@ -41,7 +41,8 @@ internal readonly record struct Block(int Start, int End, int Heading, int? Page
 /// <param name="Text">What the merged cell says.</param>
 /// <param name="IsFromAbove">Whether the merged cell begins in a row above.</param>
 /// <param name="Cell">Its address in a workbook; null in other documents.</param>
-internal readonly record struct CoveredPlace(int At, int Column, string Text, bool IsFromAbove, string? Cell = null);
+/// <param name="IsGuess">Whether nothing more is known than that the table seems to go on from the page before, where <paramref name="Text"/> stands above this place.</param>
+internal readonly record struct CoveredPlace(int At, int Column, string Text, bool IsFromAbove, string? Cell = null, bool IsGuess = false);
 
 /// <summary>What a reader could not see on the pages of a file.</summary>
 /// <param name="Count">How many pages there are.</param>
@@ -147,9 +148,10 @@ internal sealed class ExtractionBuilder
     /// <param name="rows">The rows, with the cells that begin in them.</param>
     /// <param name="page">The page the table is on.</param>
     /// <param name="after">Called after each row with its number, for what stands inside its cells and is no line of its own.</param>
-    public void AddTable(IEnumerable<IReadOnlyList<GridCell>> rows, int? page = null, Action<int>? after = null)
+    /// <param name="before">Where the table goes on from the page before; null when it does not.</param>
+    public void AddTable(IEnumerable<IReadOnlyList<GridCell>> rows, int? page = null, Action<int>? after = null, GoingOn? before = null)
     {
-        foreach (var (at, row) in TableGrid.Lay([.. rows]).Index())
+        foreach (var (at, row) in TableGrid.Lay([.. rows], before).Index())
         {
             AddRow(row, page);
             after?.Invoke(at);
@@ -164,6 +166,7 @@ internal sealed class ExtractionBuilder
         {
             if (i > 0) line.Append(" | ");
             if (cells[i].CoveredBy is { } by) covered.Add(new CoveredPlace(line.Length, i + 1, Line(by), cells[i].IsFromAbove));
+            else if (cells[i].Before is { } above) covered.Add(new CoveredPlace(line.Length, i + 1, Line(above), true, IsGuess: true));
             line.Append(Line(cells[i].Text));
         }
 

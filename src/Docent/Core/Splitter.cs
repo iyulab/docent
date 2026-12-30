@@ -35,18 +35,19 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
             {
                 // A place between two passages belongs to the first of them.
                 var until = i + 1 < cuts.Count ? cuts[i + 1].Start : int.MaxValue;
-                var places = new List<CoveredCell>();
+                var (places, guesses) = (new List<CoveredCell>(), new List<ContinuedCell>());
                 for (var (line, seen) = (1, start); next < covered.Count && covered[next].Block + covered[next].Place.At < until; next++)
                 {
                     var (block, place) = covered[next];
                     for (var at = Math.Min(block + place.At, end); seen < at; seen++)
                         if (extraction.Text[seen] == '\n') line++;
-                    places.Add(new CoveredCell(line, place.Column, Short(place.Text), place.IsFromAbove));
+                    if (place.IsGuess) guesses.Add(new ContinuedCell(line, place.Column, Short(place.Text)));
+                    else places.Add(new CoveredCell(line, place.Column, Short(place.Text), place.IsFromAbove));
                 }
 
-                var isPlain = section.ReadBy is null && !areSlides && places.Count == 0;
+                var isPlain = section.ReadBy is null && !areSlides && places.Count == 0 && guesses.Count == 0;
                 passages.Add(new PassageSpan(start, end, section.Page, headings, tokens is { IsExact: true } ? tokens.Count(extraction.Text[start..end]) : null,
-                    isPlain ? null : new PassageOrigin(section.ReadBy, IsSlide: areSlides, IsNotes: section.IsNotes, CoveredCells: places.Count == 0 ? null : places)));
+                    isPlain ? null : new PassageOrigin(section.ReadBy, IsSlide: areSlides, IsNotes: section.IsNotes, CoveredCells: places.Count == 0 ? null : places, MaybeContinuedCells: guesses.Count == 0 ? null : guesses)));
             }
 
             covered.Clear();

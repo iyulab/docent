@@ -172,16 +172,16 @@ internal sealed record UploadBody(string Upload, string Name, DocumentState Stat
 
 /// <summary>A passage; <paramref name="Id"/> is its location, to read it again.</summary>
 internal sealed record PassageBody(string Id, DocumentBody Document, string Text, int? Page, IReadOnlyList<string> Headings, int Start, int End, int? Tokens, double? Score = null, double? RerankScore = null, string? ReadBy = null,
-    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, PassagePart? Part = null, IReadOnlyList<CoveredCell>? CoveredCells = null)
+    string? Sheet = null, string? Cells = null, string? ColumnHeaders = null, string? HeaderCells = null, int? Slide = null, PassagePart? Part = null, IReadOnlyList<CoveredCell>? CoveredCells = null, IReadOnlyList<ContinuedCell>? MaybeContinuedCells = null)
 {
     public static PassageBody From(Passage p, double? score = null) => new(p.Location.ToString(), DocumentBody.From(p.Document), p.Text, p.Page, p.Headings, p.Start, p.End, p.Tokens, score, null, p.ReadBy,
-        p.Sheet, p.Cells, p.ColumnHeaders, p.HeaderCells, p.Slide, p.Part == PassagePart.Body ? null : p.Part, p.CoveredCells.Count == 0 ? null : p.CoveredCells);
+        p.Sheet, p.Cells, p.ColumnHeaders, p.HeaderCells, p.Slide, p.Part == PassagePart.Body ? null : p.Part, p.CoveredCells.Count == 0 ? null : p.CoveredCells, p.MaybeContinuedCells.Count == 0 ? null : p.MaybeContinuedCells);
 
     public static PassageBody From(PassageHit hit) => From(hit.Passage, hit.Score) with { RerankScore = hit.RerankScore };
 
     public Passage ToPassage(CollectionRow collection) => new(Document.ToInfo(collection), Text, Page, Headings, Start, End, Tokens, PassageLocation.Parse(Id))
     {
-        ReadBy = ReadBy, Sheet = Sheet, Cells = Cells, ColumnHeaders = ColumnHeaders, HeaderCells = HeaderCells, Slide = Slide, Part = Part ?? PassagePart.Body, CoveredCells = CoveredCells ?? [],
+        ReadBy = ReadBy, Sheet = Sheet, Cells = Cells, ColumnHeaders = ColumnHeaders, HeaderCells = HeaderCells, Slide = Slide, Part = Part ?? PassagePart.Body, CoveredCells = CoveredCells ?? [], MaybeContinuedCells = MaybeContinuedCells ?? [],
     };
 }
 

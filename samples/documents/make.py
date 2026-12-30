@@ -141,6 +141,22 @@ def pdf(path, content):
         run(CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--user-data-dir={t}/profile", f"--print-to-pdf={path}", source.as_uri())
 
 
+def over_pages(path):
+    def row(*cells, tag="td"):
+        return "<tr>" + "".join(f"<{tag}>{c}</{tag}>" for c in cells) + "</tr>"
+
+    head = "<thead>" + row("구역", "설비", "주기", tag="th") + "</thead>"
+    rows = [("포장실", "저울", "매일"), ("포장실", "띠 묶음기", "매주")] + [("가열실", f"가마 {n}", "매일" if n != 11 else "") for n in range(1, 21)]
+    zones = {0: 2, 2: 20}
+    body = "".join(row(*r[1:]).replace("<tr>", f"<tr><td rowspan={zones[n]}>{r[0]}</td>" if n in zones else "<tr>") for n, r in enumerate(rows))
+    css = "@page{size:A5;margin:18mm}body{font:11pt/1.5 'NanumGothic','Nanum Gothic'}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid #000;padding:5px 8px;text-align:left;vertical-align:top}"
+    other = f"<p style='break-before:page'>아래는 창고의 표이다.</p><table>{head}<tbody>{row('', '사다리', '매달')}{row('창고', '수레', '')}</tbody></table>"
+    with tempfile.TemporaryDirectory() as t:
+        source = pathlib.Path(t, "in.html")
+        source.write_text(f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>점검 주기</title><style>{css}</style><body><table>{head}<tbody>{body}</tbody></table>{other}</body></html>', "utf-8")
+        run(CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--user-data-dir={t}/profile", f"--print-to-pdf={path}", source.as_uri())
+
+
 def scanned_pdf(path, content, pages):
     """A PDF file whose pages with these numbers are pictures of their text, as a scanner makes them."""
     split = [[]]
@@ -395,6 +411,9 @@ def main():
 
     # Lists and broken lines, of which PDF readers do not tell everything yet. For the tests only.
     pdf(HERE.parents[1] / "tests/Docent.Tests/documents/work-steps.pdf", blocks("work-steps"))
+
+    # A table on three pages: a merged cell reaches over to the second, and the third holds another table with the same columns after a line of its own.
+    over_pages(HERE.parents[1] / "tests/Docent.Tests/documents/table-over-pages.pdf")
 
     # Scanned pages with a page number or a running head typed by the scanner; the third has a sentence of its own.
     raw_pdf(HERE.parents[1] / "tests/Docent.Tests/documents/numbered-scan.pdf", [(b"- 1 -", 50), (b"Pump manual, page 2 of 3", 750), (b"Oven 3 is checked every Monday.", 400)])

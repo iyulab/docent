@@ -43,6 +43,7 @@ internal static partial class PdfReader
         var count = 0;
         var pictured = new List<int>();
         long hidden = 0;
+        var tables = new TablesOverPages(document);
         foreach (var page in document.Each("pages"))
         {
             var number = (int)page.Number("number");
@@ -53,6 +54,7 @@ internal static partial class PdfReader
             var broken = page.Number("undecodable_content_streams") > 0 || page.Each("damaged_fonts").Any();
             hidden += (long)page.Number("hidden_layer_text_chars");
             var unknown = false;
+            tables.Turn(page, broken);
             foreach (var element in broken ? [] : page.Each("elements"))
             {
                 switch (element.Word("type"))
@@ -62,7 +64,8 @@ internal static partial class PdfReader
                         break;
                     case "table":
                         if (element.Word("caption") is { } caption) builder.Add(caption, 0, number);
-                        builder.AddTable(element.Each("rows").Select(r => r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(Words)), (int)c.Number("colspan"), (int)c.Number("rowspan"))).ToArray()), number);
+                        GridCell[][] rows = [.. element.Each("rows").Select(r => r.Each("cells").Select(c => new GridCell(string.Join(' ', c.Each("content").Select(Words)), (int)c.Number("colspan"), (int)c.Number("rowspan"))).ToArray())];
+                        builder.AddTable(rows, number, before: tables.Next(element, rows));
                         break;
                     case "code" or "raw":
                         builder.Add(element.Word("content") ?? "", 0, number);
@@ -161,7 +164,7 @@ internal static partial class PdfReader
     }
 
     /// <summary>The words of a paragraph. The number or sign a list item begins with stands on the page like any other letter, and the reader gives it apart.</summary>
-    private static string Words(JsonElement paragraph)
+    internal static string Words(JsonElement paragraph)
     {
         var text = new StringBuilder();
         if (paragraph.Part("style")?.Part("list_info")?.Word("marker_text") is { Length: > 0 } mark) text.Append(mark).Append(' ');
