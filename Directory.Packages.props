@@ -11,9 +11,9 @@
     <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.120.0" />
     <PackageVersion Include="LMSupply.Embedder" Version="0.146.0" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
-    <PackageVersion Include="Undoc" Version="0.39.0" />
-    <PackageVersion Include="Unhwp" Version="0.29.0" />
-    <PackageVersion Include="Unpdf" Version="0.67.0" />
+    <PackageVersion Include="Undoc" Version="0.40.0" />
+    <PackageVersion Include="Unhwp" Version="0.29.1" />
+    <PackageVersion Include="Unpdf" Version="0.68.0" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
