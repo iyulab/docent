@@ -61,14 +61,8 @@ internal sealed record AgentUse(string Sheet, IReadOnlyList<AgentUsedColumn> Col
     /// <summary>Rows by their numbers, those that follow each other as one.</summary>
     public static string Name(IReadOnlyList<int> rows)
     {
-        var runs = new List<(int From, int To)>();
-        foreach (var row in rows)
-        {
-            if (runs.Count > 0 && row <= runs[^1].To + 1) runs[^1] = (runs[^1].From, row);
-            else runs.Add((row, row));
-        }
-
-        return string.Join(", ", runs.Take(MostRuns).Select(r => r.From == r.To ? $"{r.From}" : $"{r.From}-{r.To}")) + (runs.Count > MostRuns ? ", …" : "");
+        var runs = RowRange.Of(rows);
+        return string.Join(", ", runs.Take(MostRuns)) + (runs.Count > MostRuns ? ", …" : "");
     }
 }
 

@@ -56,6 +56,10 @@ internal interface IDocentInstance : IAsyncDisposable
 
     Task<PassageWindow> ReadPassageAsync(CollectionRow collection, PassageLocation location, int before, int after, CancellationToken ct);
 
+    Task<DocumentTables> ListTablesAsync(CollectionRow collection, string name, CancellationToken ct);
+
+    Task<TableAnswer> QueryTablesAsync(CollectionRow collection, string name, string sql, CancellationToken ct);
+
     /// <summary>The collection's documents as the other side of a folder.</summary>
     Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct);
 }

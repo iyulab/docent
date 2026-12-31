@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Docent.Core;
+using Docent.Storage;
 
 namespace Docent;
 
@@ -114,6 +115,27 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
         }
     }
 
+    public async Task<DocumentTables> ListTablesAsync(CollectionRow collection, string name, CancellationToken ct)
+    {
+        var (document, tables) = await TablesAsync(collection, name, ct).ConfigureAwait(false);
+        return new DocumentTables(document, [.. tables.Select(t => new DocumentTable(t.Name, t.Sheet, t.Rows.Count, [.. t.Columns.Select(t.Present)], t.ColumnsLeftOut))]);
+    }
+
+    public async Task<TableAnswer> QueryTablesAsync(CollectionRow collection, string name, string sql, CancellationToken ct)
+    {
+        var (document, tables) = await TablesAsync(collection, name, ct).ConfigureAwait(false);
+        try
+        {
+            var answer = await TableQuery.RunAsync(tables, sql, TableQuery.MostTime, ct).ConfigureAwait(false);
+            return new TableAnswer(document, answer.Columns, answer.Rows, answer.IsMore,
+                [.. answer.Used.Select(u => new TableSource(u.Table.Name, u.Table.Sheet, [.. u.Columns.Select(u.Table.Present)], u.Rows is { } rows ? RowRange.Of(rows) : null, u.Rows?.Count))], answer.TotalRows);
+        }
+        catch (QueryException e)
+        {
+            throw DocentException.Invalid(e.Rule, e.Message, "sql");
+        }
+    }
+
     public async Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct)
     {
         await core.RequireAsync(collection, ct).ConfigureAwait(false);
@@ -121,6 +143,19 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
     }
 
     public ValueTask DisposeAsync() => core.DisposeAsync();
+
+    private async Task<(DocumentInfo Document, IReadOnlyList<DataTable> Tables)> TablesAsync(CollectionRow collection, string name, CancellationToken ct)
+    {
+        try
+        {
+            return await core.Documents.TablesAsync(collection, name, ct).ConfigureAwait(false);
+        }
+        catch (DocentException e) when (e.Kind == DocentErrorKind.NotFound)
+        {
+            await core.RequireAsync(collection, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
 
     private async Task<T> StillThereAsync<T>(CollectionRow collection, T result, Func<T, bool> isEmpty, CancellationToken ct)
     {

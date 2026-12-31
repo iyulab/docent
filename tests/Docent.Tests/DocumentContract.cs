@@ -1,3 +1,4 @@
+using System.Text;
 using Docent.Core;
 using Docent.Quickstart;
 using Xunit;
@@ -57,6 +58,60 @@ public abstract class DocumentContract : IAsyncLifetime
         await _docent.DisposeAsync();
         await Store.DisposeAsync();
         _folder.Dispose();
+    }
+
+    [Fact]
+    public async Task The_tables_of_a_workbook_are_asked_and_say_what_the_answer_was_made_from()
+    {
+        const string name = "창고/재고 표.xlsx";
+        await Documents.PutAsync(name, Workbook.Write(("재고", [["창고", "수량", "코드"], ["북", "10", "B-12"], ["남", "2.5", "B-13"], ["북", "7", "B-14"], ["동", "", "B-15"], ["북", "1", "B-16"], ["합계", "20.5", ""]]), ("메모", [["이름", "말"], ["가", "나"]])));
+
+        var listed = await Documents.ListTablesAsync(name);
+        Assert.Equal((name, true), (listed.Document.Name, listed.Document.IsReadable));
+        Assert.Equal([("재고", "재고", 6, 0), ("메모", "메모", 1, 0)], listed.Tables.Select(t => (t.Name, t.Sheet, t.RowCount, t.ColumnsLeftOut)));
+        Assert.Equal([new("창고", "A", TableColumnKind.Text), new("수량", "B", TableColumnKind.Number), new("코드", "C", TableColumnKind.Text)], listed.Tables[0].Columns);
+
+        var sum = await Documents.QueryTablesAsync(name, "SELECT sum(수량) AS n, NULL AS 빈칸 FROM 재고 WHERE 창고 = '북'");
+        Assert.Equal((name, false), (sum.Document.Name, sum.IsMore));
+        Assert.Equal(["n", "빈칸"], sum.Columns);
+        Assert.Equal(["18", null], Assert.Single(sum.Rows));
+        var from = Assert.Single(sum.MadeFrom);
+        Assert.Equal([new(2, 2), new(4, 4), new(6, 6)], from.Rows!);
+        Assert.Equal("sheet 재고, 창고 (A), 수량 (B), 3 rows: 2, 4, 6", from.ToString());
+        Assert.Empty(sum.TotalRows);
+
+        var all = await Documents.QueryTablesAsync(name, "SELECT sum(수량) FROM 재고");
+        Assert.Equal([7], all.TotalRows);
+        Assert.Equal("sheet 재고, 수량 (B), 6 rows: 2-7", all.MadeFrom[0].ToString());
+        var joined = Assert.Single((await Documents.QueryTablesAsync(name, "WITH x AS (SELECT 수량 FROM 재고) SELECT max(수량) FROM x")).MadeFrom);
+        Assert.Equal((null, null), (joined.Rows, joined.RowCount));
+    }
+
+    [Fact]
+    public async Task Tables_that_cannot_be_asked_say_why()
+    {
+        await Documents.PutAsync("재고.xlsx", Workbook.Write(("재고", [["창고", "수량"], ["북", "10"]])));
+        await Documents.PutAsync("글.txt", Encoding.UTF8.GetBytes("창고에 볼트가 있다."));
+        await Documents.PutAsync("깨짐.xlsx", Encoding.UTF8.GetBytes("엑셀이 아닌 것"));
+
+        await RefusedAsync(DocentErrorKind.NotFound, "document_not_found", () => Documents.ListTablesAsync("없음.xlsx"));
+        await RefusedAsync(DocentErrorKind.Conflict, "no_tables", () => Documents.ListTablesAsync("글.txt"));
+        await RefusedAsync(DocentErrorKind.Conflict, "no_tables", () => Documents.QueryTablesAsync("글.txt", "SELECT 1"));
+        await RefusedAsync(DocentErrorKind.Conflict, "document_not_readable", () => Documents.ListTablesAsync("깨짐.xlsx"));
+        Assert.Contains("무게", (await RefusedAsync(DocentErrorKind.InvalidInput, "invalid_sql", () => Documents.QueryTablesAsync("재고.xlsx", "SELECT sum(\"무게\") FROM 재고"))).Message);
+        await RefusedAsync(DocentErrorKind.InvalidInput, "only_select", () => Documents.QueryTablesAsync("재고.xlsx", "DELETE FROM 재고"));
+        await RefusedAsync(DocentErrorKind.InvalidInput, "only_select", () => Documents.QueryTablesAsync("재고.xlsx", " "));
+        await RefusedAsync(DocentErrorKind.InvalidInput, "too_large", () => Documents.QueryTablesAsync("재고.xlsx", "SELECT 1 --" + new string('x', 20_000)));
+
+        await _docent.Collections.DeleteAsync("manuals", "manuals");
+        await RefusedAsync(DocentErrorKind.NotFound, "collection_not_found", () => Documents.ListTablesAsync("재고.xlsx"));
+
+        static async Task<DocentException> RefusedAsync(DocentErrorKind kind, string rule, Func<Task> call)
+        {
+            var refusal = await Assert.ThrowsAsync<DocentException>(call);
+            Assert.Equal((kind, rule), (refusal.Kind, refusal.Rule));
+            return refusal;
+        }
     }
 
     [Fact]

@@ -115,7 +115,7 @@ public sealed class TableTests
         var table = Assert.Single(Tables([["값", "값", "row_number", "코드"], ["1", "2", "3", "0012"], ["4", "5,000", "6", "17"], ["없음", "7", "8", "18"], ["9", "8", "9", "19"]]));
 
         Assert.Equal(["값", "값 (B)", "row_number (C)", "코드"], table.Columns.Select(c => c.Name));
-        Assert.Equal([ColumnKind.Mixed, ColumnKind.Number, ColumnKind.Number, ColumnKind.Text], Enumerable.Range(0, 4).Select(i => table.KindOf(i)));
+        Assert.Equal([TableColumnKind.Mixed, TableColumnKind.Number, TableColumnKind.Number, TableColumnKind.Text], Enumerable.Range(0, 4).Select(i => table.KindOf(i)));
         Assert.Equal(5000, table.Rows[1].Cells[1]!.Value);
         Assert.Equal([2, 3, 4, 5], table.Rows.Select(r => r.Row));
     }

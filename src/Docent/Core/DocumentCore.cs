@@ -145,6 +145,22 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
         return new StoredDocument(document, text, [.. passages.Select(p => Present(document, p))]);
     }
 
+    /// <summary>The tables of a workbook, to be asked.</summary>
+    public async Task<(DocumentInfo Document, IReadOnlyList<DataTable> Tables)> TablesAsync(CollectionRow collection, string name, CancellationToken ct)
+    {
+        Rules.ListedName(name);
+        var row = await store.FindAsync(collection.Uid, name, ct).ConfigureAwait(false) ?? throw DocentException.Missing("document_not_found", "There is no such document in this collection.", "name");
+        if (row.State != DocumentRow.Readable) throw DocentException.Conflicting("document_not_readable", $"The document '{row.Name}' cannot be read now ({row.Reason}), so its tables cannot be asked.", "name");
+        if (await store.ReadTablesAsync(collection.Uid, row.Id, ct).ConfigureAwait(false) is { } tables) return (row.Present(collection), tables);
+        throw DocentException.Conflicting("no_tables", $"The document '{row.Name}' {(await IsSheetAsync(row, ct).ConfigureAwait(false)
+            ? "has no tables to ask: an earlier version read it, or it has no rows below its headers. Put the file again, or synchronize its folder."
+            : "is no workbook, so it has no tables to ask. Its text can be searched and read.")}", "name");
+    }
+
+    /// <summary>Whether a document is a workbook. One that an earlier version read has passages with cells, and no tables yet.</summary>
+    public async Task<bool> IsSheetAsync(DocumentRow document, CancellationToken ct) =>
+        await store.ReadPassagesAsync(document.Id, document.Version, 1, 1, ct).ConfigureAwait(false) is [{ Origin.Cells: not null }];
+
     public async Task<DocumentCounts> CountsAsync(CollectionRow collection, CancellationToken ct) =>
         (await store.CountAsync(collection.Uid, ct).ConfigureAwait(false)).GetValueOrDefault(collection.Uid, DocumentCounts.None);
 

@@ -29,9 +29,6 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
     /// <summary>The most text in one answer, in characters. Clients put longer results aside, where agents rarely look.</summary>
     private const int MaxText = 40_000;
 
-    /// <summary>A query takes milliseconds. One that takes so long asks for too much.</summary>
-    private static readonly TimeSpan MostTime = TimeSpan.FromSeconds(10);
-
     private const int SampleRows = 3, LongestSample = 60;
 
     private const string IdForm = "Pass on an id exactly as a result gave it.";
@@ -365,7 +362,7 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
         var length = 0;
         foreach (var table in tables.Skip(skip))
         {
-            var columns = table.Columns.Select((c, i) => new AgentColumn(c.Name, SheetSplitter.Name(c.Column), table.KindOf(i) switch { ColumnKind.Number => "number", ColumnKind.Mixed => "number, words in some rows", _ => "text" }, Example(table, i))).ToList();
+            var columns = table.Columns.Select((c, i) => new AgentColumn(c.Name, SheetSplitter.Name(c.Column), table.KindOf(i) switch { TableColumnKind.Number => "number", TableColumnKind.Mixed => "number, words in some rows", _ => "text" }, Example(table, i))).ToList();
             var next = new AgentTable(table.Name, table.Sheet, table.Rows.Count, columns, [.. table.Rows.Take(SampleRows).Select(r => (IReadOnlyList<string>)[r.Row.ToString(CultureInfo.InvariantCulture), .. r.Cells.Select(c => Short(c?.Text ?? ""))])], table.ColumnsLeftOut);
             length += next.ToString().Length;
             if (shown.Count > 0 && length > MaxText) break;
@@ -395,13 +392,12 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
     private async Task<AgentAnswer> QueryTableAsync(string ns, AgentArguments given, CancellationToken ct)
     {
         var sql = given.Text("sql", "one SELECT over the tables of the document");
-        if (sql.Length > TableQuery.LongestSql) throw new AgentRefusal("too_large", $"The query has {sql.Length} characters; at most {TableQuery.LongestSql} are taken.");
         var (collection, document, tables) = await WorkbookAsync(ns, QueryTable, given, ct).ConfigureAwait(false);
         var id = DocumentIdOf(collection, document);
         QueryAnswer answer;
         try
         {
-            answer = await TableQuery.RunAsync(tables, sql, MostTime, ct).ConfigureAwait(false);
+            answer = await TableQuery.RunAsync(tables, sql, TableQuery.MostTime, ct).ConfigureAwait(false);
         }
         catch (QueryException e)
         {
@@ -447,9 +443,7 @@ internal sealed class AgentTools(LocalInstance instance, UploadStore uploads)
         if (document.State != DocumentRow.Readable) throw new AgentRefusal("not_readable", $"The text of this document could not be read ({document.Reason}).");
         if (await instance.Core.Documents.Store.ReadTablesAsync(collection.Uid, document.Id, ct).ConfigureAwait(false) is { } tables) return (collection, document, tables);
 
-        // One that an earlier version read has passages with cells, and no tables yet.
-        var first = await instance.Core.Documents.Store.ReadPassagesAsync(document.Id, document.Version, 1, 1, ct).ConfigureAwait(false);
-        throw new AgentRefusal("no_tables", first is [{ Origin.Cells: not null }]
+        throw new AgentRefusal("no_tables", await instance.Core.Documents.IsSheetAsync(document, ct).ConfigureAwait(false)
                 ? "The tables of this spreadsheet cannot be asked: it was read by an earlier version, or has no rows below its headers. Whoever keeps the documents can put the file again. Its text can be searched and read."
                 : "This document is no spreadsheet. Its text can be searched and read.",
             new NextCall(Search, new() { ["query"] = AgentArguments.Open, ["document"] = DocumentIdOf(collection, document) }, "searches it"));

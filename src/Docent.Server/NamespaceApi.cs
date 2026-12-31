@@ -123,6 +123,13 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
             var window = await instance.ReadPassageAsync(row, PassageLocation.Parse(context.Tail("/passages/")), context.Whole("before") ?? 0, context.Whole("after") ?? 0, ct);
             await context.AnswerAsync(new WindowBody([.. window.Passages.Select(p => PassageBody.From(p))], window.Position, window.Text));
         });
+        On(HttpMethods.Get, One + "/tables/{**name}", KeyAccess.Read, async (context, row, ct) =>
+        {
+            var found = await instance.ListTablesAsync(row, context.Tail("/tables/"), ct);
+            await context.AnswerAsync(new TablesBody(DocumentBody.From(found.Document), found.Tables));
+        });
+        On(HttpMethods.Post, One + "/tables/{**name}", KeyAccess.Read, async (context, row, ct) =>
+            await context.AnswerAsync(TableAnswerBody.From(await instance.QueryTablesAsync(row, context.Tail("/tables/"), (await context.JsonAsync<TableQueryBody>()).Sql ?? "", ct))));
 
         void On(string method, string pattern, KeyAccess needed, Func<HttpContext, CollectionRow, CancellationToken, Task> answer) =>
             app.MapMethods(pattern, [method], async (HttpContext context, string collection) =>

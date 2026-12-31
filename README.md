@@ -158,6 +158,21 @@ valves-2026.xlsx, sheet 점검표, A4:F9
 - **What is hidden is not quoted**: sheets, rows and columns. The document is `partial`, and the detail names the sheet and says how many. Rows that a filter leaves out for now are quoted, since they are still in the list. Charts and pictures on a sheet are not read, and nothing says so.
 - A row too long for one passage is cut between two cells, and each piece says its own cells.
 
+Passages are the wrong way to count or add up: they are only some of the rows. So the tables of a workbook can be asked with a `SELECT`, as SQLite takes it:
+
+```csharp
+var tables = await manuals.Documents.ListTablesAsync("orders.xlsx");     // their names, columns and kinds
+var answer = await manuals.Documents.QueryTablesAsync("orders.xlsx",
+    "SELECT sum(\"수량\") FROM \"주문\" WHERE \"지역\" = '북'");
+
+Console.WriteLine(answer.Rows[0][0]);       // 17
+Console.WriteLine(answer.MadeFrom[0]);      // sheet 주문, 지역 (A), 수량 (C), 2 rows: 2, 4
+```
+
+- **Show `MadeFrom` beside the answer.** It names the columns the database read and the rows that met the conditions, so that a person can check them in the file. A query can be right and still ask a column that is not the one meant. For a query over several tables, or one with a `WITH`, the columns are named and the rows are not.
+- **What is not there is an error, not a zero**: a column that no table has, and adding up a column with words among its numbers. `TotalRows` names rows that seem to be totals of others and were counted like the rest.
+- The tables are kept in a database of their own in memory for the one query. It can only read them, is stopped after ten seconds, and gives at most 100 rows.
+
 ### Slides
 
 A passage of a PowerPoint presentation is within one slide and says which (`Passage.Slide`, counted from 1 with the hidden ones, as PowerPoint counts them):
@@ -284,6 +299,8 @@ api -X PUT $at --json '{}'                                              # create
 api -T samples/documents/readable/공정/oven-manual.pdf $at/documents/oven-manual.pdf   # upload a file
 api $at/documents                                                       # how far each one is
 api $at/documents/search --json '{"query":"오븐 온도","top":3}'           # search
+api $at/tables/orders.xlsx                                              # the tables of an Excel workbook
+api $at/tables/orders.xlsx --json '{"sql":"SELECT count(*) FROM \"주문\""}'   # ask them
 api -X DELETE $at/documents/oven-manual.pdf                             # delete one
 api -X DELETE "$at?confirm=manuals"                                     # delete all of them
 ```
@@ -327,13 +344,13 @@ Connect an agent to `http://localhost:8080/mcp` (streamable HTTP) with a `read` 
 
 It gets five tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, `find` looks for exact words, and `list_tables` and `query_table` ask an Excel workbook as data. An agent can start wide and then narrow: `search` with a `document` stays inside that one, and `find` without an id says which documents hold a number, a code or a name, or that none does. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
 
-Passages are the wrong way to count or add up: they are only some of the rows. So an agent can ask the tables of a workbook with a `SELECT`, and the answer says which columns and rows it was made from:
+To count or add up, an agent asks the [tables of a workbook](#workbooks) with a `SELECT`, and the answer says which columns and rows it was made from:
 
 ```
 made from: sheet "예비품" · columns "품목" (A), "재고" (C) · 2 rows: 2, 4
 ```
 
-Tables are kept in a database of their own in memory for the one query, which can only read them and is stopped after ten seconds. A column that is not there is an error and not a zero, adding up a column with words among its numbers is an error too, and a row that seems to be a total of others is named. For a query over several tables, or one with a `WITH`, the columns are named and the rows are not. A model can still pick a column that does not hold what was asked. That is why the columns are named, and an agent is told to name them to you.
+A model can still pick a column that does not hold what was asked. That is why the columns are named, and an agent is told to name them to you.
 
 ### A folder on the server
 

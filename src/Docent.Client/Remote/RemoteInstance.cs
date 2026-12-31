@@ -148,6 +148,20 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
         return new PassageWindow([.. body.Passages.Select(p => p.ToPassage(collection))], body.Position, body.Text);
     }
 
+    public async Task<DocumentTables> ListTablesAsync(CollectionRow collection, string name, CancellationToken ct)
+    {
+        Rules.ListedName(name);
+        var body = await http.SendAsync<TablesBody>(HttpMethod.Get, TablesPath(collection, name), null, collection.Uid, ct).ConfigureAwait(false);
+        return new DocumentTables(body.Document.ToInfo(collection), body.Tables);
+    }
+
+    public async Task<TableAnswer> QueryTablesAsync(CollectionRow collection, string name, string sql, CancellationToken ct)
+    {
+        Rules.ListedName(name);
+        var body = await http.SendAsync<TableAnswerBody>(HttpMethod.Post, TablesPath(collection, name), new TableQueryBody(sql), collection.Uid, ct).ConfigureAwait(false);
+        return new TableAnswer(body.Document.ToInfo(collection), body.Columns, body.Rows, body.IsMore, body.MadeFrom, body.TotalRows);
+    }
+
     public async Task<IFolderTarget> FolderTargetAsync(CollectionRow collection, CancellationToken ct)
     {
         var target = new RemoteFolderTarget(http, collection, Path(collection) + "/folder/");
@@ -166,6 +180,8 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     private static string Path(CollectionRow collection) => Path(collection.Name);
 
     private static string DocumentPath(CollectionRow collection, string name) => $"{Path(collection)}/documents/{Uri.EscapeDataString(name)}";
+
+    private static string TablesPath(CollectionRow collection, string name) => $"{Path(collection)}/tables/{Uri.EscapeDataString(name)}";
 
     private SearchBody Body(CollectionRow collection, SearchRequest request)
     {

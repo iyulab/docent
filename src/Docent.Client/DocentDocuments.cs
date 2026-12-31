@@ -53,6 +53,33 @@ public sealed class DocentDocuments
     /// <summary>Gets a document with its whole text and its passages; null when there is none of this name.</summary>
     public Task<StoredDocument?> GetAsync(string name, CancellationToken cancellationToken = default) => _instance.GetDocumentAsync(_row, name, cancellationToken);
 
+    /// <summary>Names the tables of an Excel workbook and their columns, to be asked with <see cref="QueryTablesAsync"/>.</summary>
+    /// <param name="name">The document's name.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="DocentException">
+    /// <c>document_not_found</c>; <c>document_not_readable</c>; or <c>no_tables</c> when the document is no workbook, has no
+    /// rows, or was read by a version that kept no tables.
+    /// </exception>
+    public Task<DocumentTables> ListTablesAsync(string name, CancellationToken cancellationToken = default) => _instance.ListTablesAsync(_row, name, cancellationToken);
+
+    /// <summary>
+    /// Asks the tables of an Excel workbook, to count, add up, compare or rank rows: passages are only some of them. The query
+    /// can only read the tables of this document, and is stopped after ten seconds.
+    /// </summary>
+    /// <param name="name">The document's name.</param>
+    /// <param name="sql">One <c>SELECT</c> as SQLite takes it, with the names <see cref="ListTablesAsync"/> gives.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The rows, and which columns and rows of the sheet they were made from.</returns>
+    /// <exception cref="DocentException">
+    /// What <see cref="ListTablesAsync"/> refuses; <c>invalid_sql</c> with what the database says, as for a column that is not
+    /// there; <c>only_select</c>; <c>too_slow</c>; or <c>too_large</c>.
+    /// </exception>
+    public Task<TableAnswer> QueryTablesAsync(string name, string sql, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return _instance.QueryTablesAsync(_row, name, sql, cancellationToken);
+    }
+
     /// <summary>
     /// Deletes a document from the instance; false when there was none of this name. The file it came from is not
     /// touched, so synchronizing its folder brings it back as long as it is there.

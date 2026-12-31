@@ -44,6 +44,8 @@ internal static class ApiDocument
         new("get", Collection + "/uploads/{id}", "read", "How far an uploaded file is. 202 while it is on its way.", null, typeof(UploadBody), 200, Wait),
         new("post", Collection + "/documents/search", "read", "Finds passages by meaning and by words. The explanation names what could not be searched.", typeof(SearchBody), typeof(PassageHitsBody), 200),
         new("get", Collection + "/passages/{id}", "read", "Reads a passage again by the id a search gave, with those around it.", null, typeof(WindowBody), 200, "before: How many passages before it.", "after: How many passages after it."),
+        new("get", Collection + "/tables/{name}", "read", "The tables of an Excel workbook and their columns, by the document's name.", null, typeof(TablesBody), 200),
+        new("post", Collection + "/tables/{name}", "read", "Asks these tables with one SELECT, as SQLite takes it. The answer says which columns and rows of the sheet it was made from. It holds at most 100 rows.", typeof(TableQueryBody), typeof(TableAnswerBody), 200),
 
         new("post", Collection + "/records", "write", "Stores records: texts of your own, each with an id. All of them or none.", typeof(RecordsBody), typeof(PutResultsBody), 200),
         new("post", Collection + "/records/search", "read", "Finds records by meaning and by words.", typeof(SearchBody), typeof(RecordHitsBody), 200),

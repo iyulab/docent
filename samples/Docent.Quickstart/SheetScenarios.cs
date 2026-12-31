@@ -105,6 +105,14 @@ internal sealed class SheetScenarios(Options options)
         var found = await lists.Documents.SearchAsync("G-14321 계측기의 상태는 어떤가요?", top: 1);
         Show(found);
         Check("the row comes first", found.Passages[0].Text.Contains("G-14321", StringComparison.Ordinal));
+
+        Say("Count and average rows, which no passage can answer, and compare with the values put in:");
+        foreach (var table in (await lists.Documents.ListTablesAsync("gauges.xlsx")).Tables) Show($"{table.Name}: {table.RowCount} rows · {string.Join(", ", table.Columns.Take(6).Select(c => c.Name))}{(table.Columns.Count > 6 ? ", …" : "")}");
+        var answer = await lists.Documents.QueryTablesAsync("gauges.xlsx", "SELECT count(*), round(avg(\"측정값\"), 4) FROM \"계측기\" WHERE \"위치\" = '창고' AND \"상태\" = '교체 필요'");
+        var expected = Enumerable.Range(1, 5000).Where(i => places[i * 7 % 4] == "창고" && states[i * 5 % 3] == "교체 필요").ToList();
+        Show($"{string.Join(" · ", answer.Rows[0])}\nmade from: {string.Join(", ", answer.MadeFrom[0].Columns.Select(c => $"{c.Name} ({c.Letter})"))} · {answer.MadeFrom[0].RowCount} rows");
+        Check("the count and the average are right", answer.Rows[0][0] == $"{expected.Count}" && Math.Abs(double.Parse(answer.Rows[0][1]!, System.Globalization.CultureInfo.InvariantCulture) - expected.Average(i => i * 37 % 1000 / 10.0)) < 0.001);
+        Check("the answer names the rows it was made from", answer.MadeFrom[0].Rows!.SelectMany(r => Enumerable.Range(r.From, r.To - r.From + 1)).SequenceEqual(expected.Select(i => i + 1)));
     }
 
     private static async Task<DocentCollection> Fresh(DocentClient docent, string name)

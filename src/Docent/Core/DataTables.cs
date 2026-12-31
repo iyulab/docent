@@ -41,7 +41,7 @@ internal sealed partial record DataTable(string Name, string Sheet, IReadOnlyLis
 
     /// <summary>What the cells of a column are. One code such as 0012 makes all of them words.</summary>
     /// <param name="place">Its place among the columns.</param>
-    public ColumnKind KindOf(int place)
+    public TableColumnKind KindOf(int place)
     {
         var (numbers, words, isCode) = (0, 0, false);
         foreach (var row in Rows)
@@ -55,8 +55,10 @@ internal sealed partial record DataTable(string Name, string Sheet, IReadOnlyLis
             }
         }
 
-        return numbers == 0 || isCode || words > numbers ? ColumnKind.Text : words == 0 ? ColumnKind.Number : ColumnKind.Mixed;
+        return numbers == 0 || isCode || words > numbers ? TableColumnKind.Text : words == 0 ? TableColumnKind.Number : TableColumnKind.Mixed;
     }
+
+    public TableColumn Present(DataColumn column) => new(column.Name, SheetSplitter.Name(column.Column), KindOf(Columns.Index().First(c => c.Item == column).Index));
 
     /// <summary>The tables of a workbook; none for other documents.</summary>
     public static IReadOnlyList<DataTable> Of(Extraction extraction)
@@ -148,19 +150,6 @@ internal sealed partial record DataTable(string Name, string Sheet, IReadOnlyLis
 
     [GeneratedRegex(@"^-?(\d{1,3}(,\d{3}){1,4}|0|[1-9]\d{0,14})(\.\d{1,10})?$")]
     private static partial Regex Plain();
-}
-
-/// <summary>What the cells of a column are.</summary>
-internal enum ColumnKind
-{
-    /// <summary>Words, or codes such as 0012.</summary>
-    Text,
-
-    /// <summary>Numbers only.</summary>
-    Number,
-
-    /// <summary>Numbers, and words in some rows.</summary>
-    Mixed,
 }
 
 /// <summary>Which part of a table a query was answered from.</summary>

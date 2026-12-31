@@ -13,6 +13,8 @@ internal static class TableQuery
 {
     public const int MostRows = 100, LongestSql = 20_000;
 
+    public static readonly TimeSpan MostTime = TimeSpan.FromSeconds(10);
+
     private const int LongestCell = 2_000, LongestAnswer = 30_000, LongestValue = 1_000_000;
     private const long MostMemory = 512L << 20;
 
@@ -25,6 +27,8 @@ internal static class TableQuery
 
     public static async Task<QueryAnswer> RunAsync(IReadOnlyList<DataTable> tables, string sql, TimeSpan most, CancellationToken ct)
     {
+        if (sql.Length > LongestSql) throw new QueryException("too_large", $"The query has {sql.Length} characters; at most {LongestSql} are taken.");
+        if (string.IsNullOrWhiteSpace(sql)) throw new QueryException("only_select", "There is no SELECT in the query.");
         await Turn.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -129,7 +133,7 @@ internal static class TableQuery
         {
             var kinds = table.Columns.Select((_, i) => table.KindOf(i)).ToArray();
             using var create = connection.CreateCommand();
-            create.CommandText = $"CREATE TABLE {Quote(table.Name)} ({Quote(DataTable.RowNumber)} INTEGER{string.Concat(table.Columns.Select((c, i) => $", {Quote(c.Name)} {(kinds[i] == ColumnKind.Text ? "TEXT" : "NUMERIC")}"))})";
+            create.CommandText = $"CREATE TABLE {Quote(table.Name)} ({Quote(DataTable.RowNumber)} INTEGER{string.Concat(table.Columns.Select((c, i) => $", {Quote(c.Name)} {(kinds[i] == TableColumnKind.Text ? "TEXT" : "NUMERIC")}"))})";
             create.ExecuteNonQuery();
             using var insert = connection.CreateCommand();
             insert.CommandText = $"INSERT INTO {Quote(table.Name)} VALUES ({string.Join(',', Enumerable.Range(0, kinds.Length + 1).Select(i => $"$p{i}"))})";
@@ -140,7 +144,7 @@ internal static class TableQuery
                 ct.ThrowIfCancellationRequested();
                 values[0].Value = row.Row;
                 for (var i = 0; i < kinds.Length; i++)
-                    values[i + 1].Value = row.Cells[i] is not { } cell ? DBNull.Value : kinds[i] == ColumnKind.Text ? cell.Text : (object?)cell.Value ?? cell.Text;
+                    values[i + 1].Value = row.Cells[i] is not { } cell ? DBNull.Value : kinds[i] == TableColumnKind.Text ? cell.Text : (object?)cell.Value ?? cell.Text;
                 insert.ExecuteNonQuery();
             }
         }

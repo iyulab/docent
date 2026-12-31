@@ -58,6 +58,8 @@ public abstract class ServerTests : IAsyncLifetime
                      ("GET", "/v1/collections/secret", "/v1/collections/nosuch"),
                      ("DELETE", "/v1/collections/secret?confirm=secret", "/v1/collections/nosuch?confirm=nosuch"),
                      ("GET", "/v1/collections/secret/documents/a.txt", "/v1/collections/nosuch/documents/a.txt"),
+                     ("GET", "/v1/collections/secret/tables/a.txt", "/v1/collections/nosuch/tables/a.txt"),
+                     ("GET", "/v1/collections/shared/tables/b.txt", "/v1/collections/shared/tables/c.txt"),
                      ("GET", "/v1/collections/shared/documents/a.txt", "/v1/collections/shared/documents/b.txt"),
                      ("DELETE", "/v1/collections/shared/documents/a.txt", "/v1/collections/shared/documents/b.txt"),
                      ("GET", $"/v1/collections/shared/passages/{id}", "/v1/collections/shared/passages/0123456789abcdef0123456789abcdef/1/1"),
@@ -71,6 +73,27 @@ public abstract class ServerTests : IAsyncLifetime
 
         Assert.DoesNotContain("secret", (await SendAsync(mine, "GET", "/v1/collections")).Body);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(theirs, "GET", "/v1/collections/secret/documents/a.txt")).Status);
+    }
+
+    [Fact]
+    public async Task A_read_key_asks_the_tables_of_a_workbook_over_plain_http()
+    {
+        await SendAsync(await KeyAsync("t1", "write"), "PUT", "/v1/collections/lists", "{}");
+        await using var writer = await DocentClient.OpenAsync($"Endpoint={_server.Address};Key={await KeyAsync("t1", "write")}");
+        await (await writer.Collections.GetAsync("lists")).Documents.PutAsync("창고/재고.xlsx", Docent.Quickstart.Workbook.Write(("재고", [["창고", "수량"], ["북", "10"], ["남", "2"], ["북", "7"]])));
+        var read = await KeyAsync("t1", "read");
+
+        var (status, tables) = await SendAsync(read, "GET", "/v1/collections/lists/tables/창고/재고.xlsx");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("""{"name":"재고","sheet":"재고","row_count":3,"columns":[{"name":"창고","letter":"A","kind":"text"},{"name":"수량","letter":"B","kind":"number"}],"columns_left_out":0}""", tables);
+
+        var (answered, answer) = await SendAsync(read, "POST", "/v1/collections/lists/tables/창고%2F재고.xlsx", """{"sql":"SELECT sum(수량) AS n FROM 재고 WHERE 창고 = '북'"}""");
+        Assert.Equal(HttpStatusCode.OK, answered);
+        Assert.Contains("\"columns\":[\"n\"],\"rows\":[[\"17\"]],\"is_more\":false", answer);
+        Assert.Contains("\"rows\":[{\"from\":2,\"to\":2},{\"from\":4,\"to\":4}],\"row_count\":2", answer);
+
+        foreach (var (rule, body) in new[] { ("only_select", "{}"), ("invalid_sql", """{"sql":"SELECT 무게 FROM 재고"}"""), ("only_select", """{"sql":"DROP TABLE 재고"}""") })
+            Refused(HttpStatusCode.BadRequest, rule, await SendAsync(read, "POST", "/v1/collections/lists/tables/창고/재고.xlsx", body));
     }
 
     [Fact]

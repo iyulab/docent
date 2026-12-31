@@ -201,6 +201,16 @@ internal sealed record WindowBody(IReadOnlyList<PassageBody> Passages, int Posit
 
 internal sealed record StoredDocumentBody(DocumentBody Document, string Text, IReadOnlyList<PassageBody> Passages);
 
+internal sealed record TablesBody(DocumentBody Document, IReadOnlyList<DocumentTable> Tables);
+
+internal sealed record TableQueryBody(string? Sql);
+
+internal sealed record TableAnswerBody(
+    DocumentBody Document, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string?>> Rows, bool IsMore, IReadOnlyList<TableSource> MadeFrom, IReadOnlyList<int> TotalRows)
+{
+    public static TableAnswerBody From(TableAnswer a) => new(DocumentBody.From(a.Document), a.Columns, a.Rows, a.IsMore, a.MadeFrom, a.TotalRows);
+}
+
 /// <summary>One step of a client that brings a collection in step with a folder on its side. Each call uses the fields it needs.</summary>
 internal sealed record FolderCall(
     string? Id = null, IReadOnlyCollection<string>? Ids = null, string? Name = null, string? To = null, string? Folder = null, long Run = 0,
