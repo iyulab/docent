@@ -13,7 +13,7 @@ internal static partial class Fusion
     /// <summary>The vector leg's share where the words decide.</summary>
     private const double WordsDecide = 0.4;
 
-    /// <summary>In how many passages a code may stand and still tell one from the others.</summary>
+    /// <summary>In how many passages a code or a name may stand and still tell one from the others.</summary>
     private const int Few = 10;
 
     /// <summary>The vector leg's share where the words match only by chance.</summary>
@@ -58,8 +58,8 @@ internal static partial class Fusion
 
     /// <summary>
     /// The vector leg's share. One or two words are most often a name or an identifier, which the words find; more are
-    /// a question, which the meaning finds better. A Korean question about a code that only a few passages hold is
-    /// about those passages, so there the words decide as well.
+    /// a question, which the meaning finds better. A Korean question about a code, or a name in Latin letters, that only a
+    /// few passages hold is about those passages, so there the words decide as well.
     /// <para>
     /// When what the words found first is nearly all strange to the vector leg, the words matched by chance, as they do
     /// when the question is in another language than the passages. Then the meaning decides. A code that few passages
@@ -73,6 +73,7 @@ internal static partial class Fusion
         var korean = query.Any(c => c is >= '\uAC00' and <= '\uD7A3');
         var share = korean || words > 5 ? 0.6 : 0.5;
         if (Codes(query).Any(NamesFew)) return korean ? WordsDecide : share;
+        if (korean && Names(query).Any(NamesFew)) return WordsDecide;
         return ByChance(legs) ? MeaningDecides : share;
 
         bool NamesFew(string code) => legs.Keyword.Count(m => m.Text is not null && Holds(m.Text, code)) is > 0 and <= Few;
@@ -91,6 +92,13 @@ internal static partial class Fusion
     /// </summary>
     private static IEnumerable<string> Codes(string query) =>
         Code().Matches(query).Select(m => m.Value).Where(w => w.Any(char.IsAsciiDigit) && w.Any(char.IsAsciiLetter));
+
+    /// <summary>
+    /// The query's words of three or more Latin letters and nothing else, such as EasyShare. Only a question in another
+    /// script sets them apart.
+    /// </summary>
+    private static IEnumerable<string> Names(string query) =>
+        Code().Matches(query).Select(m => m.Value).Where(w => w.Length > 2 && w.All(char.IsAsciiLetter));
 
     /// <summary>Whether the code stands in the text by itself, not as a part of a longer one.</summary>
     private static bool Holds(string text, string code)

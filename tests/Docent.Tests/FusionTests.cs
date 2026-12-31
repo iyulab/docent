@@ -46,6 +46,11 @@ public sealed class FusionTests
     [InlineData("E-4102가 뜨면 어떻게 하나요", "E-4102", 11, "meaning")] // many passages hold it: it tells none of them apart
     [InlineData("E-4102가 뜨면 어떻게 하나요", "E-41020 and SE-4102", 1, "meaning")] // other codes
     [InlineData("E-4102가 뜨면 어떻게 하나요", "뜨면 끈다", 1, "meaning")] // no passage holds it
+    [InlineData("EasyShare는 어디에 쓰는 건가요", "사진은 easyshare 로 옮긴다", 10, "words")] // a name in Latin letters
+    [InlineData("EasyShare는 어디에 쓰는 건가요", "EasyShare", 11, "meaning")]
+    [InlineData("EasyShare는 어디에 쓰는 건가요", "EasyShares", 1, "meaning")]
+    [InlineData("OK는 언제 눌러야 하나요", "OK", 1, "meaning")] // too short for a name
+    [InlineData("what does the plan say about EasyShare", "EasyShare", 1, "meaning")] // nothing sets it apart in such a question
     [InlineData("2024년 예산은 언제 확정되나요", "2024", 1, "meaning")] // a plain number is a year or an amount
     public void A_code_in_a_question_decides_when_few_passages_hold_it(string query, string text, int holders, string first)
     {
