@@ -9,7 +9,8 @@ namespace Docent.Core;
 /// <param name="End">After its last character.</param>
 /// <param name="LastColumn">The last column it reaches into, when cells are merged.</param>
 /// <param name="LastRow">The last row it reaches into.</param>
-internal readonly record struct SheetCell(int Column, int Start, int End, int LastColumn, int LastRow);
+/// <param name="Number">The number the file has there; null when it has words.</param>
+internal readonly record struct SheetCell(int Column, int Start, int End, int LastColumn, int LastRow, double? Number = null);
 
 /// <summary>Where a line of a workbook's text stands in it.</summary>
 /// <param name="Sheet">The number of its sheet in <see cref="Extraction.Sheets"/>.</param>
@@ -181,7 +182,8 @@ internal sealed class SheetSplitter(Extraction extraction, Func<string, string, 
         return firstColumn == lastColumn && firstRow == lastRow ? first : $"{first}:{Name(lastColumn)}{lastRow.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private static string Name(int column)
+    /// <summary>The letters of a column, from 1.</summary>
+    internal static string Name(int column)
     {
         var name = new StringBuilder();
         for (; column > 0; column = (column - 1) / 26) name.Insert(0, (char)('A' + (column - 1) % 26));

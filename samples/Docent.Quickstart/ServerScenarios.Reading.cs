@@ -65,7 +65,7 @@ internal sealed partial class ServerScenarios
         foreach (var part in new[] { "pictures", "sheets", "slides" }) folder.CopyIn(part);
         await manuals.Documents.SyncFolderAsync(folder.Path);
         await using var agent = await AgentAsync(server, "read");
-        Check("there are still three tools", (await agent.ListToolsAsync()).Count == 3);
+        Check("there are still five tools", (await agent.ListToolsAsync()).Count == 5);
         var found = await CallAsync(agent, "search", new { query = "V-13 밸브는 며칠마다 점검하나요?", limit = 1 });
         Show(Words(found));
         foreach (var (tool, answer) in new[] { ("search", found), ("fetch", await CallAsync(agent, "fetch", new { id = Text(Passages(found)[0], "id"), before = 0, after = 0 })) })

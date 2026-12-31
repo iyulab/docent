@@ -293,7 +293,7 @@ public sealed class SheetReaderTests
     }
 
     /// <summary>The workbook with the XML of a part changed, or added: its first sheet if none is named.</summary>
-    private static byte[] Edit(byte[] workbook, Func<string, string> change, string part = "xl/worksheets/sheet1.xml")
+    internal static byte[] Edit(byte[] workbook, Func<string, string> change, string part = "xl/worksheets/sheet1.xml")
     {
         using var file = new MemoryStream();
         file.Write(workbook);

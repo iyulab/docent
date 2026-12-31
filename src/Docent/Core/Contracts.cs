@@ -3,7 +3,7 @@ namespace Docent.Core;
 /// <summary>What an instance knows about itself.</summary>
 internal sealed record InstanceFacts(int Format, string State, EmbeddingSpace Space, InstanceLimits Limits)
 {
-    public const int CurrentFormat = 3;
+    public const int CurrentFormat = 4;
     public const string Creating = "creating";
     public const string Ready = "ready";
 }

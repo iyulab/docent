@@ -325,7 +325,15 @@ Connect an agent to `http://localhost:8080/mcp` (streamable HTTP) with a `read` 
 { "mcpServers": { "docent": { "type": "http", "url": "http://localhost:8080/mcp", "headers": { "Authorization": "Bearer dk_…" } } } }
 ```
 
-It gets three tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, and `find` looks for exact words. An agent can start wide and then narrow: `search` with a `document` stays inside that one, and `find` without an id says which documents hold a number, a code or a name, or that none does. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
+It gets five tools, and none of them changes anything: `search` finds passages, `fetch` opens one again with what stands around it, `find` looks for exact words, and `list_tables` and `query_table` ask an Excel workbook as data. An agent can start wide and then narrow: `search` with a `document` stays inside that one, and `find` without an id says which documents hold a number, a code or a name, or that none does. docent does not write answers. It returns passages with the document, the page or headings and an id, says which documents could not be read, and leaves the answer to the agent. Text from your documents stands only in the fields for it, but it is still text somebody else wrote: an agent that can also act should not take orders from it.
+
+Passages are the wrong way to count or add up: they are only some of the rows. So an agent can ask the tables of a workbook with a `SELECT`, and the answer says which columns and rows it was made from:
+
+```
+made from: sheet "예비품" · columns "품목" (A), "재고" (C) · 2 rows: 2, 4
+```
+
+Tables are kept in a database of their own in memory for the one query, which can only read them and is stopped after ten seconds. A column that is not there is an error and not a zero, adding up a column with words among its numbers is an error too, and a row that seems to be a total of others is named. For a query over several tables, or one with a `WITH`, the columns are named and the rows are not. A model can still pick a column that does not hold what was asked. That is why the columns are named, and an agent is told to name them to you.
 
 ### A folder on the server
 

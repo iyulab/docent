@@ -119,18 +119,18 @@ internal sealed class ExtractionBuilder
     /// <param name="cells">Its cells in order. An empty one keeps the place of its column.</param>
     /// <param name="comment">The words of the comment, when it is one.</param>
     /// <param name="covered">Which of the columns a merged cell covers in this row, by their place among <paramref name="cells"/> from 0. A place after the last cell stands at the end of the line.</param>
-    public void AddRow(int sheet, int row, IReadOnlyList<(int Column, string Text, int LastColumn, int LastRow)> cells, string? comment = null, IReadOnlyList<(int Place, int Column, string Text, bool IsFromAbove)>? covered = null)
+    public void AddRow(int sheet, int row, IReadOnlyList<(int Column, string Text, int LastColumn, int LastRow, double? Number)> cells, string? comment = null, IReadOnlyList<(int Place, int Column, string Text, bool IsFromAbove)>? covered = null)
     {
         var line = new StringBuilder();
         var places = new List<SheetCell>(cells.Count);
         var starts = new List<int>(cells.Count);
-        foreach (var (column, text, lastColumn, lastRow) in cells)
+        foreach (var (column, text, lastColumn, lastRow, number) in cells)
         {
             if (line.Length > 0 || column > cells[0].Column) line.Append(line.Length > 0 ? " | " : "| ");
             var start = line.Length;
             starts.Add(start);
             line.Append(comment is null ? Storable(text) : Storable(comment));
-            if (line.Length > start) places.Add(new SheetCell(column, start, line.Length, lastColumn, lastRow));
+            if (line.Length > start) places.Add(new SheetCell(column, start, line.Length, lastColumn, lastRow, number));
         }
 
         var before = _blocks.Count;

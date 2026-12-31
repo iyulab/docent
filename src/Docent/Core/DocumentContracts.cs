@@ -80,6 +80,9 @@ internal interface IDocumentStore
 
     Task<(DocumentRow Row, string Text)?> ReadTextAsync(string uid, string id, CancellationToken ct);
 
+    /// <summary>The tables of a workbook as data; null for other documents and for those that are not there.</summary>
+    Task<IReadOnlyList<DataTable>?> ReadTablesAsync(string uid, string id, CancellationToken ct);
+
     /// <summary>The readable documents whose text holds all of the given strings, by name. ASCII capitals in the text count as small letters; the strings have none.</summary>
     Task<IReadOnlyList<DocumentRow>> ListHoldingAsync(string uid, IReadOnlyCollection<string> strings, CancellationToken ct);
 

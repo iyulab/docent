@@ -14,7 +14,7 @@ internal static partial class SheetReader
 
     private sealed record Row(int Number, IReadOnlyList<Cell> Cells, bool IsHidden = false, int Uncalculated = 0, int Unshown = 0);
 
-    private readonly record struct Cell(int Column, string Text, string? Comment, int LastColumn, int LastRow);
+    private readonly record struct Cell(int Column, string Text, string? Comment, int LastColumn, int LastRow, double? Number);
 
     public static Extraction Read(byte[] content)
     {
@@ -58,11 +58,11 @@ internal static partial class SheetReader
                         var filled = row.Cells.Where(c => c.Text.Length > 0).ToDictionary(c => c.Column);
                         if (filled.Count == 0) continue;
                         var last = filled.Keys.Max();
-                        builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow) : (c, "", c, row.Number))], covered: covered.GetValueOrDefault(row.Number));
+                        builder.AddRow(sheets.Count - 1, row.Number, [.. columns.TakeWhile(c => c <= last).Select(c => filled.TryGetValue(c, out var cell) ? (c, cell.Text, cell.LastColumn, cell.LastRow, cell.Number) : (c, "", c, row.Number, null))], covered: covered.GetValueOrDefault(row.Number));
                     }
 
                     foreach (var row in table)
-                        foreach (var cell in row.Cells.Where(c => c.Comment is not null)) builder.AddRow(sheets.Count - 1, row.Number, [(cell.Column, "", cell.LastColumn, cell.LastRow)], cell.Comment);
+                        foreach (var cell in row.Cells.Where(c => c.Comment is not null)) builder.AddRow(sheets.Count - 1, row.Number, [(cell.Column, "", cell.LastColumn, cell.LastRow, null)], cell.Comment);
                 }
             }
 
@@ -100,7 +100,7 @@ internal static partial class SheetReader
                 if (shown is "" && !(cell.Part("number") is not null && cell.Number("number") == 0)) unshown++;
                 var comment = cell.Word("comment")?.Trim();
                 if (cell.Is("uncalculated")) uncalculated++;
-                if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, column + Math.Max((int)cell.Number("col_span"), 1) - 1, Math.Max((int)cell.Number("sheet_last_row"), number)));
+                if (text.Length > 0 || comment is { Length: > 0 }) cells.Add(new Cell(column, text, comment is { Length: > 0 } ? comment : null, column + Math.Max((int)cell.Number("col_span"), 1) - 1, Math.Max((int)cell.Number("sheet_last_row"), number), cell.Part("number") is null ? null : cell.Number("number")));
             }
 
             // What a filter hides for now is in the list all the same.

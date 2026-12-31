@@ -40,7 +40,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             from_folder INTEGER NOT NULL, hash TEXT, size BIGINT NOT NULL, modified BIGINT NOT NULL, reader TEXT NOT NULL,
             state TEXT NOT NULL, reason TEXT, detail TEXT, attributes TEXT NOT NULL, text TEXT NOT NULL, digest TEXT NOT NULL,
             passages BIGINT NOT NULL, version BIGINT NOT NULL, indexed_version BIGINT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
-            lease_owner TEXT, lease_until DOUBLE PRECISION, pages TEXT, PRIMARY KEY (collection_uid, id), UNIQUE (collection_uid, name_key));
+            lease_owner TEXT, lease_until DOUBLE PRECISION, pages TEXT, tables TEXT, PRIMARY KEY (collection_uid, id), UNIQUE (collection_uid, name_key));
         CREATE INDEX IF NOT EXISTS documents_lagging ON {p}documents (collection_uid, id) WHERE indexed_version <> version;
         CREATE TABLE IF NOT EXISTS {p}passages (
             id TEXT PRIMARY KEY, document_id TEXT NOT NULL, version BIGINT NOT NULL, ordinal INTEGER NOT NULL, start_at INTEGER NOT NULL,
@@ -54,7 +54,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         """;
 
     /// <summary>The columns that instances of earlier formats lack.</summary>
-    public static IReadOnlyList<(string Table, string Column)> Added { get; } = [("documents", "pages"), ("passages", "origin"), ("passages", "search_text")];
+    public static IReadOnlyList<(string Table, string Column)> Added { get; } = [("documents", "pages"), ("documents", "tables"), ("passages", "origin"), ("passages", "search_text")];
 
     /// <summary>Removes a collection's documents within the transaction that removes the collection.</summary>
     public static string DeleteAll(string p) => $"""
@@ -75,6 +75,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             ("state", readable ? DocumentRow.Readable : DocumentRow.Unreadable), ("reason", draft.Extraction.Reason), ("detail", draft.Extraction.Detail),
             ("attributes", draft.Attributes), ("text", draft.Extraction.Text), ("digest", Digest(draft)), ("passages", (long)draft.Passages.Count), ("now", now),
             ("pages", draft.Extraction.Pages is { } facts ? JsonSerializer.Serialize(facts) : null),
+            ("tables", readable && DataTable.Of(draft.Extraction) is { Count: > 0 } tables ? JsonSerializer.Serialize(tables, Plain) : null),
         ];
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -86,21 +87,21 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
 
         // Where there is nothing to load, nothing is behind.
         var written = await OneAsync(PutOutcome.Created, $"""
-            INSERT INTO {_p}documents (collection_uid, id, name, name_key, from_folder, hash, size, modified, reader, state, reason, detail, attributes, text, digest, passages, version, indexed_version, created_at, updated_at, pages)
-            VALUES (@uid, @id, @name, @key, @from_folder, @hash, @size, @modified, @reader, @state, @reason, @detail, COALESCE(@attributes, '{"{}"}'), @text, @digest, @passages, 1, {(readable ? 0 : 1)}, @now, @now, @pages)
+            INSERT INTO {_p}documents (collection_uid, id, name, name_key, from_folder, hash, size, modified, reader, state, reason, detail, attributes, text, digest, passages, version, indexed_version, created_at, updated_at, pages, tables)
+            VALUES (@uid, @id, @name, @key, @from_folder, @hash, @size, @modified, @reader, @state, @reason, @detail, COALESCE(@attributes, '{"{}"}'), @text, @digest, @passages, 1, {(readable ? 0 : 1)}, @now, @now, @pages, @tables)
             ON CONFLICT (collection_uid, name_key) DO NOTHING RETURNING id, version, indexed_version
             """).ConfigureAwait(false)
             ?? await AmendAsync().ConfigureAwait(false)
             ?? await OneAsync(PutOutcome.Replaced, $"""
             UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail,
-                attributes = COALESCE(@attributes, attributes), text = @text, digest = @digest, passages = @passages, version = version + 1, updated_at = @now, pages = @pages
+                attributes = COALESCE(@attributes, attributes), text = @text, digest = @digest, passages = @passages, version = version + 1, updated_at = @now, pages = @pages, tables = @tables
             WHERE collection_uid = @uid AND name_key = @key AND (digest <> @digest OR attributes <> COALESCE(@attributes, attributes)) RETURNING id, version, indexed_version
             """).ConfigureAwait(false);
         if (written is null)
         {
             // The file may differ while its text does not, and what was withheld shows again.
             written = await OneAsync(PutOutcome.Unchanged, $"""
-                UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail, pages = @pages
+                UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail, pages = @pages, tables = @tables
                 WHERE collection_uid = @uid AND name_key = @key RETURNING id, version, indexed_version
                 """).ConfigureAwait(false);
         }
@@ -152,7 +153,7 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
             WrittenDocument? result = null;
             await foreach (var row in QueryAsync(connection, $"""
                 UPDATE {_p}documents SET from_folder = @from_folder, hash = @hash, size = @size, modified = @modified, reader = @reader, state = @state, reason = @reason, detail = @detail,
-                    digest = @digest, updated_at = @now, pages = @pages
+                    digest = @digest, updated_at = @now, pages = @pages, tables = @tables
                 WHERE collection_uid = @uid AND name_key = @key AND version = @seen AND text = @text RETURNING id, version, indexed_version
                 """, [.. values, ("seen", known.Version)], ct, transaction).ConfigureAwait(false))
                 result = new WrittenDocument(row.GetString(0), row.GetInt64(1), PutOutcome.Replaced, row.GetInt64(2));
@@ -229,6 +230,14 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
         await foreach (var row in QueryAsync(connection, $"SELECT {Columns}, d.text FROM {_p}documents d WHERE d.collection_uid = @uid AND d.id = @id", [("uid", uid), ("id", id)], ct).ConfigureAwait(false))
             found = (ReadDocument(row, 0), row.GetString(16));
         return found;
+    });
+
+    public Task<IReadOnlyList<DataTable>?> ReadTablesAsync(string uid, string id, CancellationToken ct) => Guard<IReadOnlyList<DataTable>?>(async () =>
+    {
+        string? tables = null;
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
+        await foreach (var row in QueryAsync(connection, $"SELECT tables FROM {_p}documents WHERE collection_uid = @uid AND id = @id AND state = '{DocumentRow.Readable}'", [("uid", uid), ("id", id)], ct).ConfigureAwait(false)) tables = Text(row, 0);
+        return tables is null ? null : JsonSerializer.Deserialize<DataTable[]>(tables, Plain);
     });
 
     public Task<IReadOnlyList<PassageRow>> ReadPassagesAsync(string id, long version, int from, int to, CancellationToken ct) => Guard<IReadOnlyList<PassageRow>>(async () =>
@@ -334,6 +343,9 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     private static string Key(string name) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
 
     private static string? Origin(PassageOrigin? origin) => origin is null ? null : JsonSerializer.Serialize(origin, Sparse);
+
+    /// <summary>Letters of any language as they are: escaped, Korean takes three times the room.</summary>
+    private static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static readonly JsonSerializerOptions Sparse = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 

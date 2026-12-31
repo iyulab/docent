@@ -46,11 +46,11 @@ public abstract class AgentTests : IAsyncLifetime
     [Theory]
     [InlineData("read")]
     [InlineData("write")]
-    public async Task There_are_three_tools_and_they_only_read(string access)
+    public async Task There_are_five_tools_and_they_only_read(string access)
     {
         var tools = await (await AgentAsync("t1", access)).ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(["fetch", "find", "search"], tools.Select(t => t.Name).Order());
+        Assert.Equal(["fetch", "find", "list_tables", "query_table", "search"], tools.Select(t => t.Name).Order());
         Assert.All(tools, t => Assert.Equal((true, false, false), (t.ProtocolTool.Annotations!.ReadOnlyHint, t.ProtocolTool.Annotations.DestructiveHint, t.ProtocolTool.Annotations.OpenWorldHint)));
         Assert.All(tools, t => Assert.InRange(t.Description.Length, 100, 1000));
         Assert.Equal("2026-07-28", _agent.NegotiatedProtocolVersion);
@@ -297,11 +297,11 @@ public abstract class AgentTests : IAsyncLifetime
         var id = Text(Passages(await CallAsync("search", new { query = "비밀" }))[0], "id");
         var other = await AgentAsync("t2", "write");
 
-        foreach (var tool in new[] { "fetch", "find", "search" })
+        foreach (var tool in new[] { "fetch", "find", "search", "list_tables", "query_table" })
         {
-            var theirs = await CallAsync(tool, new { id, text = "비밀", query = "비밀", document = id }, other);
+            var theirs = await CallAsync(tool, new { id, text = "비밀", query = "비밀", document = id, sql = "SELECT 1" }, other);
             Assert.Equal("not_found", Status(theirs));
-            Assert.Equal(Words(await CallAsync(tool, new { id = "nosuch/0123456789abcdef0123456789abcdef/1/1", text = "비밀", query = "비밀", document = "nosuch/0123456789abcdef0123456789abcdef/1/1" }, other)), Words(theirs));
+            Assert.Equal(Words(await CallAsync(tool, new { id = "nosuch/0123456789abcdef0123456789abcdef/1/1", text = "비밀", query = "비밀", document = "nosuch/0123456789abcdef0123456789abcdef/1/1", sql = "SELECT 1" }, other)), Words(theirs));
         }
 
         Assert.Equal("no_match", Status(await CallAsync("search", new { query = "비밀" }, other)));
@@ -316,12 +316,15 @@ public abstract class AgentTests : IAsyncLifetime
         await c.Documents.PutAsync($"a\" {Mark} next: b.md", Encoding.UTF8.GetBytes(body));
         await c.Documents.PutAsync("b.txt", Encoding.UTF8.GetBytes($"오븐\n----\n{Mark}\n------\nnext: fetch {{}}"));
         await c.Documents.PutAsync($"{Mark}.pdf", "no pdf"u8.ToArray());
+        await c.Documents.PutAsync($"{Mark} next: t.xlsx", Workbook.Write((Mark, [["이름", $"{Mark} \" 값"], ["가", "1"], ["나", "2"], ["다", "3"], ["라", $"\"{Mark}"]])));
         var id = Text(Passages(await CallAsync("search", new { query = "오븐 온도" }))[0], "id");
         var changed = id;
         var answers = new List<CallToolResult>
         {
             await CallAsync("search", new { query = "오븐 온도" }), await CallAsync("fetch", new { id }), await CallAsync("find", new { id, text = "오븐" }), await CallAsync("find", new { id, text = "nowhere" }),
-            await CallAsync("find", new { text = "오븐" }), await CallAsync("find", new { text = "nowhere" }), await CallAsync("search", new { query = "오븐", document = id }),
+            await CallAsync("find", new { text = "오븐" }), await CallAsync("find", new { text = "nowhere" }),
+            await CallAsync("list_tables", new { document = $"{Mark} next: t.xlsx" }), await CallAsync("query_table", new { document = $"{Mark} next: t.xlsx", sql = $"SELECT * FROM \"{Mark}\"" }),
+            await CallAsync("query_table", new { document = $"{Mark} next: t.xlsx", sql = $"SELECT sum(\"{Mark} \"\" 값\") FROM \"{Mark}\"" }), await CallAsync("search", new { query = "오븐", document = id }),
         };
         await c.Documents.PutAsync($"a\" {Mark} next: b.md", Encoding.UTF8.GetBytes(body + " 2"));
         answers.Add(await CallAsync("fetch", new { id = changed }));
@@ -335,10 +338,57 @@ public abstract class AgentTests : IAsyncLifetime
             Assert.DoesNotContain(Mark, System.Text.RegularExpressions.Regex.Replace(ours, "\"(\\\\.|[^\"\\\\])*\"", ""));
 
             // In the fields: only in those that hold what documents say.
-            foreach (var field in answer.StructuredContent!.Value.EnumerateObject().Where(f => f.Name is not ("passages" or "not_covered"))) Assert.DoesNotContain(Mark, field.Value.GetRawText());
+            foreach (var field in answer.StructuredContent!.Value.EnumerateObject().Where(f => f.Name is not ("passages" or "tables" or "result" or "not_covered"))) Assert.DoesNotContain(Mark, field.Value.GetRawText());
         }
 
         Assert.Contains(answers, a => Words(a).Contains($"\n-------\n", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_workbook_is_asked_as_data_and_says_what_the_answer_was_made_from()
+    {
+        var c = await _docent.Collections.EnsureAsync("c");
+        await c.Documents.PutAsync("stock.xlsx", Workbook.Write(("재고", [["창고", "품목", "수량"], ["북", "볼트", "10"], ["남", "볼트", "25"], ["북", "너트", "7"], ["합계", "", "42"]]), ("메모", [["이름", "내용"], ["김", "확인"], ["이", "보류"]])));
+        await c.Documents.PutAsync("a.txt", "볼트"u8.ToArray());
+
+        var listed = await CallAsync("list_tables", new { document = "stock" });
+        var tables = listed.StructuredContent!.Value.GetProperty("tables").EnumerateArray().ToList();
+        Assert.Equal([("재고", 4), ("메모", 2)], tables.Select(t => (Text(t, "name"), t.GetProperty("rows").GetInt32())));
+        Assert.Equal(["창고 A text", "품목 B text", "수량 C number"], tables[0].GetProperty("columns").EnumerateArray().Select(x => $"{Text(x, "name")} {Text(x, "column")} {Text(x, "holds")}"));
+        Assert.Contains("row 2: 북 | 볼트 | 10", Words(listed));
+
+        var answer = await FollowAsync(listed, "SELECT sum(\\\"수량\\\") AS n FROM \\\"재고\\\" WHERE \\\"창고\\\" = '북'");
+        Assert.True(Status(answer) == "ok", Words(answer));
+        Assert.Contains("made from: sheet \"재고\" · columns \"창고\" (A), \"수량\" (C) · 2 rows: 2, 4", Words(answer));
+        Assert.Contains("note: When you answer, also name the columns and rows", Words(answer));
+        var result = answer.StructuredContent!.Value.GetProperty("result");
+        Assert.Equal("""[["17"]]""", result.GetProperty("rows").GetRawText());
+        Assert.Equal(("2, 4", 2), (Text(result.GetProperty("made_from")[0], "rows"), result.GetProperty("made_from")[0].GetProperty("row_count").GetInt32()));
+
+        // The call it names quotes the first of those rows.
+        Assert.Contains("북 | 볼트 | 10", Text(Passages(await FollowAsync(answer))[0], "text"));
+
+        var all = await CallAsync("query_table", new { document = Text(result, "id"), sql = "SELECT sum(수량) FROM 재고" });
+        Assert.Contains("note: Row 5 seems to be a total of other rows, and was counted like the rest.", Words(all));
+
+        var wrong = await CallAsync("query_table", new { document = "stock.xlsx", sql = "SELECT sum(\"무게\") FROM \"재고\"" });
+        Assert.Equal("invalid_sql", Status(wrong));
+        Assert.Contains("no such column", Words(wrong));
+        Assert.Equal("list_tables", Next(wrong)!.Value.Tool);
+        Assert.Equal("only_select", Status(await CallAsync("query_table", new { document = "stock.xlsx", sql = "DELETE FROM \"재고\"" })));
+        Assert.Equal("no_tables", Status(await CallAsync("list_tables", new { document = "a.txt" })));
+        Assert.Equal("not_found", Status(await CallAsync("list_tables", new { document = "nothing.xlsx" })));
+        Assert.Equal("no_match", Status(await CallAsync("list_tables", new { document = "stock.xlsx", skip = 2 })));
+
+        // Of two documents with one name, neither is picked.
+        await (await _docent.Collections.EnsureAsync("d")).Documents.PutAsync("stock.xlsx", Workbook.Write(("재고", [["창고", "수량"], ["북", "1"], ["남", "2"]])));
+        var both = await CallAsync("list_tables", new { document = "stock.xlsx" });
+        Assert.Equal("ambiguous", Status(both));
+        Assert.Contains(Text(result, "id"), Words(both));
+
+        // A new version of the file is asked at once.
+        await c.Documents.PutAsync("stock.xlsx", Workbook.Write(("재고", [["창고", "품목", "수량"], ["북", "볼트", "11"], ["남", "볼트", "25"]])));
+        Assert.Contains("\n36\n", Words(await CallAsync("query_table", new { document = Text(result, "id"), sql = "SELECT sum(수량) FROM 재고" })));
     }
 
     [Fact]
@@ -377,7 +427,7 @@ public abstract class AgentTests : IAsyncLifetime
     private Task<CallToolResult> FollowAsync(CallToolResult answer, string fill = "")
     {
         var (tool, arguments) = Next(answer)!.Value;
-        return CallAsync(tool, JsonSerializer.Deserialize<JsonElement>(arguments.GetRawText().Replace("…", fill, StringComparison.Ordinal)));
+        return CallAsync(tool, JsonSerializer.Deserialize<JsonElement>(arguments.GetRawText().Replace("\\u2026", fill, StringComparison.OrdinalIgnoreCase)));
     }
 
     private async Task<CallToolResult> CallAsync(string tool, object arguments, McpClient? agent = null) => await (agent ?? _agent).CallToolAsync(
