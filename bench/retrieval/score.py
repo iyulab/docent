@@ -74,9 +74,9 @@ def by_score(weight):
     return fuse
 
 
-def names_few(query, k):
-    """Whether a word with both a letter and a digit stands by itself in one to ten of the passages the words found."""
-    codes = [w for w in re.findall(r"[A-Za-z0-9]+(?:[-_./]+[A-Za-z0-9]+)*", query) if re.search("[0-9]", w) and re.search("[A-Za-z]", w)]
+def names_few(query, k, wanted):
+    """Whether a word of the wanted kind stands by itself in one to ten of the passages the words found."""
+    codes = [w for w in re.findall(r"[A-Za-z0-9]+(?:[-_./]+[A-Za-z0-9]+)*", query) if wanted(w)]
     held = (re.compile(rf"(?<![A-Za-z0-9]){re.escape(c)}(?![A-Za-z0-9])", re.I | re.A) for c in codes)
     return any(0 < sum(bool(h.search(TEXT[d])) for d, _ in k) <= 10 for h in held)
 
@@ -87,8 +87,10 @@ def table(query, k, v):
     if words <= 2:
         return 0.4
     share = 0.6 if korean or words > 5 else 0.5
-    if names_few(query, k):
+    if names_few(query, k, lambda w: re.search("[0-9]", w) and re.search("[A-Za-z]", w)):
         return 0.4 if korean else share
+    if korean and names_few(query, k, re.compile("[A-Za-z]{3,}").fullmatch):
+        return 0.4
     by_chance = len(k) >= 10 and len({d for d, _ in k[:10]} & {d for d, _ in v[:HEAD]}) < 2
     return 0.8 if by_chance else share
 
