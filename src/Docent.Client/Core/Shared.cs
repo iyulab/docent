@@ -4,7 +4,10 @@ namespace Docent.Core;
 internal sealed record InstanceLimits(int MaxTextLength, int MaxBatchSize, int MaxResults, int MaxQueryLength, int MaxPassageLength = DocentLimits.DefaultMaxPassageLength);
 
 /// <summary>A collection. <paramref name="Uid"/> is new each time the name is created, so it also names the generation.</summary>
-internal sealed record CollectionRow(string Uid, string Namespace, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt, long Records = 0, long Lagging = 0);
+internal sealed record CollectionRow(string Uid, string Namespace, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt);
+
+/// <summary>How many records a collection holds, and how many of them have a version the index does not have yet.</summary>
+internal readonly record struct RecordCounts(long Records, long Lagging);
 
 /// <summary>One condition of a search, on normalized values: one of them is wanted (<paramref name="AnyOf"/>), or all of them.</summary>
 internal sealed record SearchCondition(string Name, IReadOnlyList<string> Values, bool AnyOf);

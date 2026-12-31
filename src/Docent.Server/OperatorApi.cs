@@ -78,8 +78,9 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
 
     private async Task<IReadOnlyList<NamespaceBody>> NamespacesAsync(string? ns, CancellationToken ct)
     {
+        var records = await instance.Core.Store.CountCollectionsAsync(ns, ct).ConfigureAwait(false);
         var documents = await instance.Core.Store.Documents.CountAsync(null, ct).ConfigureAwait(false);
         return [.. (await instance.Core.Store.ListCollectionsAsync(ns, ct).ConfigureAwait(false)).GroupBy(c => c.Namespace).Select(group => new NamespaceBody(
-            group.Key, group.Count(), group.Sum(c => c.Records), group.Sum(c => documents.GetValueOrDefault(c.Uid)?.Documents ?? 0), group.Sum(c => documents.GetValueOrDefault(c.Uid)?.Passages ?? 0)))];
+            group.Key, group.Count(), group.Sum(c => records.GetValueOrDefault(c.Uid).Records), group.Sum(c => documents.GetValueOrDefault(c.Uid)?.Documents ?? 0), group.Sum(c => documents.GetValueOrDefault(c.Uid)?.Passages ?? 0)))];
     }
 }

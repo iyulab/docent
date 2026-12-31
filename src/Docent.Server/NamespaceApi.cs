@@ -37,8 +37,9 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
             var key = await gate.EnterAsync(context, KeyAccess.Read);
             var ct = context.RequestAborted;
             var rows = await instance.Core.Store.ListCollectionsAsync(key.Namespace, ct);
+            var records = await instance.Core.Store.CountCollectionsAsync(key.Namespace, ct);
             var documents = await instance.Core.Store.Documents.CountAsync(null, ct);
-            await context.AnswerAsync(new CollectionsBody([.. rows.Select(r => CollectionBody.From(r, documents.GetValueOrDefault(r.Uid)))]));
+            await context.AnswerAsync(new CollectionsBody([.. rows.Select(r => CollectionBody.From(r, records.GetValueOrDefault(r.Uid), documents.GetValueOrDefault(r.Uid)))]));
         });
         app.MapPut(One, async (HttpContext context, string collection) =>
         {
@@ -46,9 +47,9 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
             var ct = context.RequestAborted;
             var body = context.Request.ContentLength == 0 ? new DeclareBody(null, null) : await context.JsonAsync<DeclareBody>();
             var (row, created) = await instance.EnsureAsync(key.Namespace, collection, body.Description, body.Attributes ?? [], ct);
-            await context.AnswerAsync(CollectionBody.From(row, await CountsAsync(row, ct), created), created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+            await context.AnswerAsync(await BodyAsync(row, created, ct), created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
         });
-        On(HttpMethods.Get, One, KeyAccess.Read, async (context, row, ct) => await context.AnswerAsync(CollectionBody.From(row, await CountsAsync(row, ct))));
+        On(HttpMethods.Get, One, KeyAccess.Read, async (context, row, ct) => await context.AnswerAsync(await BodyAsync(row, null, ct)));
         app.MapDelete(One, async (HttpContext context, string collection) =>
         {
             var key = await gate.EnterAsync(context, KeyAccess.Write);
@@ -201,7 +202,8 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
         return new SyncBody(status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)));
     }
 
-    private async Task<DocumentCounts?> CountsAsync(CollectionRow row, CancellationToken ct) => await instance.Core.Documents.CountsAsync(row, ct).ConfigureAwait(false);
+    private async Task<CollectionBody> BodyAsync(CollectionRow row, bool? created, CancellationToken ct) => CollectionBody.From(
+        row, await instance.Core.Store.CountCollectionAsync(row.Uid, ct).ConfigureAwait(false), await instance.Core.Documents.CountsAsync(row, ct).ConfigureAwait(false), created);
 
     /// <summary>
     /// How far the index follows one namespace. What deleted collections left behind is the operator's to see: it has no
