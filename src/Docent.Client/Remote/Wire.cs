@@ -75,10 +75,10 @@ internal sealed record CollectionBody(
     string Id, string Name, string? Description, IReadOnlyList<AttributeDefinition> Attributes, DateTimeOffset CreatedAt,
     long Records, long LaggingRecords, DocumentCounts Documents, bool? Created = null)
 {
-    public static CollectionBody From(CollectionRow row, DocumentCounts? documents, bool? created = null) =>
-        new(row.Uid, row.Name, row.Description, row.Attributes, row.CreatedAt, row.Records, row.Lagging, documents ?? DocumentCounts.None, created);
+    public static CollectionBody From(CollectionRow row, RecordCounts records, DocumentCounts? documents, bool? created = null) =>
+        new(row.Uid, row.Name, row.Description, row.Attributes, row.CreatedAt, records.Records, records.Lagging, documents ?? DocumentCounts.None, created);
 
-    public CollectionRow ToRow(string ns) => new(Id, ns, Name, Description, Attributes, CreatedAt, Records, LaggingRecords);
+    public CollectionRow ToRow(string ns) => new(Id, ns, Name, Description, Attributes, CreatedAt);
 }
 
 internal sealed record CollectionsBody(IReadOnlyList<CollectionBody> Collections);

@@ -137,7 +137,8 @@ internal sealed class LocalInstance(RecordCore core) : IDocentInstance
     private async Task<IReadOnlyList<CollectionInfo>> ListAsync(string? ns, CancellationToken ct)
     {
         var rows = await core.Store.ListCollectionsAsync(ns, ct).ConfigureAwait(false);
+        var records = await core.Store.CountCollectionsAsync(ns, ct).ConfigureAwait(false);
         var documents = await core.Store.Documents.CountAsync(null, ct).ConfigureAwait(false);
-        return [.. rows.Select(r => CollectionInfo.From(r, documents.GetValueOrDefault(r.Uid)))];
+        return [.. rows.Select(r => CollectionInfo.From(r, records.GetValueOrDefault(r.Uid), documents.GetValueOrDefault(r.Uid)))];
     }
 }

@@ -131,6 +131,26 @@ public abstract class ServerTests : IAsyncLifetime
         if (Behind is PostgresStore) Assert.DoesNotContain("t1-marker", await _store.DumpAsync());
     }
 
+    [Fact]
+    public async Task What_a_collection_holds_in_records_is_told_wherever_it_is_shown()
+    {
+        var (mine, theirs) = (await KeyAsync("t1", "write"), await KeyAsync("t2", "write"));
+        foreach (var (key, name, records) in new[] { (mine, "a", 3), (mine, "b", 1), (theirs, "a", 2) })
+        {
+            await SendAsync(key, "PUT", $"/v1/collections/{name}", "{}");
+            var put = string.Join(',', Enumerable.Range(0, records).Select(i => $$"""{"id":"r{{i}}","text":"기록 {{i}}"}"""));
+            await SendAsync(key, "POST", $"/v1/collections/{name}/records", $$"""{"records":[{{put}}]}""");
+        }
+
+        var listed = JsonDocument.Parse((await SendAsync(mine, "GET", "/v1/collections")).Body).RootElement.GetProperty("collections");
+        Assert.Equal([("a", 3, 0), ("b", 1, 0)], listed.EnumerateArray().Select(c => (c.GetProperty("name").GetString()!, c.GetProperty("records").GetInt32(), c.GetProperty("lagging_records").GetInt32())));
+        foreach (var (method, body) in new[] { ("GET", null), ("PUT", "{}") })
+            Assert.Equal(3, JsonDocument.Parse((await SendAsync(mine, method, "/v1/collections/a", body)).Body).RootElement.GetProperty("records").GetInt32());
+
+        var namespaces = JsonDocument.Parse((await SendAsync(RemoteStore.OperatorKey, "GET", "/v1/namespaces")).Body).RootElement.GetProperty("namespaces");
+        Assert.Equal([("t1", 4), ("t2", 2)], namespaces.EnumerateArray().Select(n => (n.GetProperty("namespace").GetString()!, n.GetProperty("records").GetInt32())));
+    }
+
     [Theory]
     [InlineData("a/b.txt")]
     [InlineData("a%2Fb.txt")]

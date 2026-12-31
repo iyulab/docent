@@ -91,9 +91,16 @@ internal interface IRecordStore : IAsyncDisposable
 
     Task<(CollectionRow Row, bool Created)> EnsureCollectionAsync(CollectionRow wanted, CancellationToken ct);
 
+    /// <summary>The collection of a name. Every request asks for it, so it counts nothing.</summary>
     Task<CollectionRow?> FindCollectionAsync(string ns, string name, CancellationToken ct);
 
     Task<IReadOnlyList<CollectionRow>> ListCollectionsAsync(string? ns, CancellationToken ct);
+
+    /// <summary>What the collections of a namespace, or of all, hold in records, by collection. Reads every record: for showing, not for finding.</summary>
+    Task<IReadOnlyDictionary<string, RecordCounts>> CountCollectionsAsync(string? ns, CancellationToken ct);
+
+    /// <summary>What one collection holds in records; reads all of them.</summary>
+    Task<RecordCounts> CountCollectionAsync(string uid, CancellationToken ct);
 
     /// <summary>Removes the collection and its records, and remembers that its index entries are to be purged.</summary>
     Task<bool> DeleteCollectionAsync(string uid, CancellationToken ct);

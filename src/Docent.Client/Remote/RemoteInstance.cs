@@ -66,7 +66,7 @@ internal sealed class RemoteInstance(Http http, InstanceBody about) : IDocentIns
     public async Task<IReadOnlyList<CollectionInfo>> ListCollectionsAsync(string ns, CancellationToken ct)
     {
         var body = await http.SendAsync<CollectionsBody>(HttpMethod.Get, "v1/collections", null, null, ct).ConfigureAwait(false);
-        return [.. body.Collections.Select(c => CollectionInfo.From(c.ToRow(ns), c.Documents))];
+        return [.. body.Collections.Select(c => CollectionInfo.From(c.ToRow(ns), new RecordCounts(c.Records, c.LaggingRecords), c.Documents))];
     }
 
     public Task DeleteCollectionAsync(string ns, string name, string? confirm, CancellationToken ct)

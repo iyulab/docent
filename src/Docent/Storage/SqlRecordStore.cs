@@ -112,6 +112,25 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         return rows;
     });
 
+    public Task<IReadOnlyDictionary<string, RecordCounts>> CountCollectionsAsync(string? ns, CancellationToken ct) =>
+        CountCollectionsAsync(ns is null ? "" : "WHERE c.namespace = @value", ns, ct);
+
+    public async Task<RecordCounts> CountCollectionAsync(string uid, CancellationToken ct) =>
+        (await CountCollectionsAsync("WHERE c.uid = @value", uid, ct).ConfigureAwait(false)).GetValueOrDefault(uid);
+
+    private Task<IReadOnlyDictionary<string, RecordCounts>> CountCollectionsAsync(string which, string? value, CancellationToken ct) => Guard<IReadOnlyDictionary<string, RecordCounts>>(async () =>
+    {
+        var counts = new Dictionary<string, RecordCounts>(StringComparer.Ordinal);
+        await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
+        await foreach (var row in QueryAsync(connection, $"""
+            SELECT c.uid, (SELECT COUNT(*) FROM {_p}records r WHERE r.collection_uid = c.uid),
+                (SELECT COUNT(*) FROM {_p}records r WHERE r.collection_uid = c.uid AND r.indexed_version <> r.version)
+            FROM {_p}collections c {which}
+            """, value is null ? [] : [("value", value)], ct).ConfigureAwait(false))
+            counts[row.GetString(0)] = new RecordCounts(row.GetInt64(1), row.GetInt64(2));
+        return counts;
+    });
+
     public Task<bool> DeleteCollectionAsync(string uid, CancellationToken ct) => Guard(async () =>
     {
         await using var connection = await Dialect.OpenAsync(ct).ConfigureAwait(false);
@@ -225,7 +244,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
         return counts;
     });
 
-    private string SelectCollections => $"SELECT c.uid, c.namespace, c.name, c.description, c.attributes, c.created_at, (SELECT COUNT(*) FROM {_p}records r WHERE r.collection_uid = c.uid), (SELECT COUNT(*) FROM {_p}records r WHERE r.collection_uid = c.uid AND r.indexed_version <> r.version) FROM {_p}collections c";
+    private string SelectCollections => $"SELECT c.uid, c.namespace, c.name, c.description, c.attributes, c.created_at FROM {_p}collections c";
 
     private async Task<CollectionRow?> FindAsync(DbConnection connection, string ns, string name, CancellationToken ct)
     {
@@ -238,7 +257,7 @@ internal sealed class SqlRecordStore(SqlDialect dialect) : SqlStore(dialect), IR
     private static CollectionRow ReadCollection(DbDataReader row) => new(
         row.GetString(0), row.GetString(1), row.GetString(2), row.IsDBNull(3) ? null : row.GetString(3),
         JsonSerializer.Deserialize<StoredAttribute[]>(row.GetString(4))!.Select(a => new AttributeDefinition(a.Name, Enum.Parse<AttributeType>(a.Type, true), a.Multi)).ToArray(),
-        DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(5)), row.GetInt64(6), row.GetInt64(7));
+        DateTimeOffset.FromUnixTimeMilliseconds(row.GetInt64(5)));
 
     private static string Write(IEnumerable<AttributeDefinition> attributes) =>
         JsonSerializer.Serialize(attributes.Select(a => new StoredAttribute(a.Name, a.Type.ToString().ToLowerInvariant(), a.Multi)));

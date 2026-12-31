@@ -23,7 +23,7 @@ public sealed record CollectionInfo(
     long LaggingRecords,
     DocumentCounts Documents)
 {
-    internal static CollectionInfo From(CollectionRow row, DocumentCounts? documents) => new(row.Namespace, row.Name, row.Description, row.Attributes, row.CreatedAt, row.Records, row.Lagging, documents ?? DocumentCounts.None);
+    internal static CollectionInfo From(CollectionRow row, RecordCounts records, DocumentCounts? documents) => new(row.Namespace, row.Name, row.Description, row.Attributes, row.CreatedAt, records.Records, records.Lagging, documents ?? DocumentCounts.None);
 
     /// <summary>A few lines for people: the counts, then the attributes.</summary>
     public override string ToString()
