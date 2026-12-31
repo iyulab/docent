@@ -51,6 +51,38 @@ public sealed class SplitterTests
     }
 
     [Fact]
+    public void A_passage_is_searched_with_the_headings_it_does_not_say_itself()
+    {
+        var builder = new ExtractionBuilder();
+        builder.Add("주간 보고 3월 2주", 1);
+        builder.Add("한 일", 2);
+        builder.Add("펌프를 고쳤다. 밸브를 닦았다.", 0);
+        builder.Add("계획", 2);
+        builder.Add("펌프를 다시 본다.", 0);
+        var read = builder.Build();
+
+        Assert.Equal([null, "주간 보고 3월 2주\n한 일", "주간 보고 3월 2주"], new Splitter(28, null).Split(read).Select(p => p.SearchText));
+    }
+
+    [Theory]
+    [InlineData(130, 2000, "0 1 2")]
+    [InlineData(180, 2000, "0 2")]
+    [InlineData(180, 200, "")]
+    [InlineData(40, 400, "0 2")]
+    public void Headings_leave_the_model_room_for_the_passage(int length, int limit, string kept)
+    {
+        var builder = new ExtractionBuilder();
+        var headings = Enumerable.Range(0, 3).Select(i => new string((char)('가' + i), length)).ToList();
+        foreach (var (i, heading) in headings.Index()) builder.Add(heading, i + 1);
+        builder.Add(string.Join(' ', Enumerable.Repeat("본문", 100)), 0);
+
+        var passages = new Splitter(100, new TokenMeter(limit, true, text => text.Length)).Split(builder.Build());
+
+        Assert.Equal(string.Join('\n', kept.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(i => headings[int.Parse(i)])), passages[^1].SearchText ?? "");
+        Assert.All(passages, p => Assert.InRange((p.SearchText?.Length + 1 ?? 0) + p.End - p.Start, 1, limit));
+    }
+
+    [Fact]
     public void A_passage_keeps_to_its_section_and_page()
     {
         var builder = new ExtractionBuilder();

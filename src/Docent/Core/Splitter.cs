@@ -15,7 +15,7 @@ internal sealed record PassageSpan(int Start, int End, int? Page, IReadOnlyList<
 /// </summary>
 internal sealed class Splitter(int maxLength, TokenMeter? tokens)
 {
-    private const int LongestHeading = 200;
+    private const int LongestHeading = 200, LongestAbove = 400;
 
     public IReadOnlyList<PassageSpan> Split(Extraction extraction)
     {
@@ -30,7 +30,8 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
         {
             if (open is not { } section) return;
             string[] headings = [.. path.Select(h => h.Text)];
-            var (cuts, next) = (Cut(extraction.Text, section.Start, section.End).ToList(), 0);
+            var above = Above(headings);
+            var (cuts, next) = (Cut(extraction.Text, section.Start, section.End, string.Join('\n', above)).ToList(), 0);
             foreach (var (i, (start, end)) in cuts.Index())
             {
                 // A place between two passages belongs to the first of them.
@@ -47,7 +48,7 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
 
                 var isPlain = section.ReadBy is null && !areSlides && places.Count == 0 && guesses.Count == 0;
                 passages.Add(new PassageSpan(start, end, section.Page, headings, tokens is { IsExact: true } ? tokens.Count(extraction.Text[start..end]) : null,
-                    isPlain ? null : new PassageOrigin(section.ReadBy, IsSlide: areSlides, IsNotes: section.IsNotes, CoveredCells: places.Count == 0 ? null : places, MaybeContinuedCells: guesses.Count == 0 ? null : guesses)));
+                    isPlain ? null : new PassageOrigin(section.ReadBy, IsSlide: areSlides, IsNotes: section.IsNotes, CoveredCells: places.Count == 0 ? null : places, MaybeContinuedCells: guesses.Count == 0 ? null : guesses), Beside(above, extraction.Text[start..end])));
             }
 
             covered.Clear();
@@ -90,6 +91,29 @@ internal sealed class Splitter(int maxLength, TokenMeter? tokens)
 
         Close();
         return passages;
+    }
+
+    /// <summary>
+    /// The headings a passage is searched with. Often they alone say what it is about: in reports of the same form, the title says
+    /// which month. They may take a part of what the model reads, no more: the ones in the middle go first, and the title last.
+    /// </summary>
+    private List<string> Above(string[] headings)
+    {
+        var above = headings.ToList();
+        while (above.Count > 0 && string.Join('\n', above) is var all && (all.Length > LongestAbove || (tokens is not null && tokens.Count(all) > tokens.Limit / 4)))
+            above.RemoveAt(above.Count > 2 ? 1 : above.Count - 1);
+        return above;
+    }
+
+    /// <summary>Those of the headings that the passage does not say itself; null when there are none.</summary>
+    private static string? Beside(List<string> above, string text)
+    {
+        if (above.Count == 0) return null;
+        var said = Solid(text);
+        var beside = string.Join('\n', above.Where(h => !said.Contains(Solid(h), StringComparison.Ordinal)));
+        return beside.Length == 0 ? null : beside;
+
+        static string Solid(string t) => string.Concat(t.Where(c => !char.IsWhiteSpace(c)));
     }
 
     /// <summary>A merged cell can hold a page of text, and is told once for each place it covers.</summary>

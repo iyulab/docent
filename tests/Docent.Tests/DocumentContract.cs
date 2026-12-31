@@ -61,6 +61,19 @@ public abstract class DocumentContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_passage_is_found_by_the_title_above_it_and_quoted_without_it()
+    {
+        string[] weeks = ["첫째 주", "둘째 주", "셋째 주", "넷째 주"];
+        foreach (var (i, week) in weeks.Index())
+            await Documents.PutAsync($"보고-{i}.md", Encoding.UTF8.GetBytes($"# 정비 일지 {week}\n\n이 글은 한 주의 일을 적은 것이다.\n\n## 교체한 부품\n\n부품 {i + 1}번을 새것으로 갈았다."));
+
+        var found = await Documents.SearchAsync("둘째 주 교체한 부품", top: 1);
+
+        Assert.Equal(("보고-1.md", "교체한 부품\n부품 2번을 새것으로 갈았다."), (found.Passages[0].Document.Name, found.Passages[0].Text));
+        Assert.Equal(["정비 일지 둘째 주", "교체한 부품"], found.Passages[0].Headings);
+    }
+
+    [Fact]
     public async Task The_tables_of_a_workbook_are_asked_and_say_what_the_answer_was_made_from()
     {
         const string name = "창고/재고 표.xlsx";
