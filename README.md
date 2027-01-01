@@ -187,6 +187,7 @@ curing-training.pptx, slide 3, speaker notes, 작업 순서 (chars 164–190)
 - **A hidden slide is not quoted, and neither are shapes hidden on a slide or comments of reviewers.** The document is `partial`, and the detail names the slide and says how much text and how many comments were left out.
 - **A slide that is only a picture, or mostly one, is named as not read**, unless a [model reads it](#scans-and-other-pictures-of-pages). The model is shown the slide without the text the file holds, so what it reads is what the pictures say. Slides of the old format (`.ppt`) cannot be drawn: save them as `.pptx` to have their pictures read.
 - The alternative text of a picture is not quoted, since it is often a guess of the program that wrote the file. A chart is given as the table of its numbers.
+- **The words of a SmartArt diagram are not read yet, and nothing says so.** Put them in the speaker notes as well if they have to be found.
 
 ### Scans and other pictures of pages
 
