@@ -175,6 +175,22 @@ public abstract class PictureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_file_put_again_asks_only_for_the_page_that_failed()
+    {
+        _models.Blunders = text => text.StartsWith("점검", StringComparison.Ordinal) ? new Blunder(Status: 400) : null;
+        await using var docent = await Store.OpenAsync(Reading);
+        var c = await docent.Collections.EnsureAsync("c");
+        var content = await File.ReadAllBytesAsync(_folder.At(Scan));
+        var document = (await c.Documents.PutAsync("a.pdf", content)).Document;
+        Assert.Equal(("partial", 1), (document.Reason, document.Pages!.Unread.Count));
+
+        _models.Blunders = null;
+        var shown = _models.Pictures;
+        document = (await c.Documents.PutAsync("a.pdf", content)).Document;
+        Assert.Equal((null, 0, 1), (document.Reason, document.Pages!.Unread.Count, _models.Pictures - shown));
+    }
+
+    [Fact]
     public async Task Pages_beyond_the_limit_are_named_and_a_higher_limit_reads_them()
     {
         await using (var docent = await Store.OpenAsync(Reading + ";Page Reading Limit=1"))

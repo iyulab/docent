@@ -11,7 +11,11 @@ namespace Docent.Pages;
 /// </summary>
 internal sealed partial class HttpPageReader : IPageReader
 {
-    public static readonly TimeSpan StandardTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// A large model writes a full page for a minute or more, and a server that takes fewer pages at once than it is sent
+    /// lets the others wait, which counts as well.
+    /// </summary>
+    public static readonly TimeSpan StandardTimeout = TimeSpan.FromMinutes(5);
 
     private const string NoText = "NO TEXT";
 

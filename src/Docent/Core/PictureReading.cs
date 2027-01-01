@@ -42,6 +42,9 @@ internal sealed class PictureReading(IPageReader reader, IPageStore store, int l
 {
     public const int StandardLimit = 200;
 
+    /// <summary>How long a model in this process may take for a page.</summary>
+    public static readonly TimeSpan StandardLocalTimeout = TimeSpan.FromMinutes(1);
+
     public PictureReaderFacts Facts { get; } = new(reader.Version, limit);
 
     /// <summary>Reads the pages that need it and gives the whole, with how many pages the model read now.</summary>

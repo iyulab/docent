@@ -212,8 +212,9 @@ Data Source=./docent-data; …; Page Reading=openai; Page Reading Endpoint=http:
 
 - **What was read from a picture says so.** The passage has `ReadBy`, the name of the model, and prints as «page 2 · read from a picture by ocr-ko — check the page before you rely on a number». A model can misread a digit, and docent cannot tell. Lines the small model was not sure of are left out and counted.
 - **A page is read once.** docent keeps what a model read, by the content of the file. Adding a model to an instance opens only the files with pages nobody read; naming another model reads those pages again, and nothing else.
-- **A page that could not be read is named, with the cause**, and only it is tried again on the next sync. «No words on this page» is an answer, not a failure.
-- `Page Reading Limit` is how many pages of one document are read, 200 unless you say otherwise; the numbers of the others are told. `Page Reading Timeout` is how many seconds one page may take, 60 unless you say otherwise.
+- **A page that could not be read is named, with the cause**, and only it is tried again: on the next sync of the folder, or when the same file is put or uploaded again. «No words on this page» is an answer, not a failure.
+- `Page Reading Limit` is how many pages of one document are read, 200 unless you say otherwise; the numbers of the others are told. `Page Reading Timeout` is how many seconds one page may take. Unless you say otherwise it is 60 for the small model and 300 for a server, which gets four pages at once; the time a page waits there counts.
+- **A large vision model reads pictures better than the small one**, and questions about charts and figures gain the most. It takes many times as long.
 - The small model reads a page that lay on its side or its head in the scanner as well. A page in two columns it reads line by line across both, so a passage can mix them.
 - Pages of Word and Hangul files are not read this way, and neither are pictures within a page that has words of its own.
 

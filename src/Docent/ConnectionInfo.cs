@@ -87,7 +87,7 @@ internal sealed class ConnectionInfo
         }
 
         if (kind is not ("local" or "openai")) throw InvalidItem(Reading, "must be 'local' or 'openai'");
-        var (limit, wait) = (ReadingLimitValue ?? PictureReading.StandardLimit, ReadingTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : HttpPageReader.StandardTimeout);
+        var (limit, wait) = (ReadingLimitValue ?? PictureReading.StandardLimit, ReadingTimeoutValue is { } seconds ? TimeSpan.FromSeconds(seconds) : kind == "local" ? PictureReading.StandardLocalTimeout : HttpPageReader.StandardTimeout);
         if (kind == "local")
         {
             if (new[] { ReadingEndpoint, ReadingKey }.FirstOrDefault(item => Get(item) is not null) is { } misplaced) throw InvalidItem(misplaced, "applies to 'Page Reading=openai' only");
