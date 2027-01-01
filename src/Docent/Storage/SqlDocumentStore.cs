@@ -350,13 +350,13 @@ internal sealed class SqlDocumentStore(SqlDialect dialect) : SqlStore(dialect), 
     private static readonly JsonSerializerOptions Sparse = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 
     /// <summary>
-    /// What makes a document's content: its text, how it is cut, where that comes from, and what could not be read of it.
-    /// Where all of it is a file's own text it has to stay as earlier versions made it, or every document would be loaded again.
+    /// What makes a document's content: its text, how it is cut, where that comes from, what it is searched with besides, and what could not be read of it.
+    /// Where all of it is a file's own text and nothing stands beside it, it has to stay as earlier versions made it, or every document would be loaded again.
     /// </summary>
     private static string Digest(DocumentDraft draft)
     {
         var cut = JsonSerializer.Serialize(draft.Passages.Select(p => new { p.Start, p.End, p.Page, p.Headings, p.Tokens }));
-        var origins = draft.Passages.All(p => p.Origin is null) ? "" : JsonSerializer.Serialize(draft.Passages.Select(p => new[] { Origin(p.Origin), p.SearchText }));
+        var origins = draft.Passages.All(p => p is { Origin: null, SearchText: null }) ? "" : JsonSerializer.Serialize(draft.Passages.Select(p => new[] { Origin(p.Origin), p.SearchText }));
         return Rules.Hash(draft.Extraction.Text, cut + origins, $"{draft.Extraction.Reason}|{draft.Extraction.Detail}");
     }
 }

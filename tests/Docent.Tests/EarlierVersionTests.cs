@@ -102,9 +102,10 @@ public abstract class EarlierVersionTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Versions))]
-    public async Task What_it_could_not_read_is_filled_in_and_the_rest_is_not_embedded_again(string version)
+    public async Task What_it_could_not_read_is_filled_in_and_only_what_stands_under_further_headings_is_embedded_again(string version)
     {
         _folder.Write("oven.md", "# 설비\n\n## 경화\n\n오븐 온도를 네 시간 유지한다.\n");
+        _folder.Write("press.md", "# 프레스\n\n이 글은 한 주의 일을 적은 것이다.\n\n## 교체한 부품\n\n부품을 새것으로 갈았다.\n");
         foreach (var name in new[] { "readable/공정/mold-check.docx", "pictures/inspection-scan.pdf", "sheets/valves-2026.xlsx", "slides/curing-training.pptx" })
         {
             File.Copy(Path.Combine(SampleDocuments.Root, name), _folder.At(Path.GetFileName(name)));
@@ -118,22 +119,29 @@ public abstract class EarlierVersionTests : IAsyncLifetime
         var documents = (await docent.Collections.GetAsync("notes")).Documents;
         Assert.Equal(["inspection-scan.pdf", "curing-training.pptx", "valves-2026.xlsx"], (await documents.ListAsync()).Where(d => !d.IsReadable).Select(d => d.Name).OrderBy(n => n[0] == 'i' ? 0 : n[0]));
         var before = (await documents.GetAsync("oven.md"))!;
+        var press = (await documents.GetAsync("press.md"))!;
         var check = (await documents.GetAsync("mold-check.docx"))!;
 
         var synced = await documents.SyncFolderAsync(_folder.Path);
 
-        Assert.Equal((5L, 4), (synced.Counts.Searchable, synced.PagesReadFromPictures));
-        Assert.Equal(["curing-training.pptx", "inspection-scan.pdf", "valves-2026.xlsx"], synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed && c.Document.Name != "mold-check.docx").Select(c => c.Document.Name).Order(StringComparer.Ordinal));
+        Assert.Equal((6L, 4), (synced.Counts.Searchable, synced.PagesReadFromPictures));
+        Assert.Equal(["curing-training.pptx", "inspection-scan.pdf", "mold-check.docx", "press.md", "valves-2026.xlsx"], synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed).Select(c => c.Document.Name).Order(StringComparer.Ordinal));
         var after = (await documents.GetAsync("oven.md"))!;
         Assert.Equal((before.Info.Version, before.Text), (after.Info.Version, after.Text));
-        // This version tells more headings apart in it. That is written down, and the words stay in the index as they are.
-        var told = (await documents.GetAsync("mold-check.docx"))!;
-        Assert.Equal((check.Info.Version, check.Text), (told.Info.Version, told.Text));
-        Assert.Equal(check.Passages.Select(p => (p.Location, p.Text)), told.Passages.Select(p => (p.Location, p.Text)));
-        Assert.Contains(told.Passages, p => p.Headings.Count > 0);
-        Assert.Equal(synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed && c.Document.Name != "mold-check.docx").Sum(c => c.Document.Passages), synced.PassagesEmbedded);
+        // Earlier versions did not search a passage with the headings above it. The words that are quoted stay the same.
+        foreach (var old in new[] { press, check })
+        {
+            var told = (await documents.GetAsync(old.Info.Name))!;
+            Assert.Equal((old.Info.Version + 1, old.Text), (told.Info.Version, told.Text));
+            Assert.Equal(old.Passages.Select(p => p.Text), told.Passages.Select(p => p.Text));
+            Assert.Contains(told.Passages, p => p.Headings.Count > 0);
+        }
+
+        Assert.Equal("교체한 부품\n부품을 새것으로 갈았다.", (await documents.SearchAsync("프레스 교체한 부품", top: 1)).Passages[0].Text);
+        Assert.Equal(synced.Changes.Where(c => c.Outcome == DocumentOutcome.Changed).Sum(c => c.Document.Passages), synced.PassagesEmbedded);
         Assert.Equal("예비품", (await documents.SearchAsync("PTFE 재고", top: 1)).Passages[0].Sheet);
         Assert.Equal(2, (await documents.SearchAsync("C-305 172 ℃", top: 1)).Passages[0].Slide);
+        Assert.Equal(0, (await documents.SyncFolderAsync(_folder.Path)).PassagesEmbedded);
     }
 
     private static async Task<IEnumerable<string>> IdsAsync(DocentCollection notes, Dictionary<string, object> where) =>
