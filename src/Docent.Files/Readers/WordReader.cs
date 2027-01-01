@@ -1,12 +1,13 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Docent.Core;
 using Undoc;
 
 namespace Docent.Readers;
 
 /// <summary>Word documents, new (DOCX) and old (DOC).</summary>
-internal static class WordReader
+internal static partial class WordReader
 {
     /// <summary>How the container of Word 97 files begins. Word's older formats have none, so what fails within it is a broken file or no Word file.</summary>
     private static ReadOnlySpan<byte> Compound => [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
@@ -19,8 +20,10 @@ internal static class WordReader
             using var json = Json.Parse(document.ToJson(false));
             var builder = new ExtractionBuilder();
             var (hidden, comments) = (0, 0);
+            var margins = new HashSet<string>();
             foreach (var section in json.RootElement.Each("sections"))
             {
+                AddMargin(builder, section, "header", margins, ref hidden);
                 foreach (var block in section.Each("content").Concat(section.Each("notes")))
                 {
                     // What a reviewer wrote beside the text is not what the document says.
@@ -28,6 +31,8 @@ internal static class WordReader
                     else if (block.Word("type") is null) AddNote(builder, block, ref hidden);
                     else Add(builder, block, ref hidden);
                 }
+
+                AddMargin(builder, section, "footer", margins, ref hidden);
             }
 
             var others = new List<string>();
@@ -43,6 +48,22 @@ internal static class WordReader
                 : Extraction.Unreadable(DocumentReason.Damaged, "it cannot be read as a Word document");
         }
     }
+
+    /// <summary>
+    /// What stands above or below every page, such as the number of the document and the date of its revision: once, however many pages
+    /// and sections repeat it. The number of a page is none of it; the file holds the one that was last shown, which is right for one page at most.
+    /// </summary>
+    private static void AddMargin(ExtractionBuilder builder, JsonElement section, string margin, HashSet<string> known, ref int hidden)
+    {
+        foreach (var paragraph in section.Each(margin))
+        {
+            var text = Words(paragraph, ref hidden);
+            if (text.Any(char.IsLetter) && !PageNumber().IsMatch(text) && known.Add(text.Trim())) builder.Add(text);
+        }
+    }
+
+    [GeneratedRegex(@"^\W*(?:page|p\.?|쪽|페이지)?\W*\d+\W*(?:(?:of|중)?\W*\d+)?\W*(?:pages?|쪽|페이지)?\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PageNumber();
 
     private static void Add(ExtractionBuilder builder, JsonElement block, ref int hidden)
     {

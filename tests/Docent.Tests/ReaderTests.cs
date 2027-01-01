@@ -493,6 +493,31 @@ public sealed class ReaderTests
     }
 
     [Fact]
+    public void What_stands_above_and_below_every_page_of_a_word_file_is_quoted_once()
+    {
+        // Two sections with the same header, another one on the first page and on even pages, and the number of the page below.
+        var read = Read(Own("margins.docx"));
+
+        Assert.Equal(["품질 매뉴얼 QM-07", "문서 번호", "QM-07 개정 3", "첫 쪽 머리글", "짝수 쪽 머리글", "첫 절의 글", "둘째 절의 글", "개정일 2026-12-01"], Blocks(read));
+        Assert.Null(read.Reason);
+    }
+
+    [Theory]
+    [InlineData("쪽 1", false)]
+    [InlineData("- 12 쪽 -", false)]
+    [InlineData("Page 3 of 10", false)]
+    [InlineData("p. 7 / 20", false)]
+    [InlineData("개정 3", true)]
+    [InlineData("QM-07", true)]
+    [InlineData("3쪽짜리 안내", true)]
+    public void A_page_number_below_a_word_page_is_not_quoted(string footer, bool isQuoted)
+    {
+        var content = Changed(File.ReadAllBytes(Own("margins.docx")), "word/footer1.xml", s => s.Replace("개정일 2026-12-01", footer));
+
+        Assert.Equal(isQuoted, Blocks(FileReaders.For("a.docx").Read(content)).Contains(footer));
+    }
+
+    [Fact]
     public void Comments_are_not_quoted_as_the_text_of_a_word_file()
     {
         var read = Read(Own("commented.docx"));
