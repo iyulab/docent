@@ -5,13 +5,13 @@
   <!-- Every package version in this repository is declared here, once. -->
   <ItemGroup Label="Product">
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
-    <PackageVersion Include="FluxIndex.SDK" Version="0.121.0" />
-    <PackageVersion Include="FluxIndex.Storage.SQLite" Version="0.121.0" />
-    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.121.0" />
-    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.121.0" />
-    <PackageVersion Include="LMSupply.Embedder" Version="0.147.0" />
-    <PackageVersion Include="LMSupply.Ocr" Version="0.147.0" />
-    <PackageVersion Include="LMSupply.Reranker" Version="0.147.0" />
+    <PackageVersion Include="FluxIndex.SDK" Version="0.124.0" />
+    <PackageVersion Include="FluxIndex.Storage.SQLite" Version="0.124.0" />
+    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.124.0" />
+    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.124.0" />
+    <PackageVersion Include="LMSupply.Embedder" Version="0.148.0" />
+    <PackageVersion Include="LMSupply.Ocr" Version="0.148.0" />
+    <PackageVersion Include="LMSupply.Reranker" Version="0.148.0" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
     <PackageVersion Include="Undoc" Version="0.40.0" />
     <PackageVersion Include="Unhwp" Version="0.29.1" />

@@ -36,7 +36,7 @@ internal sealed class LocalPageReaderLoader : ILocalPageReaderLoader
             // Lines the model is unsure of are left out here and not by the library, which would not say so.
             var model = await LocalOcr.LoadAsync(files[0], files[1], new OcrOptions { DisableAutoDownload = true, RecognitionThreshold = 0 }, null, ct).ConfigureAwait(false);
             var name = new DirectoryInfo(folder).Name;
-            return new LocalPageReader(model, name, $"local {name} {string.Join('-', prints)}/2", timeout);
+            return new LocalPageReader(model, name, $"local {name} {string.Join('-', prints)}/3", timeout);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
