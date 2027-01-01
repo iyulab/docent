@@ -27,7 +27,7 @@ internal sealed partial class ServerScenarios
 
             Say("Fill the volume from the image of the model, and take one file away:");
             await Docker.RunAsync("volume", "rm", id);
-            var files = await Docker.RunAsync("create", "--platform", "linux/amd64", "--volume", $"{id}:/models", image, "files");
+            var files = await Docker.RunAsync("create", "--platform", Docker.Platform, "--volume", $"{id}:/models", image, "files");
             await Docker.RunAsync("rm", files.Split('\n')[^1]);
             var origin = await InVolumeAsync("cat", "/models/multilingual-e5-small/docent-source.txt", "/models/multilingual-e5-small/NOTICE.md");
             Show(string.Join('\n', origin.Split('\n').Take(3)));

@@ -1,5 +1,5 @@
 # The models for a server that has no internet: an image with nothing in it but their files and licenses.
-# docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .     needs the image «docent» first
+# docker build -t docent-model -f Dockerfile.model .     needs the image «docent» first
 ARG DOCENT=docent
 FROM ${DOCENT} AS download
 USER 0

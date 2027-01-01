@@ -3,6 +3,8 @@ name: Publish images
 # Publishes the images of the server and of its model to ghcr.io, at the version in Directory.Build.props. It runs only
 # when someone starts it, on a commit of main that CI has passed. A version that is out is never replaced: the labels of
 # an image name the commit it was built from, and that has to stay true.
+# Each processor type is built and started on a machine of its own, and goes out under a tag of its own, such as 1.2.0-arm64.
+# Only when all of them are there does the version name them together.
 
 on:
   workflow_dispatch:
@@ -20,14 +22,17 @@ env:
   BASE: mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
 
 jobs:
-  publish:
+  check:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
-      packages: write
+      packages: read
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      base: ${{ steps.base.outputs.name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -45,12 +50,14 @@ jobs:
           if [ "$passed" -eq 0 ]; then echo "::error::CI has not passed $GITHUB_SHA."; exit 1; fi
 
       - name: Read the version
+        id: read
         run: |
           version=$(sed -n 's|.*<VersionPrefix>\(.*\)</VersionPrefix>.*|\1|p' Directory.Build.props)
           if ! awk -v heading="## $version" '$0 == heading { at = 1; next } at && /^## / { exit } at && NF { found = 1 } END { exit !found }' CHANGELOG.md; then
             echo "::error::CHANGELOG.md says nothing under '## $version'."; exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Sign in
         env:
@@ -65,16 +72,45 @@ jobs:
             if ! grep -qiE 'manifest unknown|no such manifest|name unknown|not found' <<< "$said"; then echo "::error::Cannot tell whether $image:$VERSION is out: $said"; exit 1; fi
           done
 
+      # One base for all of them, also when another one comes out in the meantime.
+      - name: Name the base image
+        id: base
+        run: |
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$BASE")
+          case "$digest" in sha256:*) echo "name=${BASE}@$digest" >> "$GITHUB_OUTPUT" ;; *) echo "::error::$BASE has no digest."; exit 1 ;; esac
+
+  image:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.check.outputs.version }}
+      BASE_NAME: ${{ needs.check.outputs.base }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Sign in
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
       - name: Build
         run: |
-          docker pull --quiet --platform linux/amd64 "$BASE"
-          base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$BASE")
-          name="${BASE}@${base#*@}"
-          docker build --platform linux/amd64 --build-arg BASE="$name" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$SERVER:$VERSION" .
+          docker build --platform "linux/$ARCH" --build-arg BASE="$BASE_NAME" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$SERVER:$VERSION" .
 
-          build_model() { docker build --platform linux/amd64 --file Dockerfile.model --build-arg DOCENT="$SERVER:$VERSION" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$MODEL:$VERSION" "$@" .; }
+          build_model() { docker build --platform "linux/$ARCH" --file Dockerfile.model --build-arg DOCENT="$SERVER:$VERSION" --build-arg REVISION="$GITHUB_SHA" --build-arg VERSION="$VERSION" --tag "$MODEL:$VERSION" "$@" .; }
           build_model
-          files=$(docker create --platform linux/amd64 "$MODEL:$VERSION" files)
+          files=$(docker create --platform "linux/$ARCH" "$MODEL:$VERSION" files)
           commit=$(docker cp "$files:/models/multilingual-e5-small/docent-source.txt" - | tar -xO | sed -n 's/^commit //p')
           docker rm "$files"
           if [ -z "$commit" ]; then echo "::error::The model does not say which commit it is from."; exit 1; fi
@@ -83,7 +119,7 @@ jobs:
       # What goes out is what was started here: the image with its model, without a way to the internet.
       - name: Start them
         run: |
-          docker rm "$(docker create --platform linux/amd64 --volume models:/models "$MODEL:$VERSION" files)"
+          docker rm "$(docker create --platform "linux/$ARCH" --volume models:/models "$MODEL:$VERSION" files)"
           docker network create --internal inside
           docker run --detach --name docent --network inside --volume models:/models:ro --env DOCENT_OPERATOR_KEY="$(openssl rand -hex 24)" "$SERVER:$VERSION"
           for attempt in $(seq 60); do
@@ -98,6 +134,30 @@ jobs:
 
       - name: Push
         run: |
-          docker push "$SERVER:$VERSION"
-          docker push "$MODEL:$VERSION"
-          docker image inspect --format '{{json .RepoDigests}} {{json .Config.Labels}}' "$SERVER:$VERSION" "$MODEL:$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          for image in "$SERVER" "$MODEL"; do
+            docker tag "$image:$VERSION" "$image:$VERSION-$ARCH"
+            docker push "$image:$VERSION-$ARCH"
+          done
+          docker image inspect --format '{{json .RepoDigests}} {{json .Config.Labels}}' "$SERVER:$VERSION-$ARCH" "$MODEL:$VERSION-$ARCH" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [ check, image ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Sign in
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Name them together
+        run: |
+          for image in "$MODEL" "$SERVER"; do
+            docker buildx imagetools create --tag "$image:$VERSION" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+            docker buildx imagetools inspect "$image:$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          done

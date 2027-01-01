@@ -22,7 +22,7 @@ internal sealed partial class ServerScenarios
         Say(shut is null ? "The store is a database, so the server is on a network with a way out." : "The server is on a network without a way out.");
         try
         {
-            var files = await Docker.RunAsync("create", "--platform", "linux/amd64", "--volume", $"{id}:/models", image, "files");
+            var files = await Docker.RunAsync("create", "--platform", Docker.Platform, "--volume", $"{id}:/models", image, "files");
             await Docker.RunAsync("rm", files.Split('\n')[^1]);
             await SameAsync("pictures", new() { Network = shut, Models = id }, o => new PictureScenarios(o).Read());
             await SameAsync("sheets", new() { Network = shut }, o => new SheetScenarios(o).Find());

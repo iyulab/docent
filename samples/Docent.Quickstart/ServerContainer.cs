@@ -97,7 +97,7 @@ internal sealed class ServerContainer : IAsyncDisposable
     {
         var port = FreePort();
         var name = $"docent-quickstart-{Guid.NewGuid().ToString("N")[..8]}";
-        var arguments = new List<string> { "run", "--detach", "--platform", "linux/amd64", "--name", name, "--read-only", "--tmpfs", "/tmp" };
+        var arguments = new List<string> { "run", "--detach", "--platform", Docker.Platform, "--name", name, "--read-only", "--tmpfs", "/tmp" };
         arguments.AddRange(more?.Network is { } network ? ["--network", network, "--no-healthcheck"] : SharesNetwork
             ? ["--network", "host", "--env", $"ASPNETCORE_HTTP_PORTS={port}", "--env", $"ASPNETCORE_URLS=http://127.0.0.1:{port}"]
             : ["--publish", $"127.0.0.1:{port}:8080", "--add-host", "host.docker.internal:host-gateway"]);

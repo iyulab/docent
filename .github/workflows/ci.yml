@@ -54,9 +54,13 @@ jobs:
       - name: Pack
         run: dotnet pack Docent.slnx --configuration Release --no-build --output artifacts
 
-  # The server as its users get it: the image is built, started and used, on the system it is for.
+  # The server as its users get it: the image is built, started and used, on each of the systems it is for.
   server:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ ubuntu-latest, ubuntu-24.04-arm ]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - name: Checkout

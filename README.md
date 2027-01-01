@@ -269,11 +269,11 @@ curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://localhost:8080/he
 
 The last line waits for `{"status":"ready"}`. If it does not come, `docker logs docent` names what is missing. There is no `latest`: an image is named by its version, and a version is never replaced.
 
-To build the images yourself, clone this repository and use the names `docent` and `docent-model` instead:
+To build the images yourself, for Linux x64 or arm64, clone this repository and use the names `docent` and `docent-model` instead, without `--platform`:
 
 ```sh
-docker build --platform linux/amd64 -t docent .
-docker build --platform linux/amd64 -t docent-model -f Dockerfile.model .
+docker build -t docent .
+docker build -t docent-model -f Dockerfile.model .
 ```
 
 The operator key only issues keys and looks after the server. Everything else takes a key for one **namespace**, such as a tenant, that may `write` or only `read`. What is in another namespace does not exist for it:

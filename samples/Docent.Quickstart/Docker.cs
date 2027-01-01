@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Docent.Quickstart;
@@ -6,6 +7,9 @@ namespace Docent.Quickstart;
 /// <summary>Calls the docker command.</summary>
 internal static class Docker
 {
+    /// <summary>The images are made for the processor of this machine, so that what is tried here is not emulated.</summary>
+    public static string Platform { get; } = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64";
+
     public static async Task<string> RunAsync(params IEnumerable<string> arguments)
     {
         var (code, output) = await TryAsync(arguments);
@@ -26,6 +30,6 @@ internal static class Docker
     public static async Task BuildAsync(string image, string file, params string[] more)
     {
         Console.WriteLine($"Building the image {image} from {file}…");
-        await RunAsync(["build", "--quiet", "--platform", "linux/amd64", "--tag", image, "--file", Path.Combine(Options.Repository, file), .. more, Options.Repository]);
+        await RunAsync(["build", "--quiet", "--platform", Platform, "--tag", image, "--file", Path.Combine(Options.Repository, file), .. more, Options.Repository]);
     }
 }

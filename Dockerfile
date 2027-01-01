@@ -1,5 +1,4 @@
-# docent as a server. Build it with: docker build --platform linux/amd64 -t docent .
-# The image is made and tested for x64 only.
+# docent as a server, for linux/amd64 and linux/arm64. Build it with: docker build -t docent .
 ARG BASE=mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
 
 FROM ${BASE} AS base
@@ -7,10 +6,10 @@ FROM ${BASE} AS base
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /source
-RUN if [ "$TARGETARCH" != amd64 ]; then echo "This image is not made for linux/$TARGETARCH. Build with --platform linux/amd64." >&2; exit 1; fi
+RUN case "$TARGETARCH" in amd64) echo linux-x64 ;; arm64) echo linux-arm64 ;; *) echo "This image is not made for linux/$TARGETARCH. Build with --platform linux/amd64 or linux/arm64." >&2; exit 1 ;; esac > /rid
 COPY global.json Directory.Build.props Directory.Packages.props README.md ./
 COPY src src
-RUN dotnet publish src/Docent.Server -c Release -r linux-x64 --self-contained false -p:UseAppHost=false -p:DebugType=none -p:PublishDocumentationFiles=false -p:PublishReferencesDocumentationFiles=false -o /out/app
+RUN dotnet publish src/Docent.Server -c Release -r "$(cat /rid)" --self-contained false -p:UseAppHost=false -p:DebugType=none -p:PublishDocumentationFiles=false -p:PublishReferencesDocumentationFiles=false -o /out/app
 RUN mkdir -p /out/data
 
 FROM base AS runtime
