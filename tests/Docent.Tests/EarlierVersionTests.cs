@@ -22,9 +22,16 @@ public abstract class EarlierVersionTests : IAsyncLifetime
 
     protected abstract Store Store { get; }
 
+    private static readonly string[] Listed =
+        typeof(EarlierVersionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "EarlierVersions").Value!.Split(';');
+
     /// <summary>The versions the project file lists.</summary>
-    public static TheoryData<string> Versions { get; } =
-        [.. typeof(EarlierVersionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "EarlierVersions").Value!.Split(';')];
+    public static TheoryData<string> Versions { get; } = [.. Listed];
+
+    /// <summary>0.6.0 was the first to read pictures, workbooks and presentations, and to search a passage with the headings above it.</summary>
+    public static TheoryData<string> VersionsWithoutHeadingsInSearch { get; } = [.. Listed.Where(v => Version.Parse(v) < new Version(0, 6, 0))];
+
+    public static TheoryData<string> VersionsWithHeadingsInSearch { get; } = [.. Listed.Where(v => Version.Parse(v) >= new Version(0, 6, 0))];
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -101,7 +108,29 @@ public abstract class EarlierVersionTests : IAsyncLifetime
     }
 
     [Theory]
-    [MemberData(nameof(Versions))]
+    [MemberData(nameof(VersionsWithHeadingsInSearch))]
+    public async Task What_it_read_as_this_version_does_is_not_embedded_again(string version)
+    {
+        _folder.Write("press.md", "# 프레스\n\n이 글은 한 주의 일을 적은 것이다.\n\n## 교체한 부품\n\n부품을 새것으로 갈았다.\n");
+        foreach (var name in new[] { "readable/공정/mold-check.docx", "sheets/valves-2026.xlsx", "slides/curing-training.pptx" })
+        {
+            File.Copy(Path.Combine(SampleDocuments.Root, name), _folder.At(Path.GetFileName(name)));
+            _folder.Age(Path.GetFileName(name));
+        }
+
+        await MakeAsync(version);
+        await using var docent = await Store.OpenAsync();
+        var documents = (await docent.Collections.GetAsync("notes")).Documents;
+
+        Assert.Equal("교체한 부품\n부품을 새것으로 갈았다.", (await documents.SearchAsync("프레스 교체한 부품", top: 1)).Passages[0].Text);
+        Assert.Equal("예비품", (await documents.SearchAsync("PTFE 재고", top: 1)).Passages[0].Sheet);
+        Assert.Equal(2, (await documents.SearchAsync("C-305 172 ℃", top: 1)).Passages[0].Slide);
+        var synced = await documents.SyncFolderAsync(_folder.Path);
+        Assert.Equal((4L, 0), (synced.Counts.Searchable, synced.PassagesEmbedded));
+    }
+
+    [Theory]
+    [MemberData(nameof(VersionsWithoutHeadingsInSearch))]
     public async Task What_it_could_not_read_is_filled_in_and_only_what_stands_under_further_headings_is_embedded_again(string version)
     {
         _folder.Write("oven.md", "# 설비\n\n## 경화\n\n오븐 온도를 네 시간 유지한다.\n");
