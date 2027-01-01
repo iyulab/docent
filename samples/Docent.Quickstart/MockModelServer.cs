@@ -77,6 +77,9 @@ internal sealed class MockModelServer : IAsyncDisposable
     /// <summary>How long every answer takes.</summary>
     public TimeSpan Delay { get; set; }
 
+    /// <summary>When set, only this text gets its vector; all others wait until it is taken back, for 30 seconds at most.</summary>
+    public string? Only { get; set; }
+
     /// <summary>The texts of the last request.</summary>
     public IReadOnlyList<string> LastTexts { get; private set; } = [];
 
@@ -146,6 +149,7 @@ internal sealed class MockModelServer : IAsyncDisposable
         string[] texts = input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray().Select(t => t.GetString()!)] : [input.GetString()!];
         LastTexts = texts;
         if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
+        for (var i = 0; i < 1500 && Only is { } only && !texts.SequenceEqual([only]); i++) await Task.Delay(20);
         if (Trouble is { } status) await SendAsync(context, new { error = new { message = "The server is in trouble.", type = "server_error" } }, status);
         else if (Refuse is { } phrase && texts.Any(t => t.Contains(phrase, StringComparison.Ordinal))) await SendAsync(context, new { error = new { message = "This input is refused.", type = "invalid_request_error" } }, 400);
         else await SendAsync(context, new { @object = "list", model = Model, data = texts.Select((t, i) => new { @object = "embedding", index = i, embedding = Vector(t) }) });

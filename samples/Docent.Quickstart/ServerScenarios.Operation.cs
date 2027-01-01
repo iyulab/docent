@@ -265,11 +265,11 @@ internal sealed partial class ServerScenarios
             await server.SendAsync(key, HttpMethod.Put, "/v1/collections/c", "{}");
 
             Say("Sync, and ask while it runs:");
-            model.Delay = TimeSpan.FromMilliseconds(500);
+            model.Only = "오븐";
             Show((await SyncAsync("manuals", wait: 0)).Body);
             var folder = await ExplainedAsync();
             Check("a search says that the synchronization is unfinished", folder.GetProperty("is_unfinished").GetBoolean());
-            model.Delay = TimeSpan.Zero;
+            model.Only = null;
             var done = await server.SendAsync(key, HttpMethod.Get, "/v1/collections/c/folder?wait=60");
             Show(done.Body);
             Check("9 files were added, and the link that leads out of the folder is named as not read", Counts(done) == (9, 0, 0, 0, 0) && (await server.SendAsync(key, HttpMethod.Get, "/v1/collections/c/documents/inside-out/")).Body.Contains("unreadable_folder"));
