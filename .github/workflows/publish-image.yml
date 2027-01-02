@@ -79,7 +79,7 @@ jobs:
           # The notice says where each file of the page model is from, which holds only for these very files.
           for file in det.onnx rec.onnx dict.txt; do
             sum=$(docker cp "$files:/models/ocr-ko/$file" - | tar -xO | sha256sum | cut -d' ' -f1)
-            if ! grep -F "| \`$file\` |" docker/page-model/NOTICE.md | grep -qF "$sum"; then echo "::error::$file is not the one that docker/page-model/NOTICE.md describes: $sum"; exit 1; fi
+            if ! awk -v heading="## $file" '/^## / { at = $0 == heading } at' docker/page-model/THIRD-PARTY-NOTICES.md | grep -qxF -- "- SHA-256: $sum"; then echo "::error::$file is not the one that docker/page-model/THIRD-PARTY-NOTICES.md describes: $sum"; exit 1; fi
           done
           docker rm "$files"
           if [ -z "$commit" ]; then echo "::error::The model does not say which commit it is from."; exit 1; fi
