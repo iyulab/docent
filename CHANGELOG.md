@@ -2,6 +2,11 @@
 
 Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, `Docent.Embedding.Local`, `Docent.PageReading.Local`, `Docent.Reranking.Local` and `Docent.Files`, or the server. They share one version.
 
+## Unreleased
+
+- PDF files (Unpdf 0.70.0): the last row of a table no longer comes out a second time under the next table, and tables that follow each other without text between them keep their order. Names with a short value beside them, as at the head of a report, are read line by line from four lines on. A superscript stays with its word at the foot of a table. A short text in the margin no longer comes out inside the sentences beside it, and a paragraph that goes on in the next column is one paragraph. What remains: a name that wraps over two lines can have its value between them, and in a table without vertical rules whose first column is merged over several rows, the rows can come out twice.
+- Undoc 0.40.1 for Word files and slides: the title of a slide comes before the rest of it. Unhwp 0.30.1 for Hangul files: the boxed numbers of Hancom's fonts, rarer Chinese characters and emoji are no longer lost, and the words of a box in a table cell stand in that cell. Files of a folder are read again the next time it is synced.
+
 ## 0.6.0
 
 - Scans and other pages of a PDF file that are pictures can be read. `Page Reading` in the connection string names a model: a small one inside the process (new package `Docent.PageReading.Local`), or a vision model behind an OpenAI-compatible address. Passages read from a picture say so and name the model (`Passage.ReadBy`). Pages that could not be read are named with the cause (`DocumentInfo.Pages`, reason `pictures_not_read`) and tried again on the next sync, or when the same file is put again. Without the item nothing is read from pictures, as before.
