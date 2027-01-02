@@ -41,6 +41,31 @@ public abstract class ServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task No_file_is_told_to_be_on_its_way_beside_an_empty_queue()
+    {
+        var key = await KeyAsync("t1", "write");
+        await SendAsync(key, "PUT", "/v1/collections/c", "{}");
+        // A long list takes a while to read, which is when the last file can get done.
+        await Parallel.ForEachAsync(Enumerable.Range(0, 100), async (i, _) => await SendAsync(key, "PUT", $"/v1/collections/c/documents/before-{i}.txt?wait=60", $"앞 문서 {i}"));
+        for (var round = 0; round < 8; round++)
+        {
+            await SendAsync(key, "PUT", $"/v1/collections/c/documents/{round}.txt", $"문서 {round}");
+            // Several ask at once, so that some answer falls into the moment in which the last file is done.
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+            {
+                while (true)
+                {
+                    var body = JsonDocument.Parse((await SendAsync(key, "GET", "/v1/collections/c/documents")).Body).RootElement;
+                    var queue = body.GetProperty("queue");
+                    if (queue.GetProperty("waiting").GetInt64() + queue.GetProperty("working").GetInt64() > 0) continue;
+                    Assert.DoesNotContain(body.GetProperty("documents").EnumerateArray(), d => d.GetProperty("state").GetString() is "queued" or "reading" or "stored");
+                    return;
+                }
+            }));
+        }
+    }
+
+    [Fact]
     public async Task What_belongs_to_another_namespace_looks_as_if_it_were_not_there()
     {
         var mine = await KeyAsync("t1", "write");

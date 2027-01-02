@@ -70,9 +70,10 @@ internal sealed class OperatorApi(LocalInstance instance, Gate gate, KeyStore ke
         {
             await gate.EnterOperatorAsync(context);
             var ct = context.RequestAborted;
+            var queue = NamespaceApi.Queue(await uploads.LineAsync(null, ct)); // first, so that an empty one means that what it held is in the status
             var status = await instance.SyncStatusAsync(null, ct);
             await context.AnswerAsync(new StatusBody(DocentServer.Version, status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync,
-                NamespaceApi.Queue(await uploads.LineAsync(null, ct)), intake.FilesRead, health.ModelTrouble, health.RerankTrouble));
+                queue, intake.FilesRead, health.ModelTrouble, health.RerankTrouble));
         });
     }
 

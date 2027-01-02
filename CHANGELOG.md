@@ -4,6 +4,7 @@ Changes that matter to someone who uses the packages `Docent.Client`, `Docent`, 
 
 ## Unreleased
 
+- Server: the list of documents no longer names a file as on its way beside an empty queue, which happened when the last file was done while the list was being read. A program that waits for the queue to be empty could take the file for unfinished.
 - Word files: what stands above and below every page, such as the number of the document and the date of its revision, is read and quoted once. Page numbers are left out. It used to be left out whole.
 - The images of the server and of the models are made for `linux/arm64` as well as `linux/amd64`.
 - PDF files (Unpdf 0.70.0): the last row of a table no longer comes out a second time under the next table, and tables that follow each other without text between them keep their order. Names with a short value beside them, as at the head of a report, are read line by line from four lines on. A superscript stays with its word at the foot of a table. A short text in the margin no longer comes out inside the sentences beside it, and a paragraph that goes on in the next column is one paragraph. What remains: a name that wraps over two lines can have its value between them, and in a table without vertical rules whose first column is merged over several rows, the rows can come out twice.

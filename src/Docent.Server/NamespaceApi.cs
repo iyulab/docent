@@ -84,7 +84,11 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
         });
 
         On(HttpMethods.Get, One + "/documents", KeyAccess.Read, async (context, row, ct) =>
-            await context.AnswerAsync(new DocumentsBody(await DocumentsAsync(row, ct), Queue(await uploads.LineAsync(row.Namespace, ct)))));
+        {
+            // The queue first: a file that is done in between is still counted, and not told to be on its way beside an empty queue.
+            var queue = Queue(await uploads.LineAsync(row.Namespace, ct));
+            await context.AnswerAsync(new DocumentsBody(await DocumentsAsync(row, ct), queue));
+        });
         On(HttpMethods.Post, One + "/documents/search", KeyAccess.Read, async (context, row, ct) =>
         {
             var found = await instance.SearchDocumentsAsync(row, (await context.JsonAsync<SearchBody>()).ToRequest(), ct);
@@ -205,8 +209,9 @@ internal sealed class NamespaceApi(LocalInstance instance, Gate gate, Intake int
 
     private async Task<SyncBody> SyncBodyAsync(string ns, CancellationToken ct)
     {
+        var queue = Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)); // first, as with the documents
         var status = await StatusAsync(ns, ct).ConfigureAwait(false);
-        return new SyncBody(status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, Queue(await uploads.LineAsync(ns, ct).ConfigureAwait(false)));
+        return new SyncBody(status.LaggingRecords, status.LaggingDocuments, status.ExpiredLeases, status.PendingPurges, status.IsInSync, queue);
     }
 
     private async Task<CollectionBody> BodyAsync(CollectionRow row, bool? created, CancellationToken ct) => CollectionBody.From(
