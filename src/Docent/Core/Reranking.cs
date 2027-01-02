@@ -22,9 +22,10 @@ internal static class Reranking
 
     /// <summary>
     /// Orders the first <see cref="IReranker.Depth"/> hits anew; the others follow as they were. That many whatever the
-    /// search asks for, so that asking for more does not reorder what a smaller request gets.
+    /// search asks for, so that asking for more does not reorder what a smaller request gets. Those the query
+    /// names stay before the others: a model sees hardly any difference between rows that differ in one digit.
     /// </summary>
-    public static async Task<(IReadOnlyList<T> Hits, RerankReport? Report)> OrderAsync<T>(IReranker? reranker, string query, IReadOnlyList<T> hits, Func<T, string> text, Func<T, double, T> scored, CancellationToken ct)
+    public static async Task<(IReadOnlyList<T> Hits, RerankReport? Report)> OrderAsync<T>(IReranker? reranker, string query, IReadOnlyList<T> hits, Func<T, string> text, Func<T, double, T> scored, Func<T, bool> named, CancellationToken ct)
     {
         if (reranker is null || hits.Count == 0) return (hits, null);
         var first = hits.Take(reranker.Depth).ToArray();
@@ -32,7 +33,7 @@ internal static class Reranking
         if (scores is null) return (hits, new RerankReport(reranker.Model, 0, problem));
 
         // The sort is stable: equal scores keep the order they had.
-        var judged = first.Select((hit, i) => (Hit: hit, Score: scores[i])).OrderByDescending(h => h.Score).Select(h => scored(h.Hit, h.Score));
+        var judged = first.Select((hit, i) => (Hit: hit, Score: scores[i])).OrderByDescending(h => named(h.Hit)).ThenByDescending(h => h.Score).Select(h => scored(h.Hit, h.Score));
         return ([.. judged, .. hits.Skip(first.Length)], new RerankReport(reranker.Model, first.Length, null));
     }
 

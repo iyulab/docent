@@ -51,6 +51,11 @@ public sealed class FusionTests
     [InlineData("EasyShare는 어디에 쓰는 건가요", "EasyShares", 1, "meaning")]
     [InlineData("OK는 언제 눌러야 하나요", "OK", 1, "meaning")] // too short for a name
     [InlineData("what does the plan say about EasyShare", "EasyShare", 1, "meaning")] // nothing sets it apart in such a question
+    [InlineData("관리번호가 본관-2인 소화기는 어디에 있나요", "본관-2 | 1층 복도", 10, "words")] // Hangul and a number
+    [InlineData("관리번호 본관4-6인 소화기는 어디에 있나요", "창고 | 본관4-6", 1, "words")]
+    [InlineData("관리번호가 본관-2인 소화기는 어디에 있나요", "본관-2", 11, "meaning")]
+    [InlineData("관리번호가 본관-2인 소화기는 어디에 있나요", "본관-21, 본관-2-1, 남본관-2, 본관 2", 1, "meaning")] // other codes
+    [InlineData("규정 제3조는 무엇을 정하나요", "제3 | 제3조", 1, "meaning")] // an ordinal is no code
     [InlineData("2024년 예산은 언제 확정되나요", "2024", 1, "meaning")] // a plain number is a year or an amount
     public void A_code_in_a_question_decides_when_few_passages_hold_it(string query, string text, int holders, string first)
     {

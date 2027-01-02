@@ -134,7 +134,7 @@ internal sealed class RecordCore(IRecordStore store, ISearchIndex index, IEmbedd
                     : EmptyReason.NoCandidates;
             }
 
-            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Record.Searched, (h, score) => h with { RerankScore = score }, ct).ConfigureAwait(false);
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => h.Record.Searched, (h, score) => h with { RerankScore = score }, _ => false, ct).ConfigureAwait(false);
             return new SearchResult([.. ordered.Take(request.Top)],
                 new SearchExplanation(legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, lagging, reason) { Rerank = rerank });
         }

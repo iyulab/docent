@@ -31,7 +31,8 @@ internal sealed record PassageRow(string DocumentId, long Version, int Ordinal, 
 /// <param name="Collection">The collection.</param>
 /// <param name="Hit">The passage.</param>
 /// <param name="SearchText">What it is searched with besides its words.</param>
-internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit, string? SearchText = null);
+/// <param name="Named">Whether it is a row of a workbook that the query names by the code in one of its cells.</param>
+internal sealed record FoundPassage(CollectionRow Collection, PassageHit Hit, string? SearchText = null, bool Named = false);
 
 /// <summary>What a search over some collections found. The counts are in the order of the collections.</summary>
 internal sealed record FoundPassages(

@@ -105,10 +105,24 @@ internal sealed class DocumentCore(IDocumentStore store, ISearchIndex index, IEm
                 : counts.All(c => c.Searchable == 0) ? EmptyReason.NothingIndexed
                 : scopes.Any(s => s.Conditions.All.Count > 0) || request.Among is not null ? EmptyReason.NothingMeetsConditions
                 : EmptyReason.NoCandidates;
+            hits = NamedRowsFirst(hits, request.Query);
+
             // The name goes with the text: which of several like documents is meant, such as the reports of each quarter, is often said nowhere else.
-            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => $"{h.Hit.Passage.Document.Name}\n{(string.IsNullOrEmpty(h.SearchText) ? "" : h.SearchText + "\n")}{h.Hit.Passage.Text}", (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, ct).ConfigureAwait(false);
+            var (ordered, rerank) = await Reranking.OrderAsync(reranker, request.Query, hits, h => $"{h.Hit.Passage.Document.Name}\n{(string.IsNullOrEmpty(h.SearchText) ? "" : h.SearchText + "\n")}{h.Hit.Passage.Text}", (h, score) => h with { Hit = h.Hit with { RerankScore = score } }, h => h.Named, ct).ConfigureAwait(false);
             return new FoundPassages([.. ordered.Take(request.Top)], legs.Vector.Count, legs.Keyword.Count, fused.Count, hits.Count, counts, notCovered, reason, rerank);
         }
+
+        // «Which room is 본관-2 in» asks for the row with that cell. The engine weighs the parts of a code one by one, and the
+        // rows of a sheet are alike, so the row can stand far behind. In running text a code is often only a subject, so
+        // nothing of this holds there; nor when so many rows have the cell that it tells none apart.
+        static List<FoundPassage> NamedRowsFirst(List<FoundPassage> hits, string query)
+        {
+            var named = Fusion.Asked(query).Select(code => hits.Where(h => HasCell(h.Hit.Passage, code)).ToList()).Where(rows => rows.Count <= Fusion.Few).SelectMany(rows => rows).ToHashSet(ReferenceEqualityComparer.Instance);
+            return named.Count == 0 ? hits : [.. hits.Where(named.Contains).Select(h => h with { Named = true }), .. hits.Where(h => !named.Contains(h))];
+        }
+
+        static bool HasCell(Passage passage, string code) => passage.Sheet is not null
+            && passage.Text.Split('\n').Any(row => row.Split(" | ").Any(cell => cell.AsSpan().Trim().Equals(code, StringComparison.OrdinalIgnoreCase)));
 
         static IReadOnlyList<Candidate> Best(IEnumerable<Candidate> candidates, int depth) => [.. candidates.OrderByDescending(c => c.Score).ThenBy(c => c.Id, StringComparer.Ordinal).Take(depth)];
     }

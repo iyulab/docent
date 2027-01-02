@@ -308,10 +308,13 @@ public sealed record DocumentSearchExplanation(
 
 /// <summary>A found passage with its score.</summary>
 /// <param name="Passage">The passage, read from the source of truth.</param>
-/// <param name="Score">The fused score of both legs, 0 to 1: comparable within one result list only.</param>
+/// <param name="Score">
+/// The fused score of both legs, 0 to 1: comparable within one result list only. Rows of a workbook that have the code a
+/// question asks about in a cell of their own stand first, whatever their score.
+/// </param>
 public sealed record PassageHit(Passage Passage, double Score)
 {
-    /// <summary>The reranker's score, which the order follows; null when no reranker judged this passage. Its scale is the model's own.</summary>
+    /// <summary>The reranker's score, which the order follows after the rows named above; null when no reranker judged this passage. Its scale is the model's own.</summary>
     public double? RerankScore { get; init; }
 
     /// <summary>The passage with its place in front.</summary>

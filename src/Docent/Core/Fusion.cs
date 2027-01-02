@@ -14,7 +14,7 @@ internal static partial class Fusion
     private const double WordsDecide = 0.4;
 
     /// <summary>In how many passages a code or a name may stand and still tell one from the others.</summary>
-    private const int Few = 10;
+    public const int Few = 10;
 
     /// <summary>The vector leg's share where the words match only by chance.</summary>
     private const double MeaningDecides = 0.8;
@@ -70,7 +70,7 @@ internal static partial class Fusion
     {
         var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
         if (words <= 2) return WordsDecide;
-        var korean = query.Any(c => c is >= '\uAC00' and <= '\uD7A3');
+        var korean = query.Any(IsHangul);
         var share = korean || words > 5 ? 0.6 : 0.5;
         if (Codes(query).Any(NamesFew)) return korean ? WordsDecide : share;
         if (korean && Names(query).Any(NamesFew)) return WordsDecide;
@@ -78,6 +78,11 @@ internal static partial class Fusion
 
         bool NamesFew(string code) => legs.Keyword.Count(m => m.Text is not null && Holds(m.Text, code)) is > 0 and <= Few;
     }
+
+    /// <summary>The codes a Korean question asks about; none in another language, where it was not measured what they mean.</summary>
+    public static IReadOnlyList<string> Asked(string query) => query.Any(IsHangul) ? [.. Codes(query)] : [];
+
+    private static bool IsHangul(char c) => c is >= '\uAC00' and <= '\uD7A3';
 
     private static bool ByChance(Legs legs)
     {
@@ -87,11 +92,12 @@ internal static partial class Fusion
     }
 
     /// <summary>
-    /// The query's words with both a letter and a digit, such as E-4102. A plain number is left out: in a question it is
-    /// mostly a year or an amount, and belongs to what the question means.
+    /// The query's words with both a letter and a digit, such as E-4102 or 본관-2. A plain number is left out: in a
+    /// question it is mostly a year or an amount, and belongs to what the question means. So is an ordinal, such as 제3.
     /// </summary>
     private static IEnumerable<string> Codes(string query) =>
-        Code().Matches(query).Select(m => m.Value).Where(w => w.Any(char.IsAsciiDigit) && w.Any(char.IsAsciiLetter));
+        Code().Matches(query).Select(m => m.Value).Where(w => w.Any(char.IsAsciiDigit) && w.Any(char.IsAsciiLetter))
+            .Concat(HangulCode().Matches(query).Select(m => m.Value).Where(w => !(w[0] == '제' && char.IsAsciiDigit(w[1]))));
 
     /// <summary>
     /// The query's words of three or more Latin letters and nothing else, such as EasyShare. Only a question in another
@@ -100,20 +106,30 @@ internal static partial class Fusion
     private static IEnumerable<string> Names(string query) =>
         Code().Matches(query).Select(m => m.Value).Where(w => w.Length > 2 && w.All(char.IsAsciiLetter));
 
-    /// <summary>Whether the code stands in the text by itself, not as a part of a longer one.</summary>
+    /// <summary>
+    /// Whether the code stands in the text by itself, not as a part of a longer one. Beside a code that begins with
+    /// Hangul no Hangul may stand either: 남본관-2 is another one, and 본관-2호 may be.
+    /// </summary>
     private static bool Holds(string text, string code)
     {
+        var hangul = IsHangul(code[0]);
         for (var at = text.IndexOf(code, StringComparison.OrdinalIgnoreCase); at >= 0; at = text.IndexOf(code, at + 1, StringComparison.OrdinalIgnoreCase))
         {
             var end = at + code.Length;
-            if ((at == 0 || !char.IsAsciiLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsAsciiLetterOrDigit(text[end]))) return true;
+            if ((at == 0 || !Joins(text[at - 1])) && (end == text.Length || (!Joins(text[end]) && !(hangul && GoesOn(end))))) return true;
         }
 
         return false;
+
+        bool Joins(char c) => char.IsAsciiLetterOrDigit(c) || (hangul && IsHangul(c));
+        bool GoesOn(int at) => text[at] is '-' or '_' or '.' or '/' && at + 1 < text.Length && char.IsAsciiLetterOrDigit(text[at + 1]);
     }
 
     [GeneratedRegex("[A-Za-z0-9]+(?:[-_./]+[A-Za-z0-9]+)*")]
     private static partial Regex Code();
+
+    [GeneratedRegex("[가-힣]+-?[0-9]+(?:[-_./][0-9]+)*(?![A-Za-z0-9])")]
+    private static partial Regex HangulCode();
 
     /// <summary>
     /// Reciprocal rank fusion, which settles ties. When two legs disagree symmetrically its scores tie as well, and the

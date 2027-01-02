@@ -70,6 +70,21 @@ public abstract class RerankTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_row_with_the_code_of_the_question_in_a_cell_stays_first()
+    {
+        await using var docent = await Store.OpenAsync(Reranked + ";Rerank Depth=3;Max Passage Length=60");
+        var c = await docent.Collections.EnsureAsync("c");
+        await c.Documents.PutAsync("rooms.xlsx", Workbook.Write(("소화기", [["관리번호", "자리", "비고"], .. Enumerable.Range(1, 40).Select(i => new[] { $"본관-{i}", $"{i}층 복도의 끝", "관리번호를 단 소화기는 벽에 걸어 두고 달마다 본다" })])));
+        await c.Documents.PutAsync("memo.txt", Encoding.UTF8.GetBytes("관리번호가 본관-31인 소화기는 어디에 있나요 하고 묻는 사람이 있었다."));
+        _models.Prefer = "본관-7";
+
+        var hits = (await c.Documents.SearchAsync("관리번호가 본관-31인 소화기는 어디에 있나요", top: 5)).Passages;
+
+        Assert.Contains("본관-31 |", hits[0].Text);
+        Assert.Equal("소화기", hits[0].Sheet);
+    }
+
+    [Fact]
     public async Task The_reranker_sees_the_name_of_the_document_and_the_passage_stays_as_it_is()
     {
         await FilledAsync();
