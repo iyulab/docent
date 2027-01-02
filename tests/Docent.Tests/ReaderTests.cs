@@ -196,6 +196,31 @@ public sealed class ReaderTests
     }
 
     [Fact]
+    public void Words_in_the_color_of_the_page_are_left_out_and_told()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("""
+            BT /F1 11 Tf 60 760 Td (The boiler is drained every Friday.) Tj ET
+            1 1 1 rg BT /F1 11 Tf 60 700 Td (Old draft) Tj ET
+            """));
+
+        Assert.Equal((DocumentReason.Partial, "it holds 8 characters that do not show on the page, which are left out"), (read.Reason, read.Detail));
+        Assert.Contains("The boiler is drained every Friday.", read.Text);
+        Assert.DoesNotContain("draft", read.Text);
+    }
+
+    [Fact]
+    public void White_words_on_a_dark_ground_are_read()
+    {
+        var read = FileReaders.For("a.pdf").Read(Pdf("""
+            0 0 0.4 rg 40 680 500 120 re f
+            1 1 1 rg BT /F1 11 Tf 60 740 Td (The boiler is drained every Friday.) Tj ET
+            """));
+
+        Assert.Contains("The boiler is drained every Friday.", read.Text);
+        Assert.DoesNotContain("do not show", read.Detail ?? "");
+    }
+
+    [Fact]
     public void A_pdf_whose_only_text_is_in_a_layer_that_is_off_says_so()
     {
         var read = FileReaders.For("a.pdf").Read(Pdf("/OC /L1 BDC BT /F1 11 Tf 60 700 Td (Old draft) Tj ET EMC"));

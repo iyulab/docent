@@ -11,7 +11,8 @@ namespace Docent.Readers;
 internal static partial class PdfReader
 {
     // A page number too many is noise; a total that is missing is a wrong quote. In a file of one page nothing tells them apart.
-    private static readonly ParseOptions Options = new() { KeepUnconfirmedPageNumbers = true };
+    // What nobody sees who opens the file is no source, such as an old sentence in the color of the page; words may be planted there, too.
+    private static readonly ParseOptions Options = new() { KeepUnconfirmedPageNumbers = true, OmitUnseenText = true };
 
     public static Extraction Read(byte[] content)
     {
@@ -45,7 +46,7 @@ internal static partial class PdfReader
         var (missing, sparse, broke) = (new List<int>(), new List<int>(), new List<int>());
         var count = 0;
         var pictured = new List<int>();
-        long hidden = 0;
+        var (hidden, unseen) = (0L, 0L);
         var tables = new TablesOverPages(document);
         foreach (var page in document.Each("pages"))
         {
@@ -56,6 +57,9 @@ internal static partial class PdfReader
             // From a broken part or a broken font come words that are cut off, and letters that were never written. Which ones, nothing says.
             var broken = page.Number("undecodable_content_streams") > 0 || page.Each("damaged_fonts").Any();
             hidden += (long)page.Number("hidden_layer_text_chars");
+
+            // The layer of words on a picture stays in the text: what it says is seen, in the picture.
+            unseen += page.Each("unseen_text").Where(t => !t.Is("image_layer")).Sum(t => (long)Letters(t.Word("text") ?? "").Length);
             var unknown = false;
             tables.Turn(page, broken);
             foreach (var element in broken ? [] : page.Each("elements"))
@@ -97,6 +101,7 @@ internal static partial class PdfReader
 
         var leftOut = new List<string>();
         if (hidden > 0) leftOut.Add($"it holds {hidden} characters in layers that are turned off, which are left out");
+        if (unseen > 0) leftOut.Add($"it holds {unseen} characters that do not show on the page, which are left out");
 
         // What is filled into a form is read where the page paints it. A program that fills one in may leave the painting to whoever opens the file.
         var filled = document.Each("form_fields").Select(f => Filled(f.Part("value"))).Where(v => v.Length > 0).ToList();

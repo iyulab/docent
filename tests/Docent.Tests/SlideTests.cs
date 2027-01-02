@@ -154,6 +154,21 @@ public sealed class SlideReaderTests
     }
 
     [Fact]
+    public void The_words_of_a_diagram_are_read_where_it_stands()
+    {
+        const string Diagram = "http://schemas.openxmlformats.org/drawingml/2006/diagram", Office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        string Point(int id, string words) => $"<dgm:pt modelId=\"{id}\"><dgm:prSet/><dgm:spPr/><dgm:t><a:bodyPr/><a:p><a:r><a:rPr/><a:t>{words}</a:t></a:r></a:p></dgm:t></dgm:pt>";
+        var file = Changed("ppt/slides/slide1.xml", slide => slide.Replace("</p:spTree>",
+            $"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"90\" name=\"d\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"0\" y=\"5000000\"/><a:ext cx=\"5000000\" cy=\"1000000\"/></p:xfrm><a:graphic><a:graphicData uri=\"{Diagram}\"><dgm:relIds xmlns:dgm=\"{Diagram}\" xmlns:r=\"{Office}\" r:dm=\"rId90\"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree>", StringComparison.Ordinal),
+            ("ppt/slides/_rels/slide1.xml.rels", rels => rels.Replace("</Relationships>", $"<Relationship Id=\"rId90\" Type=\"{Office}/diagramData\" Target=\"../diagrams/data1.xml\"/></Relationships>", StringComparison.Ordinal)),
+            ("ppt/diagrams/data1.xml", _ => $"<dgm:dataModel xmlns:dgm=\"{Diagram}\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dgm:ptLst><dgm:pt modelId=\"1\" type=\"doc\"/>{Point(2, "경보를 울린다")}{Point(3, "계단으로 나간다")}</dgm:ptLst><dgm:cxnLst><dgm:cxn modelId=\"8\" srcId=\"1\" destId=\"2\" srcOrd=\"0\" destOrd=\"0\"/><dgm:cxn modelId=\"9\" srcId=\"1\" destId=\"3\" srcOrd=\"1\" destOrd=\"0\"/></dgm:cxnLst></dgm:dataModel>"));
+
+        var read = FileReaders.For("a.pptx").Read(file);
+
+        Assert.Equal(["경보를 울린다", "계단으로 나간다"], read.Blocks.Where(b => b.Page == 1).Select(b => read.Text[b.Start..b.End].Trim('•', '-', ' ')).TakeLast(2));
+    }
+
+    [Fact]
     public async Task A_slide_is_drawn_without_the_words_that_are_known()
     {
         using var pictures = new SlidePictures(File.ReadAllBytes(Sample));
@@ -165,18 +180,24 @@ public sealed class SlideReaderTests
         Assert.Null((await pictures.DrawAsync(99, TestContext.Current.CancellationToken)).Png);
     }
 
-    private static byte[] Changed(string part, Func<string, string> change)
+    private static byte[] Changed(string part, Func<string, string> change, params (string Part, Func<string, string> Change)[] more)
     {
         using var file = new MemoryStream();
         file.Write(File.ReadAllBytes(Sample));
         using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
         {
-            var entry = zip.GetEntry(part)!;
-            string old;
-            using (var reader = new StreamReader(entry.Open())) old = reader.ReadToEnd();
-            entry.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry(part).Open());
-            writer.Write(change(old));
+            foreach (var (name, edit) in more.Prepend((part, change)))
+            {
+                var old = "";
+                if (zip.GetEntry(name) is { } entry)
+                {
+                    using (var reader = new StreamReader(entry.Open())) old = reader.ReadToEnd();
+                    entry.Delete();
+                }
+
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(edit(old));
+            }
         }
 
         return file.ToArray();
