@@ -112,6 +112,11 @@ jobs:
           build_model
           files=$(docker create --platform "linux/$ARCH" "$MODEL:$VERSION" files)
           commit=$(docker cp "$files:/models/multilingual-e5-small/docent-source.txt" - | tar -xO | sed -n 's/^commit //p')
+          # The notice says where each file of the page model is from, which holds only for these very files.
+          for file in det.onnx rec.onnx dict.txt; do
+            sum=$(docker cp "$files:/models/ocr-ko/$file" - | tar -xO | sha256sum | cut -d' ' -f1)
+            if ! awk -v heading="## $file" '/^## / { at = $0 == heading } at' docker/page-model/THIRD-PARTY-NOTICES.md | grep -qxF -- "- SHA-256: $sum"; then echo "::error::$file is not the one that docker/page-model/THIRD-PARTY-NOTICES.md describes: $sum"; exit 1; fi
+          done
           docker rm "$files"
           if [ -z "$commit" ]; then echo "::error::The model does not say which commit it is from."; exit 1; fi
           build_model --label "org.opencontainers.image.description=The embedding model intfloat/multilingual-e5-small at $commit and the page model ocr-ko, as files, for a docent server without internet"

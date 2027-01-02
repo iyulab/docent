@@ -18,3 +18,4 @@ LABEL org.opencontainers.image.title="docent-model" \
 COPY docker/models.md docker/licenses/MIT.txt docker/licenses/Apache-2.0.txt /licenses/
 COPY --from=download /models /models
 COPY docker/model/NOTICE.md /models/multilingual-e5-small/NOTICE.md
+COPY docker/page-model/THIRD-PARTY-NOTICES.md /models/ocr-ko/THIRD-PARTY-NOTICES.md
